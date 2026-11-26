@@ -1,0 +1,543 @@
+import SwiftUI
+import UIKit
+import ImageIO
+
+
+
+
+
+
+enum PlatformLayout {
+    #if os(tvOS)
+    static let posterWidth: CGFloat = 190
+    static let episodeCardWidth: CGFloat = 300
+    static let channelCardWidth: CGFloat = 240
+    static let channelCardHeight: CGFloat = 178
+    static let heroHeight: CGFloat = 280
+    #else
+    static let posterWidth: CGFloat = 120
+    static let episodeCardWidth: CGFloat = 180
+    static let channelCardWidth: CGFloat = 150
+    static let channelCardHeight: CGFloat = 130
+    static let heroHeight: CGFloat = 180
+    #endif
+}
+
+struct AccentPalette {
+    var primary: Color
+    var secondary: Color
+    var gradient: LinearGradient {
+        LinearGradient(colors: [primary, secondary], startPoint: .leading, endPoint: .trailing)
+    }
+
+    static let brand = AccentPalette(primary: Brand.yellow, secondary: Brand.red)
+}
+
+struct AccentPaletteKey: EnvironmentKey {
+    static let defaultValue = AccentPalette.brand
+}
+
+extension EnvironmentValues {
+    var accentPalette: AccentPalette {
+        get { self[AccentPaletteKey.self] }
+        set { self[AccentPaletteKey.self] = newValue }
+    }
+}
+
+struct GuevenReduceEffectsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var guevenReduceEffects: Bool {
+        get { self[GuevenReduceEffectsKey.self] }
+        set { self[GuevenReduceEffectsKey.self] = newValue }
+    }
+}
+
+struct CachedImage: Sendable {
+    let image: UIImage
+}
+
+actor ImageCache {
+    static let shared = ImageCache()
+    private let memoryCache = NSCache<NSString, UIImage>()
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+
+    private init() {
+        memoryCache.countLimit = 600
+        memoryCache.totalCostLimit = 80 * 1024 * 1024
+    }
+
+    func image(for urlString: String?, maxPixelSize: Int = 500) async -> UIImage? {
+        guard let urlString, !urlString.isEmpty, let url = URL(string: urlString) else { return nil }
+        let key = urlString as NSString
+        if let cached = memoryCache.object(forKey: key) { return cached }
+        if let task = inFlight[urlString] { return await task.value }
+        let task = Task<UIImage?, Never> {
+            guard let (data, response) = try? await URLSession.shared.data(from: url),
+                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let image = Self.downsample(data: data, maxPixelSize: maxPixelSize) else { return nil }
+            return image
+        }
+        inFlight[urlString] = task
+        let result = await task.value
+        inFlight[urlString] = nil
+        if let result {
+            let cost = Int(result.size.width * result.size.height * result.scale * result.scale * 4)
+            memoryCache.setObject(result, forKey: key, cost: cost)
+        }
+        return result
+    }
+
+    func prefetch(_ urlStrings: [String], maxPixelSize: Int = 500) async {
+        await withTaskGroup(of: Void.self) { group in
+            for urlString in urlStrings where !urlString.isEmpty {
+                group.addTask { _ = await self.image(for: urlString, maxPixelSize: maxPixelSize) }
+            }
+        }
+    }
+
+    nonisolated private static func downsample(data: Data, maxPixelSize: Int) -> UIImage? {
+        let options: CFDictionary = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, options) else { return nil }
+        let thumbnailOptions: CFDictionary = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ] as CFDictionary
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+}
+
+extension Font {
+    static func guevenDisplay(_ size: CGFloat, weight: String = "Bold", relativeTo textStyle: Font.TextStyle = .title) -> Font {
+        .custom("InterDisplay-\(weight)", size: size, relativeTo: textStyle)
+    }
+
+    static func guevenText(_ size: CGFloat, weight: String = "SemiBold", relativeTo textStyle: Font.TextStyle = .body) -> Font {
+        .custom("Inter-\(weight)", size: size, relativeTo: textStyle)
+    }
+}
+
+enum Brand {
+    static let yellow = Color(red: 1.0, green: 0.74, blue: 0.05)
+    static let red = Color(red: 0.86, green: 0.08, blue: 0.14)
+    static let background = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.055, green: 0.06, blue: 0.085, alpha: 1) : UIColor(red: 0.94, green: 0.95, blue: 0.98, alpha: 1)
+    })
+    static let panel = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.11, green: 0.12, blue: 0.16, alpha: 1) : UIColor(red: 0.98, green: 0.985, blue: 1.0, alpha: 1)
+    })
+    static let panelLight = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.18, blue: 0.23, alpha: 1) : UIColor(red: 0.88, green: 0.90, blue: 0.95, alpha: 1)
+    })
+
+    static var accent: LinearGradient {
+        LinearGradient(colors: [yellow, red], startPoint: .leading, endPoint: .trailing)
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func largeTextIfEnabled(_ enabled: Bool) -> some View {
+        if enabled {
+            self.environment(\.dynamicTypeSize, .xxxLarge)
+        } else {
+            self
+        }
+    }
+}
+
+
+
+struct GuevenCardButtonStyle: ButtonStyle {
+    #if os(tvOS)
+    @Environment(\.isFocused) private var isFocused
+    #endif
+
+    func makeBody(configuration: Configuration) -> some View {
+        #if os(tvOS)
+        configuration.label
+            .scaleEffect((isFocused ? 1.055 : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
+            .shadow(color: .white.opacity(isFocused ? 0.36 : 0), radius: isFocused ? 14 : 0)
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+        #else
+        configuration.label
+            .opacity(configuration.isPressed ? 0.78 : 1)
+        #endif
+    }
+}
+
+struct CompatibleStepper: View {
+    let title: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let step: Int
+
+    init(_ title: String, value: Binding<Int>, in range: ClosedRange<Int>, step: Int = 1) {
+        self.title = title
+        self._value = value
+        self.range = range
+        self.step = step
+    }
+
+    var body: some View {
+        #if os(tvOS)
+        HStack {
+            Text(title)
+            Spacer()
+            Button("−") { value = max(range.lowerBound, value - step) }
+            Button("+") { value = min(range.upperBound, value + step) }
+        }
+        #else
+        Stepper(title, value: $value, in: range, step: step)
+        #endif
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func compatibleRoundedTextField() -> some View {
+        #if os(tvOS)
+        self.padding(10).background(Brand.panelLight, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        #else
+        self.textFieldStyle(.roundedBorder)
+        #endif
+    }
+
+    @ViewBuilder
+    func compatibleSwipeActions<Actions: View>(@ViewBuilder actions: () -> Actions) -> some View {
+        #if os(tvOS)
+        self
+        #else
+        self.swipeActions(edge: .leading, content: actions)
+        #endif
+    }
+}
+
+struct GlassPanel: ViewModifier {
+    @Environment(\.guevenReduceEffects) private var reduceEffects
+    var padding: CGFloat = 12
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background {
+                if reduceEffects {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Brand.panel)
+                } else {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial.opacity(0.72))
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(reduceEffects ? 0.04 : 0.09), lineWidth: 1))
+    }
+}
+
+extension View {
+    func glassPanel(padding: CGFloat = 12) -> some View { modifier(GlassPanel(padding: padding)) }
+}
+
+struct PosterImage: View {
+    let urlString: String?
+    var aspect: CGFloat = 2/3
+    var corner: CGFloat = 14
+
+    @State private var loadedImage: UIImage?
+
+    var body: some View {
+        Group {
+            if let loadedImage {
+                Image(uiImage: loadedImage).resizable().scaledToFill()
+            } else {
+                placeholder
+            }
+        }
+        .task(id: urlString) {
+            loadedImage = await ImageCache.shared.image(for: urlString, maxPixelSize: 700)
+        }
+        .aspectRatio(aspect, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            LinearGradient(colors: [Brand.panelLight, Brand.panel], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Image(systemName: "film")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary.opacity(0.45))
+        }
+    }
+}
+
+struct LogoImage: View {
+    let urlString: String?
+    var size: CGFloat = 56
+
+    @State private var loadedImage: UIImage?
+
+    var body: some View {
+        Group {
+            if let loadedImage {
+                Image(uiImage: loadedImage).resizable().scaledToFit()
+            } else {
+                ZStack {
+                    Brand.panelLight
+                    Image(systemName: "tv").foregroundStyle(.secondary.opacity(0.55))
+                }
+            }
+        }
+        .task(id: urlString) {
+            loadedImage = await ImageCache.shared.image(for: urlString, maxPixelSize: 180)
+        }
+        .frame(width: size, height: size * 0.68)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+struct BadgeRow: View {
+    @Environment(\.accentPalette) private var accent
+    let badges: [String]
+    var body: some View {
+        if !badges.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(badges.prefix(4), id: \.self) { badge in
+                    Text(badge)
+                        .font(.system(size: 9, weight: .bold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(accent.gradient, in: Capsule())
+                        .foregroundStyle(.black)
+                }
+            }
+        }
+    }
+}
+
+struct EmptyState: View {
+    @Environment(\.accentPalette) private var accent
+    let icon: String
+    let title: String
+    let message: String
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 42))
+                .foregroundStyle(accent.gradient)
+            Text(title).font(.title3.weight(.semibold))
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct SectionHeader: View {
+    let title: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+    var body: some View {
+        HStack {
+            Text(title).font(.guevenDisplay(24, weight: "SemiBold", relativeTo: .title2))
+            Spacer()
+            if let actionTitle, let action {
+                Button(actionTitle, action: action).font(.subheadline.weight(.semibold))
+            }
+        }
+        .padding(.horizontal)
+    }
+}
+
+struct AccountSwitcher: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.accentPalette) private var accent
+    var body: some View {
+        Menu {
+            ForEach(store.accounts) { account in
+                Button {
+                    store.switchAccount(account)
+                } label: {
+                    HStack {
+                        Text(account.name)
+                        if account.id == store.activeAccount?.id { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(accent.gradient)
+                    .frame(width: 28, height: 28)
+                    .overlay(Text(String(store.activeAccount?.name.prefix(1) ?? "G")).font(.headline).foregroundStyle(.black))
+                if let account = store.activeAccount, let active = account.activeConnections, let max = account.maxConnections {
+                    Text("\(active)/\(max)")
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(active >= max ? Color.red : Color.green, in: Capsule())
+                }
+            }
+        }
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityLabel("Zugang wechseln")
+    }
+}
+
+struct PinGate: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.accentPalette) private var accent
+    @State private var pin = ""
+    @State private var failed = false
+    @State private var attempts = UserDefaults.standard.integer(forKey: "pin.failedAttempts")
+    @State private var lockedUntil = UserDefaults.standard.object(forKey: "pin.lockedUntil") as? Date
+
+    private var isTemporarilyLocked: Bool {
+        lockedUntil.map { $0 > Date() } ?? false
+    }
+
+    var body: some View {
+        ZStack {
+            Brand.background.ignoresSafeArea()
+            VStack(spacing: 22) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 54))
+                    .foregroundStyle(accent.gradient)
+                Text("GuevenPlayer ist gesperrt")
+                    .font(.title2.weight(.bold))
+                SecureField("PIN eingeben", text: $pin)
+                    .keyboardType(.numberPad)
+                    .compatibleRoundedTextField()
+                    .frame(maxWidth: 300)
+                    .onSubmit(submit)
+                if failed { Text("PIN ist falsch").foregroundStyle(.red) }
+                if isTemporarilyLocked, let lockedUntil {
+                    Text("Zu viele Versuche. Erneut um \(lockedUntil.formatted(date: .omitted, time: .shortened)).")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Button("Entsperren", action: submit)
+                    .disabled(isTemporarilyLocked)
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent.primary)
+                    .foregroundStyle(.black)
+            }
+            .padding()
+        }
+    }
+
+    private func submit() {
+        guard !isTemporarilyLocked else { return }
+        if store.unlock(with: pin) {
+            pin = ""
+            failed = false
+            attempts = 0
+            lockedUntil = nil
+            UserDefaults.standard.removeObject(forKey: "pin.failedAttempts")
+            UserDefaults.standard.removeObject(forKey: "pin.lockedUntil")
+        } else {
+            failed = true
+            attempts += 1
+            pin = ""
+            if attempts >= 3 {
+                lockedUntil = Date().addingTimeInterval(TimeInterval(min(300, 15 * (1 << min(attempts - 3, 4)))))
+            }
+            UserDefaults.standard.set(attempts, forKey: "pin.failedAttempts")
+            UserDefaults.standard.set(lockedUntil, forKey: "pin.lockedUntil")
+        }
+    }
+}
+
+struct ProgressBar: View {
+    @Environment(\.accentPalette) private var accent
+    let fraction: Double
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.14))
+                Capsule().fill(accent.gradient).frame(width: proxy.size.width * min(max(fraction, 0), 1))
+            }
+        }
+        .frame(height: 4)
+    }
+}
+
+struct CategoryChips: View {
+    @Environment(\.accentPalette) private var accent
+    let categories: [MediaCategory]
+    @Binding var selectedID: String?
+    @Binding var favoritesOnly: Bool
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(title: "Alle", selected: selectedID == nil && !favoritesOnly) {
+                    selectedID = nil
+                    favoritesOnly = false
+                }
+                chip(title: "Favoriten", systemImage: "heart.fill", selected: favoritesOnly) {
+                    favoritesOnly.toggle()
+                    if favoritesOnly { selectedID = nil }
+                }
+                ForEach(categories) { category in
+                    chip(title: category.name, systemImage: category.locked ? "lock" : nil, selected: selectedID == category.id) {
+                        selectedID = category.id
+                        favoritesOnly = false
+                    }
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func chip(title: String, systemImage: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage ?? "tag")
+                .labelStyle(.titleAndIcon)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .contentShape(Capsule())
+                .background(selected ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Brand.panel), in: Capsule())
+                .foregroundStyle(selected ? .black : .primary)
+        }
+        .buttonStyle(GuevenCardButtonStyle())
+    }
+}
+
+struct CategoryLockModifier: ViewModifier {
+    @EnvironmentObject private var store: AppStore
+    @Binding var selectedCategoryID: String?
+    @State private var lockedCategory: MediaCategory?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: selectedCategoryID) { _, newValue in
+                guard let id = newValue,
+                      let category = store.categories.first(where: { $0.id == id }),
+                      category.locked,
+                      !store.unlockedCategoryIDs.contains(id) else { return }
+                selectedCategoryID = nil
+                lockedCategory = category
+            }
+            .sheet(item: $lockedCategory) { category in
+                CategoryUnlockView(category: category) {
+                    store.unlockedCategoryIDs.insert(category.id)
+                    selectedCategoryID = category.id
+                }
+            }
+    }
+}
+
+extension View {
+    func categoryLockGate(selectedCategoryID: Binding<String?>) -> some View {
+        modifier(CategoryLockModifier(selectedCategoryID: selectedCategoryID))
+    }
+}

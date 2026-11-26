@@ -1,0 +1,1056 @@
+import Foundation
+import SwiftUI
+#if os(iOS)
+import UserNotifications
+#endif
+import AVFoundation
+
+enum PersistedSection: Hashable, Sendable {
+    case accounts, settings, categories, channels, movies, series, episodes, epg, recordings, reminders, progress, favorites
+
+    static let all: [PersistedSection] = [.accounts, .settings, .categories, .channels, .movies, .series, .episodes, .epg, .recordings, .reminders, .progress, .favorites]
+}
+
+@MainActor
+final class AppStore: ObservableObject {
+    @Published var accounts: [PlaylistAccount] = [] { didSet { invalidateDerivedCaches() } }
+    @Published var settings = AppSettings() { didSet { invalidateDerivedCaches() } }
+    @Published var categories: [MediaCategory] = [] {
+        didSet {
+            categoryIndex = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            invalidateDerivedCaches()
+        }
+    }
+    @Published var channels: [Channel] = [] { didSet { invalidateDerivedCaches() } }
+    @Published var movies: [Movie] = [] { didSet { invalidateDerivedCaches() } }
+    @Published var series: [Series] = [] { didSet { invalidateDerivedCaches() } }
+    @Published var episodes: [Episode] = []
+    @Published var epgPrograms: [EpgProgram] = [] { didSet { rebuildEPGIndex() } }
+    @Published var recordings: [RecordingItem] = []
+    @Published var reminders: [ReminderItem] = []
+    @Published var progress: [String: PlaybackProgress] = [:]
+    @Published var favoriteKeys: Set<String> = []
+    @Published var isImporting = false
+    @Published var importMessage = ""
+    @Published var lastError: String?
+    @Published var showSetup: Bool = false
+    @Published var sportEvents: [SportEvent] = []
+    @Published var isLoadingSport = false
+    @Published var unlockedUntil: Date? = nil
+    @Published var unlockedCategoryIDs: Set<String> = [] { didSet { invalidateDerivedCaches() } }
+
+    private let xtream = XtreamService()
+    private let sport = SportService()
+    private let tmdb = TMDBService()
+    private let fileManager = FileManager.default
+    private var categoryIndex: [String: MediaCategory] = [:]
+    private var epgIndex: [String: [EpgProgram]] = [:]
+    private var epgNormalizedKeys: [String: String] = [:]
+    private var saveTask: Task<Void, Never>?
+    private var dirtySections: Set<PersistedSection> = []
+    private var recordingTasks: [UUID: Task<Void, Never>] = [:]
+    private var visibleChannelsCache: [Channel]?
+    private var visibleMoviesCache: [Movie]?
+    private var visibleSeriesCache: [Series]?
+
+    private func invalidateDerivedCaches() {
+        visibleChannelsCache = nil
+        visibleMoviesCache = nil
+        visibleSeriesCache = nil
+    }
+
+    init() {
+        load()
+        if ProcessInfo.processInfo.arguments.contains("-demoData") {
+            seedDemoData()
+        }
+        if accounts.isEmpty { showSetup = true }
+        Task { await refreshSportIfNeeded() }
+    }
+
+    private func seedDemoData() {
+        let account = PlaylistAccount(name: "Demo", type: .m3u, serverURL: "", username: "", m3uURL: "https://example.com/demo.m3u", lastUpdated: Date(), allowInsecureHTTP: true)
+        accounts = [account]
+        settings.activePlaylistID = account.id
+        categories = [
+            MediaCategory(id: "live.news", name: "DE | Nachrichten", type: .live, accountID: account.id),
+            MediaCategory(id: "movie.demo", name: "Filme", type: .movie, accountID: account.id),
+            MediaCategory(id: "series.demo", name: "Serien", type: .series, accountID: account.id)
+        ]
+        channels = [
+            Channel(id: "demo-live-1", accountID: account.id, name: "Demo Sender HD", originalName: "Demo Sender HD", logoURL: nil, streamURL: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8", categoryID: "live.news", epgKey: "demo", listPosition: 0, favorite: true),
+            Channel(id: "demo-live-2", accountID: account.id, name: "Demo Sender UHD", originalName: "Demo Sender UHD", logoURL: nil, streamURL: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8", categoryID: "live.news", epgKey: "demo", listPosition: 1)
+        ]
+        movies = [
+            Movie(id: "demo-movie-1", accountID: account.id, name: "Demo Film", posterURL: nil, backdropURL: nil, rating: 7.5, year: "2026", streamURL: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", plot: "Ein Testfilm für die Oberfläche.", durationSec: 10, remoteID: "", categoryID: "movie.demo", badges: ["HD"], favorite: true)
+        ]
+        series = [Series(id: "demo-series-1", accountID: account.id, name: "Demo Serie", posterURL: nil, backdropURL: nil, rating: 8.2, year: "2026", plot: "Eine Testserie.", remoteID: "", categoryID: "series.demo", badges: ["HD"], favorite: false)]
+        episodes = [
+            Episode(id: "demo-episode-1", accountID: account.id, seriesID: "demo-series-1", season: 1, episode: 1, title: "Pilot", streamURL: movies[0].streamURL, imageURL: nil, plot: "Erste Folge", durationSec: 10),
+            Episode(id: "demo-episode-2", accountID: account.id, seriesID: "demo-series-1", season: 1, episode: 2, title: "Zweite Folge", streamURL: movies[0].streamURL, imageURL: nil, plot: "Zweite Folge", durationSec: 10)
+        ]
+        let now = Date()
+        epgPrograms = [
+            EpgProgram(id: "demo-epg-1", channelKey: "demo", title: "Demo-Nachrichten", description: "Aktuelle Testsendung", start: now.addingTimeInterval(-900), end: now.addingTimeInterval(2700)),
+            EpgProgram(id: "demo-epg-2", channelKey: "demo", title: "Demo-Magazin", description: "Nächste Sendung", start: now.addingTimeInterval(2700), end: now.addingTimeInterval(6300))
+        ]
+        progress[PlaybackProgress.movieKey("demo-movie-1")] = PlaybackProgress(contentKey: PlaybackProgress.movieKey("demo-movie-1"), position: 2, duration: 10, watched: false, updatedAt: now)
+    }
+
+    var activeAccount: PlaylistAccount? {
+        if let id = settings.activePlaylistID, let account = accounts.first(where: { $0.id == id }) { return account }
+        return accounts.first
+    }
+
+    var isLocked: Bool {
+        guard settings.appLock, settings.parentalPinHash != nil else { return false }
+        guard let unlockedUntil else { return true }
+        return unlockedUntil < Date()
+    }
+
+    func isCategoryUnlocked(_ categoryID: String) -> Bool {
+        guard let category = categoryIndex[categoryID], category.locked else { return true }
+        return unlockedCategoryIDs.contains(categoryID)
+    }
+
+    private func isCategoryAccessible(_ categoryID: String) -> Bool {
+        guard let category = categoryIndex[categoryID] else { return true }
+        guard !category.hidden else { return false }
+        return !category.locked || unlockedCategoryIDs.contains(categoryID)
+    }
+
+    var visibleChannels: [Channel] {
+        if let visibleChannelsCache { return visibleChannelsCache }
+        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
+        let filtered = channels
+            .filter { scopedAccount == nil || $0.accountID == scopedAccount?.id }
+            .filter { isCategoryAccessible($0.categoryID) }
+            .filter { channel in
+                guard !settings.hiddenCountries.isEmpty else { return true }
+                let country = channel.name.countryHint ?? categoryName(for: channel.categoryID).countryHint
+                return country == nil || !settings.hiddenCountries.contains(country!)
+            }
+        var bestByGroup: [String: Channel] = [:]
+        for channel in filtered {
+            let key = channel.groupKey.isEmpty ? channel.id : channel.categoryID + "|" + channel.groupKey
+            if let existing = bestByGroup[key] {
+                if qualityRank(channel.name) > qualityRank(existing.name) || (qualityRank(channel.name) == qualityRank(existing.name) && channel.listPosition < existing.listPosition) {
+                    bestByGroup[key] = channel
+                }
+            } else {
+                bestByGroup[key] = channel
+            }
+        }
+        let result = bestByGroup.values.sorted { lhs, rhs in
+            if lhs.listPosition >= 0 && rhs.listPosition >= 0 { return lhs.listPosition < rhs.listPosition }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+        visibleChannelsCache = result
+        return result
+    }
+
+    var visibleMovies: [Movie] {
+        if let visibleMoviesCache { return visibleMoviesCache }
+        let result: [Movie]
+        if let account = settings.showAllAccounts ? nil : activeAccount {
+            result = movies.filter { $0.accountID == account.id && isCategoryAccessible($0.categoryID) }
+        } else {
+            result = movies.filter { isCategoryAccessible($0.categoryID) }
+        }
+        visibleMoviesCache = result
+        return result
+    }
+
+    var visibleSeries: [Series] {
+        if let visibleSeriesCache { return visibleSeriesCache }
+        let result: [Series]
+        if let account = settings.showAllAccounts ? nil : activeAccount {
+            result = series.filter { $0.accountID == account.id && isCategoryAccessible($0.categoryID) }
+        } else {
+            result = series.filter { isCategoryAccessible($0.categoryID) }
+        }
+        visibleSeriesCache = result
+        return result
+    }
+
+    var liveCategories: [MediaCategory] {
+        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
+        guard scopedAccount != nil || settings.showAllAccounts else { return [] }
+        return sortCategories(categories.filter { $0.type == .live && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden })
+    }
+
+    var movieCategories: [MediaCategory] {
+        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
+        guard scopedAccount != nil || settings.showAllAccounts else { return [] }
+        return sortCategories(categories.filter { $0.type == .movie && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden })
+    }
+
+    var seriesCategories: [MediaCategory] {
+        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
+        guard scopedAccount != nil || settings.showAllAccounts else { return [] }
+        return sortCategories(categories.filter { $0.type == .series && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden })
+    }
+
+    private func sortCategories(_ rows: [MediaCategory]) -> [MediaCategory] {
+        rows.sorted { lhs, rhs in
+            if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
+            if settings.groupSort == "A–Z" || (settings.groupSort == "Automatisch" && accounts.count > 1) {
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    var continueWatching: [(key: String, progress: PlaybackProgress)] {
+        progress.filter { key, value in
+            guard !value.watched && value.fraction > 0.03 && value.fraction < 0.97 else { return false }
+            if key.hasPrefix("movie:"), let movie = movies.first(where: { PlaybackProgress.movieKey($0.id) == key }) {
+                return isCategoryAccessible(movie.categoryID)
+            }
+            if key.hasPrefix("episode:"), let episode = episodes.first(where: { PlaybackProgress.episodeKey($0.id) == key }),
+               let show = series.first(where: { $0.id == episode.seriesID }) {
+                return isCategoryAccessible(show.categoryID)
+            }
+            if key.hasPrefix("live:"), let channel = channels.first(where: { PlaybackProgress.channelKey($0.id) == key }) {
+                return isCategoryAccessible(channel.categoryID)
+            }
+            return true
+        }
+        .sorted { $0.value.updatedAt > $1.value.updatedAt }
+        .map { ($0.key, $0.value) }
+    }
+
+    func addAccount(name: String, type: AccountType, serverURL: String, username: String, password: String, m3uURL: String, epgURL: String, allowHTTP: Bool) async throws {
+        var account = PlaylistAccount(
+            name: name.isEmpty ? (type == .xtream ? username : "M3U-Zugang") : name,
+            type: type,
+            serverURL: type == .xtream ? try sanitizeBaseURL(serverURL) : "",
+            username: username,
+            m3uURL: m3uURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            customEpgURL: epgURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            allowInsecureHTTP: allowHTTP
+        )
+        if type == .xtream {
+            guard !username.isEmpty, !password.isEmpty else { throw AppError.invalidInput("Benutzername und Passwort fehlen") }
+            let status = try await xtream.verify(account: account, password: password)
+            account.activeConnections = status.active
+            account.maxConnections = status.max
+            account.expiresAt = status.expires
+        } else {
+            guard URL(string: account.m3uURL) != nil else { throw AppError.invalidInput("M3U-Adresse ist ungültig") }
+            if let credentials = credentialsFromM3U(account.m3uURL) {
+                account.serverURL = credentials.baseURL
+                account.username = credentials.username
+                account.m3uURL = maskCredentials(in: account.m3uURL, username: credentials.username, password: credentials.password)
+            }
+        }
+        let effectivePassword = type == .m3u && password.isEmpty ? (credentialsFromM3U(m3uURL)?.password ?? "") : password
+        if !effectivePassword.isEmpty {
+            let status = KeychainStore.set(effectivePassword, key: account.credentialKey)
+            guard status == errSecSuccess else { throw AppError.network("Zugangsdaten konnten nicht sicher in der Keychain gespeichert werden") }
+        }
+        accounts.append(account)
+        if settings.activePlaylistID == nil { settings.activePlaylistID = account.id }
+        save([.accounts, .settings])
+        try await refresh(account: account)
+    }
+
+    func deleteAccount(_ account: PlaylistAccount) {
+        accounts.removeAll { $0.id == account.id }
+        categories.removeAll { $0.accountID == account.id }
+        channels.removeAll { $0.accountID == account.id }
+        movies.removeAll { $0.accountID == account.id }
+        series.removeAll { $0.accountID == account.id }
+        episodes.removeAll { $0.accountID == account.id }
+        KeychainStore.delete(account.credentialKey)
+        if settings.activePlaylistID == account.id { settings.activePlaylistID = accounts.first?.id }
+        save()
+    }
+
+    func switchAccount(_ account: PlaylistAccount) {
+        settings.activePlaylistID = account.id
+        save([.settings])
+    }
+
+    func refreshActiveAccount() async {
+        guard let account = activeAccount else { return }
+        do { try await refresh(account: account) } catch { lastError = error.localizedDescription }
+    }
+
+    func refreshAllAccounts() async {
+        for account in accounts {
+            do { try await refresh(account: account) } catch { lastError = error.localizedDescription }
+        }
+    }
+
+    func performStartupMaintenance() async {
+        for account in accounts where account.autoRefreshDays > 0 {
+            let age = Date().timeIntervalSince(account.lastUpdated ?? .distantPast)
+            if age >= TimeInterval(account.autoRefreshDays * 86_400) {
+                do { try await refresh(account: account) } catch { lastError = error.localizedDescription }
+            }
+        }
+    }
+
+    func refresh(account: PlaylistAccount) async throws {
+        let waitStart = Date()
+        while isImporting {
+            guard Date().timeIntervalSince(waitStart) < 90 else {
+                throw AppError.network("Ein Import läuft bereits – bitte später erneut versuchen")
+            }
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        isImporting = true
+        importMessage = "Aktualisiere \(account.name)…"
+        defer {
+            isImporting = false
+            importMessage = ""
+        }
+        if account.type == .xtream {
+            guard let password = KeychainStore.get(account.credentialKey), !password.isEmpty else {
+                throw AppError.invalidInput("Passwort fehlt – Zugang bitte neu anlegen")
+            }
+            async let statusTask = try? xtream.verify(account: account, password: password)
+            let result = try await xtream.importContent(account: account, password: password)
+            replaceContent(accountID: account.id, categories: result.categories, channels: result.channels, movies: result.movies, series: result.series)
+            if let index = accounts.firstIndex(where: { $0.id == account.id }) {
+                accounts[index].lastUpdated = Date()
+                if let status = await statusTask {
+                    accounts[index].activeConnections = status.active
+                    accounts[index].maxConnections = status.max
+                    accounts[index].expiresAt = status.expires
+                }
+            }
+            if !result.warnings.isEmpty { lastError = result.warnings.joined(separator: "\n") }
+            if !account.customEpgURL.isEmpty {
+                try await importEPG(urlString: account.customEpgURL, shiftHours: account.epgShiftHours)
+            }
+        } else {
+            try await importM3U(account: account)
+            if !account.serverURL.isEmpty, !account.username.isEmpty,
+               let password = KeychainStore.get(account.credentialKey), !password.isEmpty,
+               let status = try? await xtream.verify(account: account, password: password),
+               let index = accounts.firstIndex(where: { $0.id == account.id }) {
+                accounts[index].activeConnections = status.active
+                accounts[index].maxConnections = status.max
+                accounts[index].expiresAt = status.expires
+            }
+        }
+        save()
+    }
+
+    private func replaceContent(accountID: UUID, categories newCategories: [MediaCategory], channels newChannels: [Channel], movies newMovies: [Movie], series newSeries: [Series], episodes newEpisodes: [Episode] = []) {
+        let oldFavoriteChannels = Set(channels.filter(\.favorite).map(\.id))
+        let oldFavoriteMovies = Set(movies.filter(\.favorite).map(\.id))
+        let oldFavoriteSeries = Set(series.filter(\.favorite).map(\.id))
+        categories.removeAll { $0.accountID == accountID }
+        channels.removeAll { $0.accountID == accountID }
+        movies.removeAll { $0.accountID == accountID }
+        series.removeAll { $0.accountID == accountID }
+        episodes.removeAll { $0.accountID == accountID }
+        categories += newCategories
+        channels += newChannels.map { var copy = $0; copy.favorite = oldFavoriteChannels.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
+        movies += newMovies.map { var copy = $0; copy.favorite = oldFavoriteMovies.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
+        series += newSeries.map { var copy = $0; copy.favorite = oldFavoriteSeries.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
+        episodes += newEpisodes
+    }
+
+    private func importM3U(account: PlaylistAccount) async throws {
+        let storedPassword = KeychainStore.get(account.credentialKey) ?? ""
+        let downloadURLString = revealCredentials(in: account.m3uURL, username: account.username, password: storedPassword)
+        guard let url = URL(string: downloadURLString) else { throw AppError.invalidInput("M3U-Adresse ist ungültig") }
+        if url.isInsecureHTTP && !account.allowInsecureHTTP { throw AppError.network("HTTP ist für diesen Zugang gesperrt") }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw AppError.network("Server antwortet mit HTTP \(http.statusCode)")
+        }
+        guard data.count < 256 * 1024 * 1024 else { throw AppError.network("Playlist ist zu groß") }
+        let playlistData = try GzipDecoder.decompress(data)
+        let parseResult = try await Task.detached(priority: .userInitiated) {
+            var headerEPG: String?
+            var parsed: [M3uEntry] = []
+            try M3UParser.parse(data: playlistData, onHeaderEPG: { headerEPG = $0 }, onEntry: { parsed.append($0) })
+            return (headerEPG, parsed)
+        }.value
+        let headerEPG = parseResult.0
+        let parsed = parseResult.1
+        var categories: [MediaCategory] = []
+        var channels: [Channel] = []
+        var movies: [Movie] = []
+        var seriesRows: [Series] = []
+        var episodeRows: [Episode] = []
+        var categoryIDs: [String: String] = [:]
+        var seriesIDs: [String: String] = [:]
+
+        func categoryID(for type: ContentType, group: String) -> String {
+            let lookupKey = type.rawValue + "|" + group
+            if let existing = categoryIDs[lookupKey] { return existing }
+            let id = "\(account.id.uuidString):\(type.rawValue):\(stableHash(group))"
+            categoryIDs[lookupKey] = id
+            categories.append(MediaCategory(id: id, name: group, type: type, accountID: account.id))
+            return id
+        }
+
+        for (index, entry) in parsed.enumerated() {
+            if index.isMultiple(of: 500) { await Task.yield() }
+            let storedEntryURL = maskCredentials(in: entry.url, username: account.username, password: storedPassword)
+            let kind = M3uClassifier.classify(entry: entry, extension: M3uClassifier.fileExtension(entry.url))
+            switch kind {
+            case .live:
+                let id = "\(account.id.uuidString):L:\(stableHash(entry.url, entry.name))"
+                channels.append(Channel(
+                    id: id,
+                    accountID: account.id,
+                    name: entry.name,
+                    originalName: entry.name,
+                    logoURL: entry.logo,
+                    streamURL: storedEntryURL,
+                    categoryID: categoryID(for: .live, group: entry.group),
+                    epgKey: entry.tvgID.isEmpty ? (entry.tvgName ?? entry.name) : entry.tvgID,
+                    catchupDays: entry.catchupDays,
+                    catchupType: entry.catchupType,
+                    catchupSource: entry.catchupSource,
+                    headers: entry.headers,
+                    groupKey: entry.name.normalizedMatchKey,
+                    quality: entry.name.qualityBadges.first,
+                    listPosition: index
+                ))
+            case .movie:
+                let id = "\(account.id.uuidString):M:\(stableHash(entry.url))"
+                movies.append(Movie(
+                    id: id,
+                    accountID: account.id,
+                    name: entry.name,
+                    posterURL: entry.logo,
+                    backdropURL: nil,
+                    rating: nil,
+                    year: M3uClassifier.year(entry.name),
+                    streamURL: storedEntryURL,
+                    plot: nil,
+                    durationSec: nil,
+                    remoteID: "",
+                    categoryID: categoryID(for: .movie, group: entry.group),
+                    badges: entry.name.qualityBadges
+                ))
+            case .series:
+                let info = M3uClassifier.seriesInfo(entry.name) ?? M3uSeriesInfo(seriesName: entry.name, season: 1, episode: episodeRows.count + 1)
+                let seriesLookup = entry.group + "|" + info.seriesName
+                let seriesID = seriesIDs[seriesLookup] ?? "\(account.id.uuidString):S:\(stableHash(entry.group, info.seriesName))"
+                if seriesIDs[seriesLookup] == nil {
+                    seriesIDs[seriesLookup] = seriesID
+                    seriesRows.append(Series(
+                        id: seriesID,
+                        accountID: account.id,
+                        name: info.seriesName,
+                        posterURL: entry.logo,
+                        backdropURL: nil,
+                        rating: nil,
+                        year: M3uClassifier.year(entry.name),
+                        plot: nil,
+                        remoteID: "",
+                        categoryID: categoryID(for: .series, group: entry.group),
+                        badges: entry.name.qualityBadges
+                    ))
+                }
+                episodeRows.append(Episode(
+                    id: "\(account.id.uuidString):E:\(stableHash(entry.url))",
+                    accountID: account.id,
+                    seriesID: seriesID,
+                    season: info.season,
+                    episode: info.episode,
+                    title: entry.name,
+                    streamURL: storedEntryURL,
+                    imageURL: entry.logo,
+                    plot: nil,
+                    durationSec: nil,
+                    containerExtension: M3uClassifier.fileExtension(entry.url)
+                ))
+            }
+        }
+        replaceContent(accountID: account.id, categories: categories, channels: channels, movies: movies, series: seriesRows, episodes: episodeRows)
+        if let index = accounts.firstIndex(where: { $0.id == account.id }) {
+            accounts[index].lastUpdated = Date()
+            accounts[index].headerEpgURL = headerEPG ?? ""
+        }
+        let epgURL = headerEPG?.isEmpty == false ? headerEPG : (account.customEpgURL.isEmpty ? nil : account.customEpgURL)
+        if let epgURL {
+            try await importEPG(urlString: epgURL, shiftHours: account.epgShiftHours)
+        }
+    }
+
+    func importEPG(urlString: String, shiftHours: Int = 0) async throws {
+        guard let url = URL(string: urlString) else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 60
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw AppError.network("EPG-Server antwortet mit HTTP \(http.statusCode)")
+        }
+        guard data.count < 256 * 1024 * 1024 else { throw AppError.network("EPG-Daten sind zu groß") }
+        let xmlData = try GzipDecoder.decompress(data)
+        let result = await Task.detached(priority: .userInitiated) {
+            XMLTVParser().parse(data: xmlData)
+        }.value
+        epgPrograms = shift(result.programs, hours: shiftHours)
+        save([.epg])
+    }
+
+    private func shift(_ rows: [EpgProgram], hours: Int) -> [EpgProgram] {
+        guard hours != 0 else { return rows }
+        let delta = TimeInterval(hours * 3600)
+        return rows.map { row in
+            var copy = row
+            copy.start = row.start.addingTimeInterval(delta)
+            copy.end = row.end.addingTimeInterval(delta)
+            return copy
+        }
+    }
+
+    func importEPGFromActiveXtream() async throws {
+        guard let account = activeAccount, account.type == .xtream, let password = KeychainStore.get(account.credentialKey) else { return }
+        let data = try await xtream.downloadXMLTV(account: account, password: password)
+        let xmlData = try GzipDecoder.decompress(data)
+        let result = await Task.detached(priority: .userInitiated) {
+            XMLTVParser().parse(data: xmlData)
+        }.value
+        epgPrograms = shift(result.programs, hours: account.epgShiftHours)
+        save([.epg])
+    }
+
+    func enrichMovie(_ movie: Movie) async {
+        guard let index = movies.firstIndex(where: { $0.id == movie.id }) else { return }
+        var enriched = movie
+        if movie.remoteID.isEmpty == false,
+           let account = accounts.first(where: { $0.id == movie.accountID }),
+           account.type == .xtream,
+           let password = KeychainStore.get(account.credentialKey),
+           let providerEnriched = try? await xtream.vodInfo(account: account, password: password, movie: movie) {
+            enriched = providerEnriched
+        }
+        if settings.onlineExtras && settings.tmdbEnabled,
+           let apiKey = KeychainStore.get("settings.tmdb.apiKey"), !apiKey.isEmpty,
+           let metadata = try? await tmdb.searchMovie(title: searchableTitle(enriched.name), year: enriched.year, apiKey: apiKey) {
+            if enriched.posterURL == nil { enriched.posterURL = metadata.posterURL }
+            if enriched.backdropURL == nil { enriched.backdropURL = metadata.backdropURL }
+            if enriched.plot == nil { enriched.plot = metadata.overview }
+            if enriched.rating == nil { enriched.rating = metadata.rating }
+            if enriched.year == nil { enriched.year = metadata.year }
+        }
+        if enriched != movie {
+            movies[index] = enriched
+            save([.movies])
+        }
+    }
+
+    func enrichSeries(_ series: Series) async {
+        guard settings.onlineExtras && settings.tmdbEnabled,
+              let apiKey = KeychainStore.get("settings.tmdb.apiKey"), !apiKey.isEmpty,
+              let index = self.series.firstIndex(where: { $0.id == series.id }),
+              let metadata = try? await tmdb.searchSeries(title: searchableTitle(series.name), year: series.year, apiKey: apiKey) else { return }
+        var enriched = series
+        if enriched.posterURL == nil { enriched.posterURL = metadata.posterURL }
+        if enriched.backdropURL == nil { enriched.backdropURL = metadata.backdropURL }
+        if enriched.plot == nil { enriched.plot = metadata.overview }
+        if enriched.rating == nil { enriched.rating = metadata.rating }
+        if enriched.year == nil { enriched.year = metadata.year }
+        if enriched != series {
+            self.series[index] = enriched
+            save([.series])
+        }
+    }
+
+    private func searchableTitle(_ title: String) -> String {
+        var value = title.replacingOccurrences(of: #"[(\[].*?[)\]]"#, with: "", options: .regularExpression)
+        value = value.replacingOccurrences(of: #"(?i)\b(UHD|FHD|FULLHD|HD|SD|4K|HEVC|H265)\b"#, with: "", options: .regularExpression)
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func loadEpisodes(for series: Series) async throws -> [Episode] {
+        if let cached = episodesForSeries(series.id), !cached.isEmpty { return cached }
+        guard let account = accounts.first(where: { $0.id == series.accountID }), account.type == .xtream,
+              let password = KeychainStore.get(account.credentialKey) else { return [] }
+        let result = try await xtream.seriesEpisodes(account: account, password: password, series: series)
+        episodes.removeAll { $0.seriesID == series.id }
+        episodes.append(contentsOf: result)
+        save([.episodes])
+        return result
+    }
+
+    func episodesForSeries(_ seriesID: String) -> [Episode]? {
+        let rows = episodes.filter { $0.seriesID == seriesID }.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
+        return rows.isEmpty ? nil : rows
+    }
+
+    func playbackItem(for channel: Channel, includeNowTitle: Bool = true) -> PlaybackItem {
+        let preferred = preferredVariant(for: channel)
+        return PlaybackItem(
+            id: channel.id,
+            title: channel.name,
+            subtitle: includeNowTitle ? nowNext(for: channel).now?.title : nil,
+            streamURL: preferred.streamURL,
+            accountID: channel.accountID,
+            contentKey: PlaybackProgress.channelKey(channel.id),
+            isLive: true,
+            headers: channel.headers,
+            fallbackStreamURLs: fallbackStreamURLs(for: preferred)
+        )
+    }
+
+    func playbackItem(for episode: Episode) -> PlaybackItem {
+        let seriesName = series.first(where: { $0.id == episode.seriesID })?.name
+        let key = PlaybackProgress.episodeKey(episode.id)
+        return PlaybackItem(
+            id: episode.id,
+            title: episode.title,
+            subtitle: [seriesName, episode.code].compactMap { $0 }.joined(separator: " · "),
+            streamURL: episode.streamURL,
+            accountID: episode.accountID,
+            contentKey: key,
+            startPosition: progress[key]?.position ?? 0,
+            seriesID: episode.seriesID,
+            season: episode.season,
+            episode: episode.episode
+        )
+    }
+
+    func nextPlaybackItem(after item: PlaybackItem?) -> PlaybackItem? {
+        guard let item, let seriesID = item.seriesID, let season = item.season, let episode = item.episode else { return nil }
+        let rows = episodes.filter { $0.seriesID == seriesID }.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
+        guard let next = rows.first(where: { ($0.season, $0.episode) > (season, episode) }) else { return nil }
+        return playbackItem(for: next)
+    }
+
+    func variants(for channel: Channel) -> [Channel] {
+        channels.filter { $0.accountID == channel.accountID && $0.categoryID == channel.categoryID && ($0.groupKey == channel.groupKey || $0.id == channel.id) }
+            .sorted { qualityRank($0.name) > qualityRank($1.name) }
+    }
+
+    func fallbackStreamURLs(for channel: Channel) -> [String] {
+        variants(for: channel).filter { $0.streamURL != channel.streamURL }.map(\.streamURL)
+    }
+
+    private func preferredVariant(for channel: Channel) -> Channel {
+        let rows = variants(for: channel)
+        let cutoff = Date().addingTimeInterval(-3 * 24 * 3600)
+        if let remembered = rows.first(where: { row in
+            guard let date = settings.workingStreamURLs[row.streamURL] else { return false }
+            return date > cutoff
+        }) {
+            return remembered
+        }
+        guard settings.automaticOptimization else { return channel }
+        switch settings.mobileQuality {
+        case "Daten sparen":
+            return rows.min { qualityRank($0.name) < qualityRank($1.name) } ?? channel
+        case "HD bevorzugen":
+            return rows.min { abs(qualityRank($0.name) - 30) < abs(qualityRank($1.name) - 30) } ?? channel
+        default:
+            return channel
+        }
+    }
+
+    func recordWorkingStream(_ item: PlaybackItem) {
+        settings.workingStreamURLs[item.streamURL] = Date()
+        settings.workingStreamURLs = settings.workingStreamURLs.filter { $0.value > Date().addingTimeInterval(-14 * 24 * 3600) }
+        save([.settings])
+    }
+
+    func playbackURL(for streamURL: String, accountID: UUID) -> (url: URL, headers: [String: String])? {
+        if streamURL.hasPrefix("/") {
+            return (URL(fileURLWithPath: streamURL), [:])
+        }
+        if streamURL.hasPrefix("xt://") {
+            guard let account = accounts.first(where: { $0.id == accountID }),
+                  let password = KeychainStore.get(account.credentialKey),
+                  let resolved = xtreamResolve(account: account, password: password, placeholder: streamURL),
+                  let url = URL(string: resolved) else { return nil }
+            return (url, [:])
+        }
+        guard let account = accounts.first(where: { $0.id == accountID }) else { return nil }
+        let password = KeychainStore.get(account.credentialKey) ?? ""
+        let revealed = revealCredentials(in: streamURL, username: account.username, password: password)
+        guard let url = URL(string: revealed) else { return nil }
+        let channel = channels.first { $0.streamURL == streamURL && $0.accountID == accountID }
+        return (url, channel?.headers ?? [:])
+    }
+
+    private func xtreamResolve(account: PlaylistAccount, password: String, placeholder: String) -> String? {
+        guard placeholder.hasPrefix("xt://") else { return placeholder }
+        let trimmed = placeholder.replacingOccurrences(of: "xt://", with: "")
+        let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts[0] == account.id.uuidString else { return nil }
+        if parts.count == 5, parts[1] == "timeshift" {
+            return "\(account.serverURL)/timeshift/\(account.username.urlPathEncoded)/\(password.urlPathEncoded)/\(parts[2])/\(parts[3])/\(parts[4])"
+        }
+        guard parts.count == 3 else { return nil }
+        return "\(account.serverURL)/\(parts[1])/\(account.username.urlPathEncoded)/\(password.urlPathEncoded)/\(parts[2])"
+    }
+
+    private func rebuildEPGIndex() {
+        epgIndex = Dictionary(grouping: epgPrograms, by: \.channelKey).mapValues { $0.sorted { $0.start < $1.start } }
+        epgNormalizedKeys = Dictionary(epgIndex.keys.map { ($0.normalizedMatchKey, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func epgRows(for channel: Channel) -> [EpgProgram] {
+        if let rows = epgIndex[channel.epgKey] { return rows }
+        guard let key = epgNormalizedKeys[channel.epgKey.normalizedMatchKey] else { return [] }
+        return epgIndex[key] ?? []
+    }
+
+    func nowNext(for channel: Channel) -> (now: EpgProgram?, next: EpgProgram?) {
+        let rows = epgRows(for: channel)
+        let nowDate = Date()
+        return (rows.first(where: { $0.start <= nowDate && $0.end > nowDate }), rows.first(where: { $0.start > nowDate }))
+    }
+
+    func guideRows(for date: Date = Date()) -> [(channel: Channel, programs: [EpgProgram])] {
+        visibleChannels.map { channel in
+            (channel, epgRows(for: channel).filter { $0.end > date.addingTimeInterval(-3600) && $0.start < date.addingTimeInterval(6 * 3600) })
+        }
+    }
+
+    func search(_ query: String) -> [SearchHit] {
+        let q = query.normalizedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 2 else { return [] }
+        var hits: [SearchHit] = []
+        for channel in visibleChannels where channel.name.normalizedSearchText.contains(q) {
+            hits.append(SearchHit(id: channel.id, type: .live, title: channel.name, imageURL: channel.logoURL, subtitle: accountName(channel.accountID), badges: channel.name.qualityBadges, rating: nil, accountID: channel.accountID, source: accountName(channel.accountID)))
+        }
+        for movie in visibleMovies where movie.name.normalizedSearchText.contains(q) {
+            hits.append(SearchHit(id: movie.id, type: .movie, title: movie.name, imageURL: movie.posterURL, subtitle: [movie.year, accountName(movie.accountID)].compactMap { $0 }.joined(separator: " · "), badges: movie.badges, rating: movie.rating, accountID: movie.accountID, source: accountName(movie.accountID)))
+        }
+        for show in visibleSeries where show.name.normalizedSearchText.contains(q) {
+            hits.append(SearchHit(id: show.id, type: .series, title: show.name, imageURL: show.posterURL, subtitle: [show.year, accountName(show.accountID)].compactMap { $0 }.joined(separator: " · "), badges: show.badges, rating: show.rating, accountID: show.accountID, source: accountName(show.accountID)))
+        }
+        return hits.sorted { lhs, rhs in
+            let a = lhs.title.normalizedSearchText.hasPrefix(q)
+            let b = rhs.title.normalizedSearchText.hasPrefix(q)
+            if a != b { return a && !b }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+    }
+
+    func rememberSearch(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 2 else { return }
+        settings.recentSearches.removeAll { $0.caseInsensitiveCompare(q) == .orderedSame }
+        settings.recentSearches.insert(q, at: 0)
+        settings.recentSearches = Array(settings.recentSearches.prefix(12))
+        save([.settings])
+    }
+
+    func accountName(_ id: UUID) -> String? {
+        accounts.first(where: { $0.id == id })?.name
+    }
+
+    func categoryName(for id: String) -> String {
+        categoryIndex[id]?.name ?? ""
+    }
+
+    func toggleFavorite(channel: Channel) {
+        guard let index = channels.firstIndex(where: { $0.id == channel.id }) else { return }
+        channels[index].favorite.toggle()
+        if channels[index].favorite { favoriteKeys.insert(channel.id) } else { favoriteKeys.remove(channel.id) }
+        save([.channels, .favorites])
+    }
+
+    func toggleFavorite(movie: Movie) {
+        guard let index = movies.firstIndex(where: { $0.id == movie.id }) else { return }
+        movies[index].favorite.toggle()
+        if movies[index].favorite { favoriteKeys.insert(movie.id) } else { favoriteKeys.remove(movie.id) }
+        save([.movies, .favorites])
+    }
+
+    func toggleFavorite(series: Series) {
+        guard let index = self.series.firstIndex(where: { $0.id == series.id }) else { return }
+        self.series[index].favorite.toggle()
+        if self.series[index].favorite { favoriteKeys.insert(series.id) } else { favoriteKeys.remove(series.id) }
+        save([.series, .favorites])
+    }
+
+    func markChannelWatched(_ channel: Channel) {
+        guard !settings.noHistory else { return }
+        settings.lastChannelID = channel.id
+        settings.lastChannelCategoryID = channel.categoryID
+        if let index = channels.firstIndex(where: { $0.id == channel.id }) {
+            channels[index].lastWatchedAt = Date()
+        }
+        save([.channels, .settings])
+    }
+
+    func saveProgress(key: String, position: TimeInterval, duration: TimeInterval, watched: Bool = false) {
+        guard !settings.noHistory else { return }
+        if position <= 0, duration <= 0, progress[key] != nil { return }
+        progress[key] = PlaybackProgress(contentKey: key, position: position, duration: duration, watched: watched, updatedAt: Date())
+        save([.progress])
+    }
+
+    func scheduleReminder(title: String, channelID: String, date: Date) async {
+        guard date > Date() else {
+            lastError = "Erinnerungen müssen in der Zukunft liegen"
+            return
+        }
+        let item = ReminderItem(title: title, channelID: channelID, fireDate: date)
+        #if os(tvOS)
+        reminders.append(item)
+        save([.reminders])
+        #else
+        let center = UNUserNotificationCenter.current()
+        do {
+            let authorized = try await center.requestAuthorization(options: [.alert, .sound])
+            guard authorized else {
+                lastError = "Mitteilungen wurden nicht erlaubt"
+                return
+            }
+            reminders.append(item)
+            save([.reminders])
+            let content = UNMutableNotificationContent()
+            content.title = "GuevenPlayer Erinnerung"
+            content.body = title
+            content.sound = .default
+            let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            let request = UNNotificationRequest(identifier: item.id.uuidString, content: content, trigger: trigger)
+            try await center.add(request)
+        } catch {
+            lastError = "Erinnerung konnte nicht geplant werden: \(error.localizedDescription)"
+        }
+        #endif
+    }
+
+    func scheduleRecording(title: String, channelName: String, sourceURL: String, start: Date, end: Date) {
+        recordings.append(RecordingItem(title: title, channelName: channelName, sourceURL: sourceURL, accountID: activeAccount?.id, scheduledStart: start, scheduledEnd: end))
+        save([.recordings])
+    }
+
+    func recoverInterruptedRecordings() {
+        let now = Date()
+        var changed = false
+        for index in recordings.indices where recordings[index].state == "Läuft" {
+            recordings[index].state = recordings[index].scheduledEnd < now ? "Unterbrochen" : "Geplant"
+            changed = true
+        }
+        if changed { save([.recordings]) }
+    }
+
+    func processDueRecordings() {
+        let now = Date()
+        for recording in recordings where recording.state == "Geplant" && recording.scheduledStart <= now && recording.scheduledEnd > now {
+            guard let index = recordings.firstIndex(where: { $0.id == recording.id }) else { continue }
+            recordings[index].state = "Läuft"
+            save([.recordings])
+            let task = Task { [weak self] in
+                guard let self else { return }
+                defer { self.recordingTasks[recording.id] = nil }
+                guard let accountID = recording.accountID,
+                      let source = self.playbackURL(for: recording.sourceURL, accountID: accountID) else {
+                    self.finishRecording(recording, path: nil, state: "Fehlgeschlagen")
+                    return
+                }
+                let result = await RecordingEngine.shared.record(url: source.url, headers: source.headers, title: recording.title, end: recording.scheduledEnd)
+                if Task.isCancelled {
+                    self.finishRecording(recording, path: nil, state: "Abgebrochen")
+                } else {
+                    self.finishRecording(recording, path: result.path, state: result.state)
+                }
+            }
+            recordingTasks[recording.id] = task
+        }
+    }
+
+    func cancelRecording(_ recording: RecordingItem) {
+        recordingTasks[recording.id]?.cancel()
+        recordingTasks[recording.id] = nil
+        guard let index = recordings.firstIndex(where: { $0.id == recording.id }) else { return }
+        if recordings[index].state == "Geplant" || recordings[index].state == "Läuft" {
+            recordings[index].state = "Abgebrochen"
+            save([.recordings])
+        }
+    }
+
+    func deleteRecording(_ recording: RecordingItem) {
+        cancelRecording(recording)
+        if let path = recording.localPath { try? FileManager.default.removeItem(atPath: path) }
+        recordings.removeAll { $0.id == recording.id }
+        save([.recordings])
+    }
+
+    func deleteReminder(_ reminder: ReminderItem) {
+        #if os(iOS)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [reminder.id.uuidString])
+        #endif
+        reminders.removeAll { $0.id == reminder.id }
+        save([.reminders])
+    }
+
+    private func finishRecording(_ recording: RecordingItem, path: String?, state: String) {
+        guard let index = recordings.firstIndex(where: { $0.id == recording.id }) else { return }
+        recordings[index].localPath = path
+        recordings[index].state = state
+        save([.recordings])
+    }
+
+    func refreshConnectionStatuses() async {
+        for account in accounts where account.type == .xtream {
+            guard let password = KeychainStore.get(account.credentialKey) else { continue }
+            guard let status = try? await xtream.verify(account: account, password: password) else { continue }
+            if let index = accounts.firstIndex(where: { $0.id == account.id }) {
+                accounts[index].activeConnections = status.active
+                accounts[index].maxConnections = status.max
+                accounts[index].expiresAt = status.expires
+            }
+        }
+        save([.accounts])
+    }
+
+    func refreshSportIfNeeded(force: Bool = false) async {
+        guard settings.onlineExtras && settings.sportGuide else { return }
+        guard force || sportEvents.isEmpty else { return }
+        isLoadingSport = true
+        defer { isLoadingSport = false }
+        let rows = await sport.fetchEvents()
+        sportEvents = rows.filter { settings.sportLeagues.contains(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
+    }
+
+    func matchingChannels(for event: SportEvent) -> [Channel] {
+        guard let hint = event.channelHint?.lowercased(), !hint.isEmpty else { return [] }
+        let separators = CharacterSet(charactersIn: ",/|+•·")
+        let tokens = hint.components(separatedBy: separators)
+            .flatMap { $0.components(separatedBy: .whitespaces) }
+            .map { $0.trimmingCharacters(in: .punctuationCharacters).lowercased() }
+            .filter { $0.count >= 4 && !["hd", "uhd", "live"].contains($0) }
+        guard !tokens.isEmpty else { return [] }
+        return visibleChannels.filter { channel in
+            let name = channel.name.lowercased()
+            return tokens.contains { name.contains($0) }
+        }
+    }
+
+    func unlock(with pin: String) -> Bool {
+        guard let hash = settings.parentalPinHash else { return true }
+        if PINHasher.verify(pin, stored: hash) {
+            unlockedUntil = Date().addingTimeInterval(15 * 60)
+            return true
+        }
+        return false
+    }
+
+    func setPIN(_ pin: String) {
+        if pin.isEmpty {
+            settings.parentalPinHash = nil
+            settings.appLock = false
+        } else {
+            guard let hash = PINHasher.hash(pin) else {
+                lastError = "PIN konnte nicht sicher gespeichert werden"
+                return
+            }
+            settings.parentalPinHash = hash
+        }
+        save([.settings])
+    }
+
+    private func migrateSensitiveSettings() {
+        guard !settings.tmdbAPIKey.isEmpty else { return }
+        KeychainStore.set(settings.tmdbAPIKey, key: "settings.tmdb.apiKey")
+        settings.tmdbAPIKey = ""
+    }
+
+    func flushSave() {
+        saveTask?.cancel()
+        saveTask = nil
+        writePersistedFiles()
+    }
+
+    func exportBackup(password: String) throws -> Data {
+        var passwords: [String: String] = [:]
+        for account in accounts {
+            if let value = KeychainStore.get(account.credentialKey), !value.isEmpty {
+                passwords[account.credentialKey] = value
+            }
+        }
+        if let tmdbKey = KeychainStore.get("settings.tmdb.apiKey"), !tmdbKey.isEmpty {
+            passwords["settings.tmdb.apiKey"] = tmdbKey
+        }
+        let payload = BackupPayload(accounts: accounts, settings: settings, favorites: Array(favoriteKeys), passwords: passwords, progress: progress, exportedAt: Date())
+        return try BackupCrypto.encrypt(payload, password: password)
+    }
+
+    func importBackup(data: Data, password: String) throws {
+        let payload = try BackupCrypto.decrypt(data, password: password)
+        accounts = payload.accounts
+        settings = payload.settings
+        migrateSensitiveSettings()
+        favoriteKeys = Set(payload.favorites)
+        progress = payload.progress
+        for (key, value) in payload.passwords { KeychainStore.set(value, key: key) }
+        save()
+    }
+
+    func save(_ sections: [PersistedSection] = PersistedSection.all) {
+        dirtySections.formUnion(sections)
+        saveTask?.cancel()
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.writePersistedFiles()
+        }
+    }
+
+    private func writePersistedFiles() {
+        let sections = dirtySections
+        dirtySections.removeAll()
+        do {
+            if sections.contains(.accounts) { try writeJSON(accounts, name: "accounts.json") }
+            if sections.contains(.settings) { try writeJSON(settings, name: "settings.json") }
+            if sections.contains(.categories) { try writeJSON(categories, name: "categories.json") }
+            if sections.contains(.channels) { try writeJSON(channels, name: "channels.json") }
+            if sections.contains(.movies) { try writeJSON(movies, name: "movies.json") }
+            if sections.contains(.series) { try writeJSON(series, name: "series.json") }
+            if sections.contains(.episodes) { try writeJSON(episodes, name: "episodes.json") }
+            if sections.contains(.epg) { try writeJSON(epgPrograms, name: "epg.json") }
+            if sections.contains(.recordings) { try writeJSON(recordings, name: "recordings.json") }
+            if sections.contains(.reminders) { try writeJSON(reminders, name: "reminders.json") }
+            if sections.contains(.progress) { try writeJSON(progress, name: "progress.json") }
+            if sections.contains(.favorites) { try writeJSON(Array(favoriteKeys), name: "favorites.json") }
+        } catch {
+            dirtySections.formUnion(sections)
+            lastError = "Speichern fehlgeschlagen: \(error.localizedDescription)"
+        }
+    }
+
+    private func load() {
+        accounts = readJSON([PlaylistAccount].self, name: "accounts.json") ?? []
+        settings = readJSON(AppSettings.self, name: "settings.json") ?? AppSettings()
+        migrateSensitiveSettings()
+        categories = readJSON([MediaCategory].self, name: "categories.json") ?? []
+        channels = readJSON([Channel].self, name: "channels.json") ?? []
+        movies = readJSON([Movie].self, name: "movies.json") ?? []
+        series = readJSON([Series].self, name: "series.json") ?? []
+        episodes = readJSON([Episode].self, name: "episodes.json") ?? []
+        epgPrograms = readJSON([EpgProgram].self, name: "epg.json") ?? []
+        recordings = readJSON([RecordingItem].self, name: "recordings.json") ?? []
+        reminders = readJSON([ReminderItem].self, name: "reminders.json") ?? []
+        progress = readJSON([String: PlaybackProgress].self, name: "progress.json") ?? [:]
+        favoriteKeys = Set(readJSON([String].self, name: "favorites.json") ?? [])
+        categoryIndex = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        rebuildEPGIndex()
+    }
+
+    private func storeURL(_ name: String) -> URL {
+        guard let folder = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return fileManager.temporaryDirectory.appendingPathComponent(name)
+        }
+        try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(name)
+    }
+
+    private func writeJSON<T: Encodable>(_ value: T, name: String) throws {
+        let data = try JSONEncoder.gueven.encode(value)
+        try data.write(to: storeURL(name), options: .atomic)
+    }
+
+    private func readJSON<T: Decodable>(_ type: T.Type, name: String) -> T? {
+        guard let data = try? Data(contentsOf: storeURL(name)) else { return nil }
+        return try? JSONDecoder.gueven.decode(T.self, from: data)
+    }
+}

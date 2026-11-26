@@ -1,0 +1,298 @@
+import SwiftUI
+
+struct SearchView: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var player: PlaybackManager
+    @State private var query = ""
+    @State private var debouncedQuery = ""
+    @State private var selectedType: ContentType?
+    @State private var openedSeries: Series?
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 9) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Titel, Sender oder Serie", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { store.rememberSearch(query) }
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(GuevenCardButtonStyle())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if debouncedQuery.count < 2 {
+                if !store.settings.recentSearches.isEmpty {
+                    Section("Zuletzt gesucht") {
+                        ForEach(store.settings.recentSearches, id: \.self) { recent in
+                            Button(recent) { query = recent }
+                        }
+                    }
+                }
+                Section {
+                    EmptyState(icon: "magnifyingglass", title: "Suche über alle Zugänge", message: "Sender, Filme und Serien werden gemeinsam durchsucht. Wortanfänge, Groß-/Kleinschreibung und Umlaute sind egal.")
+                        .listRowBackground(Color.clear)
+                }
+            } else {
+                Section {
+                    Picker("Bereich", selection: $selectedType) {
+                        Text("Alle").tag(ContentType?.none)
+                        ForEach(ContentType.allCases) { type in
+                            Text(type.title).tag(Optional(type))
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                ForEach(filteredHits) { hit in
+                    SearchHitRow(hit: hit) { open(hit) }
+                }
+            }
+        }
+        .task(id: query) {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            debouncedQuery = query
+        }
+        .navigationTitle("Suche")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { VoiceSearchButton(query: $query) } }
+        .sheet(item: $openedSeries) { series in
+            NavigationStack { SeriesDetailView(series: series) }
+        }
+    }
+
+    private var hits: [SearchHit] { store.search(debouncedQuery) }
+    private var filteredHits: [SearchHit] {
+        guard let selectedType else { return hits }
+        return hits.filter { $0.type == selectedType }
+    }
+
+    private func open(_ hit: SearchHit) {
+        store.rememberSearch(query)
+        switch hit.type {
+        case .live:
+            if let channel = store.channels.first(where: { $0.id == hit.id }) {
+                player.play(store.playbackItem(for: channel))
+            }
+        case .movie:
+            if let movie = store.movies.first(where: { $0.id == hit.id }) {
+                let key = PlaybackProgress.movieKey(movie.id)
+                player.play(PlaybackItem(id: movie.id, title: movie.name, subtitle: movie.year, streamURL: movie.streamURL, accountID: movie.accountID, contentKey: key, startPosition: store.progress[key]?.position ?? 0))
+            }
+        case .series:
+            openedSeries = store.series.first(where: { $0.id == hit.id })
+        }
+    }
+}
+
+struct SearchHitRow: View {
+    @Environment(\.accentPalette) private var accent
+    let hit: SearchHit
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if hit.type == .live {
+                    LogoImage(urlString: hit.imageURL, size: 58)
+                } else {
+                    PosterImage(urlString: hit.imageURL).frame(width: 58)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(hit.title).font(.headline).lineLimit(2)
+                    HStack {
+                        Text(hit.type.title)
+                        if let subtitle = hit.subtitle { Text("· \(subtitle)") }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    BadgeRow(badges: hit.badges)
+                }
+                Spacer()
+                Image(systemName: hit.type == .series ? "chevron.right" : "play.circle.fill")
+                    .foregroundStyle(accent.primary)
+            }
+        }
+        .buttonStyle(GuevenCardButtonStyle())
+    }
+}
+
+struct SportView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var section: SportSection = .today
+
+    enum SportSection: String, CaseIterable, Identifiable {
+        case live = "Jetzt live"
+        case today = "Heute"
+        case tomorrow = "Morgen"
+        case week = "Woche"
+        var id: String { rawValue }
+    }
+
+    var body: some View {
+        List {
+            Picker("Zeitraum", selection: $section) {
+                ForEach(SportSection.allCases) { item in Text(item.rawValue).tag(item) }
+            }
+            .pickerStyle(.segmented)
+            let grouped = groupedEvents
+            ForEach(grouped.keys.sorted(), id: \.self) { sport in
+                Section(sport) {
+                    ForEach(grouped[sport] ?? []) { event in
+                        SportEventRow(event: event)
+                    }
+                }
+            }
+            if grouped.isEmpty && !store.isLoadingSport {
+                EmptyState(icon: "sportscourt", title: "Keine Spiele", message: "Für diesen Zeitraum wurden keine Sport-Events gefunden.")
+            }
+        }
+        .navigationTitle("Sport")
+        .toolbar {
+            Button { Task { await store.refreshSportIfNeeded(force: true) } } label: {
+                if store.isLoadingSport { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+            }
+        }
+        .task { await store.refreshSportIfNeeded(force: true) }
+    }
+
+    private var events: [SportEvent] {
+        let calendar = Calendar.current
+        let now = Date()
+        switch section {
+        case .live: return store.sportEvents.filter(\.isLive)
+        case .today: return store.sportEvents.filter { calendar.isDateInToday($0.start) }
+        case .tomorrow: return store.sportEvents.filter { calendar.isDateInTomorrow($0.start) }
+        case .week:
+            guard let end = calendar.date(byAdding: .day, value: 7, to: now) else { return store.sportEvents }
+            return store.sportEvents.filter { $0.start >= now && $0.start < end }
+        }
+    }
+
+    private var groupedEvents: [String: [SportEvent]] {
+        Dictionary(grouping: events) { sportGroupKey(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
+    }
+
+    private func sportGroupKey(_ key: String) -> String {
+        switch key {
+        case "soccer": return "Fußball"
+        case "motorsport": return "Motorsport"
+        case "fighting": return "Kampfsport"
+        case "us-sports": return "US-Sport"
+        case "tennis": return "Tennis"
+        default: return "Weitere Sportarten"
+        }
+    }
+}
+
+struct SportEventRow: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var player: PlaybackManager
+    let event: SportEvent
+
+    private var matches: [Channel] { store.matchingChannels(for: event) }
+
+    var body: some View {
+        Button {
+            if let channel = matches.first { player.play(store.playbackItem(for: channel)) }
+        } label: {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text(event.league).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                Spacer()
+                if event.isLive { Text("LIVE").font(.caption2.weight(.black)).padding(.horizontal, 6).padding(.vertical, 2).background(.red, in: Capsule()) }
+            }
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(event.homeTeam.isEmpty ? event.title : event.homeTeam).font(.headline)
+                    Text(event.awayTeam).font(.headline)
+                }
+                Spacer()
+                if let homeScore = event.homeScore, let awayScore = event.awayScore {
+                    VStack(alignment: .trailing) {
+                        Text(homeScore).font(.headline.monospacedDigit())
+                        Text(awayScore).font(.headline.monospacedDigit())
+                    }
+                }
+            }
+            HStack {
+                Label(event.start.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
+                if let channel = event.channelHint { Label(channel, systemImage: "tv") }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+        }
+        .buttonStyle(GuevenCardButtonStyle())
+        .disabled(matches.isEmpty)
+        .overlay(alignment: .bottomTrailing) {
+            if matches.isEmpty {
+                Text("Kein passender Sender im Zugang").font(.caption2).foregroundStyle(.secondary).padding(4)
+            } else {
+                Label(matches.first?.name ?? "Sender", systemImage: "play.fill").font(.caption2.weight(.bold)).foregroundStyle(.green).padding(4)
+            }
+        }
+    }
+}
+
+struct RecordingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var player: PlaybackManager
+
+    var body: some View {
+        List {
+            if !store.reminders.isEmpty {
+                Section("Erinnerungen") {
+                    ForEach(store.reminders) { reminder in
+                        VStack(alignment: .leading) {
+                            Text(reminder.title).font(.headline)
+                            Text(reminder.fireDate.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .onDelete { indexSet in
+                        for index in indexSet { store.deleteReminder(store.reminders[index]) }
+                    }
+                }
+            }
+            Section("Geplante Aufnahmen") {
+                ForEach(store.recordings) { recording in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(recording.title).font(.headline)
+                            Spacer()
+                            Text(recording.state).font(.caption.weight(.bold)).foregroundStyle(.orange)
+                        }
+                        Text(recording.channelName).font(.caption).foregroundStyle(.secondary)
+                        Text("\(recording.scheduledStart.formatted(date: .abbreviated, time: .shortened)) – \(recording.scheduledEnd.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        if recording.state == "Geplant" || recording.state == "Läuft" {
+                            Button("Aufnahme abbrechen", role: .destructive) { store.cancelRecording(recording) }
+                                .buttonStyle(.bordered)
+                        }
+                        if let path = recording.localPath {
+                            Button {
+                                player.play(PlaybackItem(id: recording.id.uuidString, title: recording.title, subtitle: recording.channelName, streamURL: path, accountID: recording.accountID ?? UUID(), contentKey: "recording:\(recording.id.uuidString)"))
+                            } label: {
+                                Label("Aufnahme abspielen", systemImage: "play.fill")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                .onDelete { indexSet in
+                    for index in indexSet { store.deleteRecording(store.recordings[index]) }
+                }
+            }
+        }
+        .navigationTitle("Aufnahmen")
+        .overlay {
+            if store.recordings.isEmpty && store.reminders.isEmpty {
+                EmptyState(icon: "record.circle", title: "Keine Aufnahmen", message: "Plane Aufnahmen oder Erinnerungen aus der Senderliste.")
+            }
+        }
+    }
+}

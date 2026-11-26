@@ -1,0 +1,144 @@
+name: GuevenPlayer
+options:
+  bundleIdPrefix: com.gueven
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  GuevenPlayer:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Sources
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: GuevenPlayer
+        CFBundleName: GuevenPlayer
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: GuevenPlayer nutzt das lokale Netzwerk für Gerätefreigabe und lokale Streams.
+        NSSpeechRecognitionUsageDescription: GuevenPlayer nutzt Spracherkennung für die Suche.
+        NSMicrophoneUsageDescription: GuevenPlayer nutzt das Mikrofon für Sprachsuche.
+        NSBonjourServices:
+          - _guevenplayer._tcp
+        UIBackgroundModes:
+          - audio
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UIAppFonts:
+          - inter_regular.ttf
+          - inter_medium.ttf
+          - inter_semibold.ttf
+          - inter_bold.ttf
+          - inter_display_semibold.ttf
+          - inter_display_bold.ttf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gueven.player
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        ENABLE_BITCODE: NO
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  GuevenPlayerTV:
+    type: application
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - Sources
+    info:
+      path: Support/Info.tvOS.plist
+      properties:
+        CFBundleDisplayName: GuevenPlayer
+        CFBundleName: GuevenPlayer
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen:
+          UIColorName: ""
+        NSLocalNetworkUsageDescription: GuevenPlayer nutzt das lokale Netzwerk für lokale Streams.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UIAppFonts:
+          - inter_regular.ttf
+          - inter_medium.ttf
+          - inter_semibold.ttf
+          - inter_bold.ttf
+          - inter_display_semibold.ttf
+          - inter_display_bold.ttf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gueven.player.tv
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "3"
+        TVOS_DEPLOYMENT_TARGET: "17.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+  GuevenPlayerTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Tests
+    dependencies:
+      - target: GuevenPlayer
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+  GuevenPlayerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - UITests
+    dependencies:
+      - target: GuevenPlayer
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+  GuevenPlayerTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - TVUITests
+    dependencies:
+      - target: GuevenPlayerTV
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+schemes:
+  GuevenPlayer:
+    build:
+      targets:
+        GuevenPlayer: all
+        GuevenPlayerTests: test
+        GuevenPlayerUITests: test
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - GuevenPlayerTests
+        - GuevenPlayerUITests
+
+  GuevenPlayerTV:
+    build:
+      targets:
+        GuevenPlayerTV: all
+        GuevenPlayerTVUITests: test
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - GuevenPlayerTVUITests

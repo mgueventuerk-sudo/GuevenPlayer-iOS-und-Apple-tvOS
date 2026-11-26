@@ -1,0 +1,395 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var showPINSetup = false
+    @State private var showBackup = false
+    @State private var showRestore = false
+
+    var body: some View {
+        Form {
+            Section("Zugänge") {
+                NavigationLink("Zugänge verwalten") { AccountManagementView() }
+                Button("Alle Zugänge aktualisieren") { Task { await store.refreshAllAccounts() } }
+                    .disabled(store.isImporting)
+                if store.isImporting { HStack { ProgressView(); Text(store.importMessage) } }
+            }
+
+            Section("Wiedergabe") {
+                Picker("Live-Player", selection: $store.settings.liveEngine) {
+                    ForEach(PlayerEngineChoice.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Film/Serien-Player", selection: $store.settings.vodEngine) {
+                    ForEach(PlayerEngineChoice.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Puffer", selection: $store.settings.bufferProfile) {
+                    ForEach(BufferProfile.allCases) { Text($0.label).tag($0) }
+                }
+                CompatibleStepper("Live-Puffer: \(store.settings.liveCushionSeconds) s", value: $store.settings.liveCushionSeconds, in: 0...12)
+                Toggle("Automatische Optimierung", isOn: $store.settings.automaticOptimization)
+                Picker("Mobile Qualität", selection: $store.settings.mobileQuality) {
+                    Text("Aus").tag("Aus")
+                    Text("Daten sparen").tag("Daten sparen")
+                    Text("HD bevorzugen").tag("HD bevorzugen")
+                }
+                Picker("Intro überspringen", selection: $store.settings.introSkipMode) {
+                    Text("Button einblenden").tag("Button einblenden")
+                    Text("Automatisch").tag("Automatisch")
+                    Text("Aus").tag("Aus")
+                }
+                Toggle("Wiedergabe-Wächter", isOn: $store.settings.playbackSupervisor)
+                Toggle("Nächste Folge automatisch", isOn: $store.settings.autoPlayNext)
+                CompatibleStepper("Intro überspringen nach \(store.settings.introSkipSeconds) s", value: $store.settings.introSkipSeconds, in: 10...180, step: 5)
+                Toggle("Mit zuletzt gesehenem Sender starten", isOn: $store.settings.startWithLastChannel)
+            }
+
+            Section("Oberfläche") {
+                Picker("Erscheinungsbild", selection: $store.settings.themeMode) {
+                    ForEach(ThemeMode.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Akzent", selection: $store.settings.accent) {
+                    ForEach(AccentChoice.allCases) { Text($0.label).tag($0) }
+                }
+                Toggle("Große Schrift", isOn: $store.settings.largeText)
+                Toggle("Effekte reduzieren", isOn: $store.settings.reducedEffects)
+                Toggle("TV-Guide ausblenden", isOn: $store.settings.hideGuide)
+                Toggle("Bilder vorladen", isOn: $store.settings.preloadImages)
+                Toggle("Alle Zugänge gemeinsam anzeigen", isOn: $store.settings.showAllAccounts)
+            }
+
+            Section("Sport & Online-Zusatzinfos") {
+                Toggle("Online-Zusatzinfos", isOn: $store.settings.onlineExtras)
+                Toggle("Sport-Programm aus dem Internet", isOn: $store.settings.sportGuide)
+                Toggle("TMDB-Infos", isOn: $store.settings.tmdbEnabled)
+                SecureField("TMDB API-Schlüssel", text: tmdbKeyBinding)
+                NavigationLink("Ligen wählen") { SportLeagueSelectionView() }
+                Button("Sport jetzt aktualisieren") { Task { await store.refreshSportIfNeeded(force: true) } }
+                    .disabled(!store.settings.onlineExtras)
+            }
+
+            Section("Sicherheit & Datenschutz") {
+                Button(settingsHasPIN ? "PIN ändern" : "PIN einrichten") { showPINSetup = true }
+                if settingsHasPIN {
+                    Toggle("App-Sperre", isOn: $store.settings.appLock)
+                    Button("PIN entfernen", role: .destructive) { store.setPIN("") }
+                }
+                Toggle("Ohne Verlauf", isOn: $store.settings.noHistory)
+                Text("Gesperrte Kategorien und PIN wirken nur innerhalb dieser iOS-App.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            #if os(iOS)
+            Section("Sicherung") {
+                Button("Verschlüsselte Sicherung erstellen") { showBackup = true }
+                Button("Sicherung wiederherstellen") { showRestore = true }
+                Text("Sicherungen enthalten Zugänge, Zugangsdaten, Einstellungen, Favoriten und Fortschritt – vollständig mit dem Sicherungs-Kennwort verschlüsselt.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            #endif
+
+            Section("Länder & Kategorien") {
+                NavigationLink("Länderfilter") { CountryFilterView() }
+                NavigationLink("Kategorien verwalten") { CategoryManagementView() }
+            }
+
+            Section("iOS-Abweichungen") {
+                NavigationLink("Dokumentierte Abweichungen") { DeviationsView() }
+            }
+
+            Section("App") {
+                HStack {
+                    Text("Version")
+                    Spacer()
+                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0").foregroundStyle(.secondary)
+                }
+                Button("EPG neu laden") { Task { do { try await store.importEPGFromActiveXtream() } catch { store.lastError = error.localizedDescription } } }
+            }
+        }
+        .navigationTitle("Einstellungen")
+        .onChange(of: store.settings) { _, _ in store.save([.settings]) }
+        .sheet(isPresented: $showPINSetup) { PINSetupView() }
+        #if os(iOS)
+        .sheet(isPresented: $showBackup) { BackupExportView() }
+        .sheet(isPresented: $showRestore) { BackupImportView() }
+        #endif
+    }
+
+    private var settingsHasPIN: Bool { store.settings.parentalPinHash != nil }
+
+    private var tmdbKeyBinding: Binding<String> {
+        Binding(
+            get: { KeychainStore.get("settings.tmdb.apiKey") ?? "" },
+            set: { newValue in
+                if newValue.isEmpty { KeychainStore.delete("settings.tmdb.apiKey") }
+                else { KeychainStore.set(newValue, key: "settings.tmdb.apiKey") }
+            }
+        )
+    }
+}
+
+struct PINSetupView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var pin = ""
+    @State private var repeatPIN = ""
+    @State private var error = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                SecureField("Neue PIN", text: $pin).keyboardType(.numberPad)
+                SecureField("PIN wiederholen", text: $repeatPIN).keyboardType(.numberPad)
+                if error { Text("PINs stimmen nicht überein oder sind kürzer als 6 Ziffern").foregroundStyle(.red) }
+                Text("Die PIN wird als PBKDF2-HMAC-SHA256 mit 100.000 Runden gespeichert.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .navigationTitle("PIN einrichten")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Speichern") {
+                        if pin.count >= 6 && pin == repeatPIN {
+                            store.setPIN(pin)
+                            dismiss()
+                        } else { error = true }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#if os(iOS)
+struct BackupExportView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var errorMessage: String?
+    @State private var exportData: Data?
+    @State private var showShare = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                SecureField("Sicherungs-Kennwort", text: $password)
+                Text("Mindestens 10 Zeichen; ideal ist ein langes, eindeutiges Kennwort.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Die Datei wird mit PBKDF2 und AES-256-GCM verschlüsselt.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+            }
+            .navigationTitle("Sicherung erstellen")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Erstellen") { export() }.disabled(password.count < 10)
+                }
+            }
+            .sheet(isPresented: $showShare) {
+                if let exportData { ShareSheet(data: exportData, filename: "GuevenPlayer.gpbackup") }
+            }
+        }
+    }
+
+    private func export() {
+        do {
+            exportData = try store.exportBackup(password: password)
+            showShare = true
+        } catch { errorMessage = error.localizedDescription }
+    }
+}
+
+struct BackupImportView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var showPicker = false
+    @State private var errorMessage: String?
+    @State private var success = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                SecureField("Sicherungs-Kennwort", text: $password)
+                Button("Datei wählen") { showPicker = true }.disabled(password.count < 10)
+                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+                if success { Text("Sicherung wiederhergestellt").foregroundStyle(.green) }
+            }
+            .navigationTitle("Sicherung wiederherstellen")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
+            .fileImporter(isPresented: $showPicker, allowedContentTypes: [.data]) { result in
+                do {
+                    let url = try result.get()
+                    let accessing = url.startAccessingSecurityScopedResource()
+                    defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                    let data = try Data(contentsOf: url)
+                    try store.importBackup(data: data, password: password)
+                    success = true
+                } catch { errorMessage = error.localizedDescription }
+            }
+        }
+    }
+}
+
+struct BackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let data: Data
+    let filename: String
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        try? data.write(to: url)
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            try? FileManager.default.removeItem(at: url)
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+#endif
+
+
+struct SportLeagueSelectionView: View {
+    @EnvironmentObject private var store: AppStore
+    private let leagues: [(key: String, label: String)] = [
+        ("soccer", "Fußball"), ("fighting", "Kampfsport"), ("motorsport", "Motorsport"), ("us-sports", "US-Sport"), ("tennis", "Tennis"), ("other", "Weitere Sportarten")
+    ]
+
+    var body: some View {
+        List {
+            ForEach(leagues, id: \.key) { league in
+                Toggle(league.label, isOn: Binding(
+                    get: { store.settings.sportLeagues.contains(league.key) },
+                    set: { enabled in
+                        if enabled && !store.settings.sportLeagues.contains(league.key) { store.settings.sportLeagues.append(league.key) }
+                        if !enabled { store.settings.sportLeagues.removeAll { $0 == league.key } }
+                        store.save([.settings])
+                        Task { await store.refreshSportIfNeeded(force: true) }
+                    }
+                ))
+            }
+        }
+        .navigationTitle("Ligen wählen")
+    }
+}
+
+struct CountryFilterView: View {
+    @EnvironmentObject private var store: AppStore
+    private let countries = ["DE", "AT", "CH", "TR", "UK", "US", "FR", "IT", "ES", "NL", "AR", "PL", "GR", "PT", "BE"]
+
+    var body: some View {
+        List {
+            Section {
+                Text("Ausgeblendete Länder erscheinen weder in Live-TV noch im Guide.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(countries, id: \.self) { country in
+                Toggle(country, isOn: Binding(
+                    get: { !store.settings.hiddenCountries.contains(country) },
+                    set: { visible in
+                        if visible { store.settings.hiddenCountries.removeAll { $0 == country } }
+                        else if !store.settings.hiddenCountries.contains(country) { store.settings.hiddenCountries.append(country) }
+                        store.save()
+                    }
+                ))
+            }
+        }
+        .navigationTitle("Länder & Sprachen")
+    }
+}
+
+struct DeviationsView: View {
+    var body: some View {
+        List {
+            Section("Nicht 1:1 möglich auf iOS") {
+                deviation("WireGuard/per-App-VPN", "iOS erfordert eine Network-Extension, Apple-Entitlement und signierte Distribution; im unsignierten Build nicht enthalten.")
+                deviation("Externe Player", "iOS erlaubt keine frei installierbaren Player-Engines wie LibVLC/ExoPlayer im selben Integrationsgrad; AVPlayer ist der Systempfad.")
+                deviation("Aufnahmen im Hintergrund", "Dauerhafte Hintergrund-Streamaufzeichnung ist durch iOS stark eingeschränkt; diese Version kann best-effort im Vordergrund aufzeichnen, aber nicht zuverlässig im Hintergrund.")
+                deviation("Android-TV-Fokus", "Die TV-Fokussteuerung ist Android-spezifisch; die iOS-Version verwendet Touch-Navigation und ist nicht für tvOS optimiert.")
+                deviation("Watch Next / Launcher", "Android-TV-Startleistenintegration existiert auf iOS nicht.")
+                deviation("Screenshot-Schutz", "Vollständiger Screenshot-Schutz ist auf iOS nicht zuverlässig erzwingbar.")
+                deviation("Picture-in-Picture", "Der eigene Player nutzt eine zuverlässige benutzerdefinierte Steuerung; systemweites PiP ist in dieser unsignierten Version nicht enthalten.")
+                deviation("HTTP-Streams", "HTTP bleibt nur für ausdrücklich freigegebene Zugänge aktiviert. Wegen dynamischer IPTV-Server muss ATS global geöffnet werden; HTTPS ist weiterhin die sichere Empfehlung.")
+            }
+            Section("Umgesetzte Kernfunktionen") {
+                implemented("Xtream- und M3U-Zugänge mit Schnellwechsel und Verbindungsanzeige")
+                implemented("Live-TV, Kategorien, Favoriten, EPG/Guide und Catch-up-Adressen")
+                implemented("Filme, Serien, Episoden, Fortschritt und Weiterschauen")
+                implemented("Suche über alle Inhalte und Zugänge")
+                implemented("Wiedergabe-Wächter mit erneuten Verbindungsversuchen")
+                implemented("PIN/App-Sperre, Länderfilter, verschlüsselte Sicherung, Erinnerungen")
+                implemented("Sportübersicht über öffentliche ESPN-Daten")
+            }
+        }
+        .navigationTitle("Abweichungen")
+    }
+
+    private func deviation(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func implemented(_ text: String) -> some View {
+        Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+    }
+}
+
+struct CategoryManagementView: View {
+    @EnvironmentObject private var store: AppStore
+
+    var body: some View {
+        List {
+            ForEach(ContentType.allCases) { type in
+                Section(type.title) {
+                    ForEach(rows(type)) { category in
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(category.name).font(.headline)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Toggle("Anpinnen", isOn: binding(category, \.pinned))
+                                Toggle("Mit PIN sperren", isOn: binding(category, \.locked))
+                                Toggle("Ausblenden", isOn: binding(category, \.hidden))
+                            }
+                            .font(.caption)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Kategorien verwalten")
+    }
+
+    private func rows(_ type: ContentType) -> [MediaCategory] {
+        store.categories.filter { $0.type == type }.sorted { lhs, rhs in
+            if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    private func binding(_ category: MediaCategory, _ keyPath: WritableKeyPath<MediaCategory, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { store.categories.first(where: { $0.id == category.id })?[keyPath: keyPath] ?? false },
+            set: { value in
+                if let index = store.categories.firstIndex(where: { $0.id == category.id }) {
+                    store.categories[index][keyPath: keyPath] = value
+                    store.save()
+                }
+            }
+        )
+    }
+}

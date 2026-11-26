@@ -1,0 +1,417 @@
+import Foundation
+import Security
+import CryptoKit
+import CommonCrypto
+import zlib
+
+enum KeychainStore {
+    @discardableResult
+    static func set(_ value: String, key: String) -> OSStatus {
+        let data = Data(value.utf8)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: key
+        ]
+        SecItemDelete(query as CFDictionary)
+        var attributes = query
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    static func get(_ key: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func delete(_ key: String) {
+        SecItemDelete([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: key
+        ] as CFDictionary)
+    }
+}
+
+enum PINHasher {
+    static func hash(_ pin: String, salt: Data? = nil) -> String? {
+        let actualSalt = salt ?? Data((0..<16).map { _ in UInt8.random(in: 0...255) })
+        var derived = Data(repeating: 0, count: 32)
+        var status = Int32(kCCSuccess)
+        let pinData = Data(pin.utf8)
+        derived.withUnsafeMutableBytes { output in
+            pinData.withUnsafeBytes { input in
+                actualSalt.withUnsafeBytes { saltBytes in
+                    status = CCKeyDerivationPBKDF(
+                        CCPBKDFAlgorithm(kCCPBKDF2),
+                        input.baseAddress?.assumingMemoryBound(to: Int8.self),
+                        input.count,
+                        saltBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                        actualSalt.count,
+                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                        100_000,
+                        output.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                        32
+                    )
+                }
+            }
+        }
+        guard status == kCCSuccess else { return nil }
+        return actualSalt.base64EncodedString() + ":" + derived.base64EncodedString()
+    }
+
+    static func verify(_ pin: String, stored: String) -> Bool {
+        let parts = stored.split(separator: ":")
+        guard parts.count == 2, let salt = Data(base64Encoded: String(parts[0])) else { return false }
+        guard let candidate = hash(pin, salt: salt) else { return false }
+        return constantTimeEqual(Data(candidate.utf8), Data(stored.utf8))
+    }
+
+    private static func constantTimeEqual(_ lhs: Data, _ rhs: Data) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        var difference: UInt8 = 0
+        for index in lhs.indices { difference |= lhs[index] ^ rhs[index] }
+        return difference == 0
+    }
+}
+
+enum BackupCrypto {
+    static func encrypt(_ payload: BackupPayload, password: String) throws -> Data {
+        let plain = try JSONEncoder.gueven.encode(payload)
+        let salt = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
+        let key = try keyFromPassword(password, salt: salt)
+        let sealed = try AES.GCM.seal(plain, using: key)
+        guard let combined = sealed.combined else { throw AppError.unsupported("Verschlüsselung fehlgeschlagen") }
+        return Data("GPIB1".utf8) + salt + combined
+    }
+
+    static func decrypt(_ data: Data, password: String) throws -> BackupPayload {
+        guard data.count > 21 + 28, data.prefix(5) == Data("GPIB1".utf8) else {
+            throw AppError.invalidInput("Das ist keine GuevenPlayer-Sicherung")
+        }
+        let salt = data.subdata(in: 5..<21)
+        let boxData = data.subdata(in: 21..<data.count)
+        let key = try keyFromPassword(password, salt: salt)
+        let box = try AES.GCM.SealedBox(combined: boxData)
+        let plain = try AES.GCM.open(box, using: key)
+        return try JSONDecoder.gueven.decode(BackupPayload.self, from: plain)
+    }
+
+    private static func keyFromPassword(_ password: String, salt: Data) throws -> SymmetricKey {
+        var derived = Data(repeating: 0, count: 32)
+        var status = Int32(kCCSuccess)
+        let passwordData = Data(password.utf8)
+        derived.withUnsafeMutableBytes { output in
+            passwordData.withUnsafeBytes { input in
+                salt.withUnsafeBytes { saltBytes in
+                    status = CCKeyDerivationPBKDF(
+                        CCPBKDFAlgorithm(kCCPBKDF2),
+                        input.baseAddress?.assumingMemoryBound(to: Int8.self),
+                        input.count,
+                        saltBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                        salt.count,
+                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                        100_000,
+                        output.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                        32
+                    )
+                }
+            }
+        }
+        guard status == kCCSuccess else { throw AppError.unsupported("Krypto-Schlüssel konnte nicht abgeleitet werden") }
+        return SymmetricKey(data: derived)
+    }
+}
+
+extension JSONEncoder {
+    static var gueven: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+}
+
+extension JSONDecoder {
+    static var gueven: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+}
+
+extension String {
+    var normalizedSearchText: String {
+        folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .replacingOccurrences(of: "ß", with: "ss")
+            .lowercased()
+    }
+
+    var normalizedMatchKey: String {
+        let cleaned = normalizedSearchText
+        return String(cleaned.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
+    var urlPathEncoded: String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        return addingPercentEncoding(withAllowedCharacters: allowed) ?? self
+    }
+
+    var urlQueryEncoded: String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return addingPercentEncoding(withAllowedCharacters: allowed) ?? self
+    }
+
+    var qualityBadges: [String] {
+        let upper = uppercased()
+        var result: [String] = []
+        for token in ["4K", "UHD", "FHD", "FULLHD", "HD", "HEVC", "H265", "RAW", "SD"] {
+            if upper.contains(token) && !result.contains(token) { result.append(token == "FULLHD" ? "FHD" : token) }
+        }
+        return result
+    }
+
+    var countryHint: String? {
+        let pattern = #"(?i)(^|[|\-:\s])(DE|AT|CH|TR|UK|US|FR|IT|ES|NL|AR|PL|GR|PT|BE|NL)([|\-:\s]|$)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: self, range: NSRange(startIndex..., in: self)),
+              match.numberOfRanges > 2,
+              let range = Range(match.range(at: 2), in: self) else { return nil }
+        return String(self[range]).uppercased()
+    }
+}
+
+extension Date {
+    var xmltvFormat: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMddHHmmss Z"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter.string(from: self)
+    }
+
+    static func fromXMLTV(_ value: String) -> Date? {
+        let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let formats = [
+            "yyyyMMddHHmmss Z",
+            "yyyyMMddHHmmss zzz",
+            "yyyyMMddHHmmss",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        ]
+        for format in formats {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = format
+            if let date = formatter.date(from: cleaned) { return date }
+        }
+        return nil
+    }
+}
+
+extension TimeInterval {
+    var clockText: String {
+        let total = Int(self.rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        if hours > 0 { return String(format: "%d:%02d:%02d", hours, minutes, seconds) }
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+}
+
+extension URL {
+    var isInsecureHTTP: Bool { scheme?.lowercased() == "http" }
+}
+
+func sanitizeBaseURL(_ raw: String) throws -> String {
+    var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if value.isEmpty { throw AppError.invalidInput("Server-Adresse fehlt") }
+    if !value.contains("://") { value = "http://" + value }
+    guard var components = URLComponents(string: value) else { throw AppError.invalidInput("Server-Adresse ist ungültig") }
+    components.path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty ? "" : components.path
+    components.query = nil
+    components.fragment = nil
+    guard let url = components.url?.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) else {
+        throw AppError.invalidInput("Server-Adresse ist ungültig")
+    }
+    return url
+}
+
+func catchupURL(streamURL: String, start: Date, end: Date, type: String? = nil, source: String? = nil) -> String {
+    let durationMinutes = max(1, Int(ceil(end.timeIntervalSince(start) / 60)))
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.dateFormat = "yyyy-MM-dd:HH-mm"
+    if streamURL.hasPrefix("xt://") {
+        let trimmed = streamURL.replacingOccurrences(of: "xt://", with: "")
+        let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 3 {
+            return "xt://\(parts[0])/timeshift/\(durationMinutes)/\(formatter.string(from: start))/\(parts[2])"
+        }
+        return streamURL
+    }
+    let now = Int(Date().timeIntervalSince1970)
+    switch type?.lowercased() {
+    case "append":
+        if let source { return streamURL + fillCatchupTemplate(source, start: start, end: end) }
+    case "shift", "timeshift":
+        let separator = streamURL.contains("?") ? "&" : "?"
+        return "\(streamURL)\(separator)utc=\(Int(start.timeIntervalSince1970))&lutc=\(now)"
+    case "flussonic", "flussonic-hls", "flussonic-ts", "fs":
+        guard var components = URLComponents(string: streamURL) else { return streamURL }
+        let path = components.path
+        let directory = path.split(separator: "/").dropLast().map(String.init).joined(separator: "/")
+        let stamp = Int(start.timeIntervalSince1970)
+        let duration = max(1, Int(end.timeIntervalSince(start)))
+        let file = path.hasSuffix(".m3u8") ? "index-\(stamp)-\(duration).m3u8" : "timeshift_abs-\(stamp).ts"
+        components.path = "/" + ([directory, file].filter { !$0.isEmpty }.joined(separator: "/"))
+        return components.string ?? streamURL
+    default:
+        if let source { return fillCatchupTemplate(source, start: start, end: end) }
+    }
+    guard var components = URLComponents(string: streamURL) else { return streamURL }
+    var items = components.queryItems ?? []
+    items.append(URLQueryItem(name: "utc", value: String(Int(start.timeIntervalSince1970))))
+    items.append(URLQueryItem(name: "lutc", value: String(now)))
+    items.append(URLQueryItem(name: "duration", value: String(durationMinutes)))
+    components.queryItems = items
+    return components.string ?? streamURL
+}
+
+func fillCatchupTemplate(_ template: String, start: Date, end: Date) -> String {
+    let startSeconds = Int(start.timeIntervalSince1970)
+    let endSeconds = Int(end.timeIntervalSince1970)
+    let nowSeconds = Int(Date().timeIntervalSince1970)
+    let duration = max(1, endSeconds - startSeconds)
+    var result = template
+    let replacements: [String: Int] = [
+        "${start}": startSeconds, "{start}": startSeconds, "{utc}": startSeconds, "${timestamp}": startSeconds,
+        "${end}": endSeconds, "{end}": endSeconds, "{utcend}": endSeconds,
+        "${now}": nowSeconds, "{now}": nowSeconds, "{lutc}": nowSeconds,
+        "${duration}": duration, "{duration}": duration,
+        "${offset}": nowSeconds - startSeconds, "{offset}": nowSeconds - startSeconds
+    ]
+    for (key, value) in replacements { result = result.replacingOccurrences(of: key, with: String(value)) }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+    let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: start)
+    func two(_ value: Int?) -> String { String(format: "%02d", value ?? 0) }
+    result = result.replacingOccurrences(of: "{Y}", with: String(parts.year ?? 0))
+    result = result.replacingOccurrences(of: "{m}", with: two(parts.month))
+    result = result.replacingOccurrences(of: "{d}", with: two(parts.day))
+    result = result.replacingOccurrences(of: "{H}", with: two(parts.hour))
+    result = result.replacingOccurrences(of: "{M}", with: two(parts.minute))
+    result = result.replacingOccurrences(of: "{S}", with: two(parts.second))
+    if let regex = try? NSRegularExpression(pattern: #"\{duration:(\d+)\}"#) {
+        let range = NSRange(result.startIndex..., in: result)
+        let matches = regex.matches(in: result, range: range).reversed()
+        for match in matches {
+            guard let divisorRange = Range(match.range(at: 1), in: result), let divisor = Int(result[divisorRange]), divisor > 0,
+                  let whole = Range(match.range, in: result) else { continue }
+            result.replaceSubrange(whole, with: String(duration / divisor))
+        }
+    }
+    return result
+}
+
+func stableHash(_ parts: String...) -> String {
+    var hash: UInt64 = 14_695_981_039_346_656_037
+    for part in parts {
+        for byte in part.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1_099_511_628_211
+        }
+        hash ^= 0xff
+        hash &*= 1_099_511_628_211
+    }
+    return String(hash, radix: 16)
+}
+
+
+func qualityRank(_ name: String) -> Int {
+    let upper = name.uppercased()
+    if upper.contains("4K") || upper.contains("UHD") { return 50 }
+    if upper.contains("FHD") || upper.contains("FULLHD") || upper.contains("1080") { return 40 }
+    if upper.contains("HEVC") || upper.contains("H265") { return 35 }
+    if upper.contains("HD") || upper.contains("720") { return 30 }
+    if upper.contains("SD") { return 10 }
+    return 20
+}
+
+struct M3UCredentials: Equatable, Sendable {
+    var baseURL: String
+    var username: String
+    var password: String
+}
+
+func credentialsFromM3U(_ urlString: String) -> M3UCredentials? {
+    guard let components = URLComponents(string: urlString),
+          let scheme = components.scheme,
+          let host = components.host else { return nil }
+    let items = components.queryItems ?? []
+    guard let username = items.first(where: { $0.name.lowercased() == "username" })?.value,
+          let password = items.first(where: { $0.name.lowercased() == "password" })?.value,
+          !username.isEmpty, !password.isEmpty else { return nil }
+    let port = components.port.map { ":\($0)" } ?? ""
+    return M3UCredentials(baseURL: "\(scheme)://\(host)\(port)", username: username, password: password)
+}
+
+func maskCredentials(in url: String, username: String, password: String) -> String {
+    guard !username.isEmpty, !password.isEmpty else { return url }
+    return url
+        .replacingOccurrences(of: "/\(username)/\(password)/", with: "/{u}/{p}/")
+        .replacingOccurrences(of: "username=\(username)&", with: "username={u}&")
+        .replacingOccurrences(of: "password=\(password)&", with: "password={p}&")
+        .replacingOccurrences(of: "username=\(username)", with: "username={u}")
+        .replacingOccurrences(of: "password=\(password)", with: "password={p}")
+}
+
+func revealCredentials(in url: String, username: String, password: String) -> String {
+    let user = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?&@"))) ?? username
+    let pass = password.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?&@"))) ?? password
+    return url.replacingOccurrences(of: "{u}", with: user).replacingOccurrences(of: "{p}", with: pass)
+}
+
+
+enum GzipDecoder {
+    static func decompress(_ data: Data, maxOutputSize: Int = 128 * 1024 * 1024) throws -> Data {
+        guard data.count > 18, data[0] == 0x1f, data[1] == 0x8b else { return data }
+        var stream = z_stream()
+        var status = inflateInit2_(&stream, MAX_WBITS + 32, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+        guard status == Z_OK else { throw AppError.decoding("GZip-Daten konnten nicht gelesen werden") }
+        defer { inflateEnd(&stream) }
+
+        let chunkSize = 512 * 1024
+        var output = Data()
+        try data.withUnsafeBytes { inputBuffer in
+            guard let inputBase = inputBuffer.baseAddress?.assumingMemoryBound(to: Bytef.self) else { return }
+            stream.next_in = UnsafeMutablePointer(mutating: inputBase)
+            stream.avail_in = uInt(data.count)
+            let chunk = UnsafeMutablePointer<Bytef>.allocate(capacity: chunkSize)
+            defer { chunk.deallocate() }
+            repeat {
+                stream.next_out = chunk
+                stream.avail_out = uInt(chunkSize)
+                status = inflate(&stream, Z_NO_FLUSH)
+                guard status == Z_OK || status == Z_STREAM_END || status == Z_BUF_ERROR else {
+                    throw AppError.decoding("GZip-Daten sind beschädigt")
+                }
+                let produced = chunkSize - Int(stream.avail_out)
+                if produced > 0 { output.append(chunk, count: produced) }
+                if output.count > maxOutputSize { throw AppError.network("GZip-Antwort ist zu groß") }
+                if status == Z_BUF_ERROR && produced == 0 { throw AppError.decoding("GZip-Daten sind unvollständig") }
+            } while status != Z_STREAM_END
+        }
+        return output
+    }
+}

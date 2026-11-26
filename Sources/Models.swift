@@ -1,0 +1,435 @@
+import Foundation
+
+enum AccountType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case xtream
+    case m3u
+    var id: String { rawValue }
+    var title: String { self == .xtream ? "Xtream Codes" : "M3U-Liste" }
+}
+
+enum ContentType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case live
+    case movie
+    case series
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .live: "Live-TV"
+        case .movie: "Filme"
+        case .series: "Serien"
+        }
+    }
+}
+
+struct PlaylistAccount: Identifiable, Codable, Hashable, Sendable {
+    var id: UUID = UUID()
+    var name: String
+    var type: AccountType
+    var serverURL: String = ""
+    var username: String = ""
+    var passwordKey: String = ""
+    var m3uURL: String = ""
+    var customEpgURL: String = ""
+    var headerEpgURL: String = ""
+    var lastUpdated: Date? = nil
+    var allowInsecureHTTP: Bool = false
+    var autoRefreshDays: Int = 0
+    var epgShiftHours: Int = 0
+    var countries: [String] = []
+    var activeConnections: Int? = nil
+    var maxConnections: Int? = nil
+    var expiresAt: Date? = nil
+
+    var credentialKey: String { "account.\(id.uuidString).password" }
+    var displayHost: String {
+        let raw = type == .xtream ? serverURL : m3uURL
+        return URL(string: raw)?.host ?? raw.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
+    }
+}
+
+struct MediaCategory: Identifiable, Codable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var type: ContentType
+    var accountID: UUID
+    var locked: Bool = false
+    var pinned: Bool = false
+    var hidden: Bool = false
+}
+
+struct Channel: Identifiable, Codable, Hashable, Sendable {
+    var id: String
+    var accountID: UUID
+    var name: String
+    var originalName: String
+    var logoURL: String?
+    var streamURL: String
+    var categoryID: String
+    var epgKey: String
+    var catchupDays: Int = 0
+    var catchupType: String?
+    var catchupSource: String?
+    var headers: [String: String] = [:]
+    var groupKey: String = ""
+    var quality: String?
+    var listPosition: Int = -1
+    var favorite: Bool = false
+    var lastWatchedAt: Date? = nil
+
+    var hasArchive: Bool { catchupDays > 0 }
+}
+
+struct Movie: Identifiable, Codable, Hashable, Sendable {
+    var id: String
+    var accountID: UUID
+    var name: String
+    var posterURL: String?
+    var backdropURL: String?
+    var rating: Double?
+    var year: String?
+    var streamURL: String
+    var plot: String?
+    var durationSec: Int?
+    var remoteID: String
+    var categoryID: String
+    var badges: [String] = []
+    var favorite: Bool = false
+}
+
+struct Series: Identifiable, Codable, Hashable, Sendable {
+    var id: String
+    var accountID: UUID
+    var name: String
+    var posterURL: String?
+    var backdropURL: String?
+    var rating: Double?
+    var year: String?
+    var plot: String?
+    var remoteID: String
+    var categoryID: String
+    var badges: [String] = []
+    var favorite: Bool = false
+}
+
+struct Episode: Identifiable, Codable, Hashable, Sendable {
+    var id: String
+    var accountID: UUID
+    var seriesID: String
+    var season: Int
+    var episode: Int
+    var title: String
+    var streamURL: String
+    var imageURL: String?
+    var plot: String?
+    var durationSec: Int?
+    var containerExtension: String = "mp4"
+
+    var code: String { String(format: "S%02dE%02d", season, episode) }
+}
+
+struct EpgProgram: Identifiable, Codable, Hashable, Sendable {
+    var id: String
+    var channelKey: String
+    var title: String
+    var description: String?
+    var start: Date
+    var end: Date
+
+    var isLive: Bool {
+        let now = Date()
+        return start <= now && end > now
+    }
+}
+
+struct PlaybackProgress: Codable, Hashable, Sendable {
+    var contentKey: String
+    var position: TimeInterval
+    var duration: TimeInterval
+    var watched: Bool
+    var updatedAt: Date
+
+    var fraction: Double {
+        if watched { return 1 }
+        guard duration > 0 else { return 0 }
+        return min(max(position / duration, 0), 1)
+    }
+
+    static func movieKey(_ id: String) -> String { "movie:\(id)" }
+    static func episodeKey(_ id: String) -> String { "episode:\(id)" }
+    static func channelKey(_ id: String) -> String { "live:\(id)" }
+}
+
+struct SearchHit: Identifiable, Hashable, Sendable {
+    var id: String
+    var type: ContentType
+    var title: String
+    var imageURL: String?
+    var subtitle: String?
+    var badges: [String]
+    var rating: Double?
+    var accountID: UUID
+    var source: String?
+}
+
+
+func canonicalSportGroup(sport: String, league: String = "") -> String {
+    let text = (sport + " " + league).lowercased()
+    if text.contains("soccer") || text.contains("bundesliga") || text.contains("premier league") || text.contains("champions") || text.contains("europa") || text.contains("laliga") || text.contains("serie a") || text.contains("ligue 1") || text.contains("dfb") || text.contains("süper lig") { return "soccer" }
+    if text.contains("mma") || text.contains("ufc") || text.contains("boxing") { return "fighting" }
+    if text.contains("racing") || text.contains("formula") || text.contains("f1") || text.contains("motogp") { return "motorsport" }
+    if text.contains("nfl") || text.contains("nba") || text.contains("nhl") || text.contains("football") || text.contains("basketball") || text.contains("hockey") { return "us-sports" }
+    if text.contains("tennis") { return "tennis" }
+    return "other"
+}
+
+struct SportEvent: Identifiable, Codable, Hashable, Sendable {
+    var id: String
+    var league: String
+    var sport: String
+    var title: String
+    var homeTeam: String
+    var awayTeam: String
+    var start: Date
+    var status: String
+    var channelHint: String?
+    var homeScore: String?
+    var awayScore: String?
+
+    var isLive: Bool {
+        let s = status.lowercased()
+        return s.contains("live") || s.contains("in progress") || s.contains("halftime") || s.contains("1st") || s.contains("2nd")
+    }
+}
+
+struct RecordingItem: Identifiable, Codable, Hashable, Sendable {
+    var id: UUID = UUID()
+    var title: String
+    var channelName: String
+    var sourceURL: String
+    var accountID: UUID?
+    var localPath: String?
+    var scheduledStart: Date
+    var scheduledEnd: Date
+    var createdAt: Date = Date()
+    var state: String = "Geplant"
+}
+
+struct ReminderItem: Identifiable, Codable, Hashable, Sendable {
+    var id: UUID = UUID()
+    var title: String
+    var channelID: String
+    var fireDate: Date
+    var createdAt: Date = Date()
+}
+
+enum PlayerEngineChoice: String, Codable, CaseIterable, Identifiable, Sendable {
+    case avplayer
+    case system
+    var id: String { rawValue }
+    var label: String { self == .avplayer ? "AVPlayer (integriert)" : "System-Player" }
+}
+
+enum BufferProfile: String, Codable, CaseIterable, Identifiable, Sendable {
+    case fast
+    case standard
+    case stable
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .fast: "Schnell"
+        case .standard: "Standard"
+        case .stable: "Stabil"
+        }
+    }
+}
+
+enum ThemeMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case automatic
+    case dark
+    case light
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .automatic: "Automatisch"
+        case .dark: "Dunkel"
+        case .light: "Hell"
+        }
+    }
+}
+
+enum AccentChoice: String, Codable, CaseIterable, Identifiable, Sendable {
+    case brand
+    case blue
+    case violet
+    case teal
+    case orange
+    case rose
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .brand: "Gelb-Rot"
+        case .blue: "Blau"
+        case .violet: "Violett"
+        case .teal: "Türkis"
+        case .orange: "Orange"
+        case .rose: "Rosé"
+        }
+    }
+}
+
+struct AppSettings: Codable, Hashable, Sendable {
+    var hideGuide: Bool = false
+    var automaticOptimization: Bool = true
+    var liveEngine: PlayerEngineChoice = .avplayer
+    var vodEngine: PlayerEngineChoice = .avplayer
+    var introSkipMode: String = "Button einblenden"
+    var introSkipSeconds: Int = 85
+    var autoPlayNext: Bool = true
+    var nextEpisodeTriggerSeconds: Int = 30
+    var bufferProfile: BufferProfile = .standard
+    var liveCushionSeconds: Int = 4
+    var startWithLastChannel: Bool = false
+    var activePlaylistID: UUID? = nil
+    var lastChannelID: String? = nil
+    var lastChannelCategoryID: String? = nil
+    var parentalPinHash: String? = nil
+    var tmdbAPIKey: String = ""
+    var tmdbEnabled: Bool = true
+    var themeMode: ThemeMode = .automatic
+    var accent: AccentChoice = .brand
+    var playbackSupervisor: Bool = true
+    var groupSort: String = "Automatisch"
+    var sportLeagues: [String] = ["soccer", "motorsport", "fighting", "us-sports", "tennis"]
+    var onlineExtras: Bool = true
+    var sportGuide: Bool = true
+    var noHistory: Bool = false
+    var appLock: Bool = false
+    var largeText: Bool = false
+    var reducedEffects: Bool = false
+    var preloadImages: Bool = true
+    var mobileQuality: String = "Aus"
+    var recentSearches: [String] = []
+    var hiddenCountries: [String] = []
+    var showAllAccounts: Bool = false
+    var workingStreamURLs: [String: Date] = [:]
+    var trackSelections: [String: String] = [:]
+    var httpWarningAccepted: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, mobileQuality, recentSearches, hiddenCountries, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hideGuide = try container.decodeIfPresent(Bool.self, forKey: .hideGuide) ?? false
+        automaticOptimization = try container.decodeIfPresent(Bool.self, forKey: .automaticOptimization) ?? true
+        liveEngine = try container.decodeIfPresent(PlayerEngineChoice.self, forKey: .liveEngine) ?? .avplayer
+        vodEngine = try container.decodeIfPresent(PlayerEngineChoice.self, forKey: .vodEngine) ?? .avplayer
+        introSkipMode = try container.decodeIfPresent(String.self, forKey: .introSkipMode) ?? "Button einblenden"
+        introSkipSeconds = try container.decodeIfPresent(Int.self, forKey: .introSkipSeconds) ?? 85
+        autoPlayNext = try container.decodeIfPresent(Bool.self, forKey: .autoPlayNext) ?? true
+        nextEpisodeTriggerSeconds = try container.decodeIfPresent(Int.self, forKey: .nextEpisodeTriggerSeconds) ?? 30
+        bufferProfile = try container.decodeIfPresent(BufferProfile.self, forKey: .bufferProfile) ?? .standard
+        liveCushionSeconds = try container.decodeIfPresent(Int.self, forKey: .liveCushionSeconds) ?? 4
+        startWithLastChannel = try container.decodeIfPresent(Bool.self, forKey: .startWithLastChannel) ?? false
+        activePlaylistID = try container.decodeIfPresent(UUID.self, forKey: .activePlaylistID)
+        lastChannelID = try container.decodeIfPresent(String.self, forKey: .lastChannelID)
+        lastChannelCategoryID = try container.decodeIfPresent(String.self, forKey: .lastChannelCategoryID)
+        parentalPinHash = try container.decodeIfPresent(String.self, forKey: .parentalPinHash)
+        tmdbAPIKey = try container.decodeIfPresent(String.self, forKey: .tmdbAPIKey) ?? ""
+        tmdbEnabled = try container.decodeIfPresent(Bool.self, forKey: .tmdbEnabled) ?? true
+        themeMode = try container.decodeIfPresent(ThemeMode.self, forKey: .themeMode) ?? .automatic
+        accent = try container.decodeIfPresent(AccentChoice.self, forKey: .accent) ?? .brand
+        playbackSupervisor = try container.decodeIfPresent(Bool.self, forKey: .playbackSupervisor) ?? true
+        groupSort = try container.decodeIfPresent(String.self, forKey: .groupSort) ?? "Automatisch"
+        sportLeagues = try container.decodeIfPresent([String].self, forKey: .sportLeagues) ?? ["soccer", "motorsport", "fighting", "us-sports", "tennis"]
+        onlineExtras = try container.decodeIfPresent(Bool.self, forKey: .onlineExtras) ?? true
+        sportGuide = try container.decodeIfPresent(Bool.self, forKey: .sportGuide) ?? true
+        noHistory = try container.decodeIfPresent(Bool.self, forKey: .noHistory) ?? false
+        appLock = try container.decodeIfPresent(Bool.self, forKey: .appLock) ?? false
+        largeText = try container.decodeIfPresent(Bool.self, forKey: .largeText) ?? false
+        reducedEffects = try container.decodeIfPresent(Bool.self, forKey: .reducedEffects) ?? false
+        preloadImages = try container.decodeIfPresent(Bool.self, forKey: .preloadImages) ?? true
+        mobileQuality = try container.decodeIfPresent(String.self, forKey: .mobileQuality) ?? "Aus"
+        recentSearches = try container.decodeIfPresent([String].self, forKey: .recentSearches) ?? []
+        hiddenCountries = try container.decodeIfPresent([String].self, forKey: .hiddenCountries) ?? []
+        showAllAccounts = try container.decodeIfPresent(Bool.self, forKey: .showAllAccounts) ?? false
+        workingStreamURLs = try container.decodeIfPresent([String: Date].self, forKey: .workingStreamURLs) ?? [:]
+        trackSelections = try container.decodeIfPresent([String: String].self, forKey: .trackSelections) ?? [:]
+        httpWarningAccepted = try container.decodeIfPresent(Bool.self, forKey: .httpWarningAccepted) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(hideGuide, forKey: .hideGuide)
+        try container.encode(automaticOptimization, forKey: .automaticOptimization)
+        try container.encode(liveEngine, forKey: .liveEngine)
+        try container.encode(vodEngine, forKey: .vodEngine)
+        try container.encode(introSkipMode, forKey: .introSkipMode)
+        try container.encode(introSkipSeconds, forKey: .introSkipSeconds)
+        try container.encode(autoPlayNext, forKey: .autoPlayNext)
+        try container.encode(nextEpisodeTriggerSeconds, forKey: .nextEpisodeTriggerSeconds)
+        try container.encode(bufferProfile, forKey: .bufferProfile)
+        try container.encode(liveCushionSeconds, forKey: .liveCushionSeconds)
+        try container.encode(startWithLastChannel, forKey: .startWithLastChannel)
+        try container.encodeIfPresent(activePlaylistID, forKey: .activePlaylistID)
+        try container.encodeIfPresent(lastChannelID, forKey: .lastChannelID)
+        try container.encodeIfPresent(lastChannelCategoryID, forKey: .lastChannelCategoryID)
+        try container.encodeIfPresent(parentalPinHash, forKey: .parentalPinHash)
+        try container.encode(tmdbEnabled, forKey: .tmdbEnabled)
+        try container.encode(themeMode, forKey: .themeMode)
+        try container.encode(accent, forKey: .accent)
+        try container.encode(playbackSupervisor, forKey: .playbackSupervisor)
+        try container.encode(groupSort, forKey: .groupSort)
+        try container.encode(sportLeagues, forKey: .sportLeagues)
+        try container.encode(onlineExtras, forKey: .onlineExtras)
+        try container.encode(sportGuide, forKey: .sportGuide)
+        try container.encode(noHistory, forKey: .noHistory)
+        try container.encode(appLock, forKey: .appLock)
+        try container.encode(largeText, forKey: .largeText)
+        try container.encode(reducedEffects, forKey: .reducedEffects)
+        try container.encode(preloadImages, forKey: .preloadImages)
+        try container.encode(mobileQuality, forKey: .mobileQuality)
+        try container.encode(recentSearches, forKey: .recentSearches)
+        try container.encode(hiddenCountries, forKey: .hiddenCountries)
+        try container.encode(showAllAccounts, forKey: .showAllAccounts)
+        try container.encode(workingStreamURLs, forKey: .workingStreamURLs)
+        try container.encode(trackSelections, forKey: .trackSelections)
+        try container.encode(httpWarningAccepted, forKey: .httpWarningAccepted)
+    }
+}
+
+struct ImportReport: Hashable, Sendable {
+    var channels: Int = 0
+    var movies: Int = 0
+    var series: Int = 0
+    var episodes: Int = 0
+    var epgPrograms: Int = 0
+    var warnings: [String] = []
+}
+
+struct BackupPayload: Codable, Sendable {
+    var accounts: [PlaylistAccount]
+    var settings: AppSettings
+    var favorites: [String]
+    var passwords: [String: String]
+    var progress: [String: PlaybackProgress]
+    var exportedAt: Date
+}
+
+enum AppError: LocalizedError, Sendable {
+    case invalidInput(String)
+    case network(String)
+    case decoding(String)
+    case credentialsRejected
+    case unsupported(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidInput(let message), .network(let message), .decoding(let message), .unsupported(let message): message
+        case .credentialsRejected: "Server lehnt die Anmeldung ab – Server-Adresse, Benutzername und Passwort prüfen."
+        }
+    }
+}

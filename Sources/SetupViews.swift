@@ -1,0 +1,261 @@
+import SwiftUI
+
+struct SetupView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var type: AccountType = .xtream
+    @State private var name = ""
+    @State private var serverURL = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var m3uURL = ""
+    @State private var epgURL = ""
+    @State private var allowHTTP = false
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Art", selection: $type) {
+                        ForEach(AccountType.allCases) { type in
+                            Text(type.title).tag(type)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } header: { Text("Zugang") }
+
+                Section("Name") {
+                    TextField("z. B. Familie, Wohnzimmer oder Anbieter", text: $name)
+                }
+
+                if type == .xtream {
+                    Section("Xtream Codes") {
+                        TextField("Server, z. B. http://server:8080", text: $serverURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        TextField("Benutzername", text: $username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("Passwort", text: $password)
+                    }
+                } else {
+                    Section("M3U") {
+                        TextField("M3U-Adresse", text: $m3uURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        TextField("Eigene EPG-Adresse (optional)", text: $epgURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                }
+
+                Section {
+                    Toggle("Unsicheres HTTP für diesen Zugang erlauben", isOn: $allowHTTP)
+                    if insecureWarning {
+                        Label("HTTP überträgt Zugangsdaten unverschlüsselt", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                            .font(.footnote)
+                    }
+                } header: { Text("Sicherheit") }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage).foregroundStyle(.red)
+                    }
+                }
+            }
+            .onChange(of: serverURL) { _, _ in errorMessage = nil }
+            .onChange(of: m3uURL) { _, _ in errorMessage = nil }
+            .onChange(of: type) { _, _ in errorMessage = nil }
+            .navigationTitle("Zugang einrichten")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if !store.accounts.isEmpty { Button("Abbrechen") { dismiss() } }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        if isSaving { ProgressView() } else { Text("Speichern") }
+                    }
+                    .disabled(isSaving || !valid)
+                }
+            }
+        }
+    }
+
+    private var valid: Bool {
+        if type == .xtream { return !serverURL.isEmpty && !username.isEmpty && !password.isEmpty && !insecureWarning }
+        return !m3uURL.isEmpty && !insecureWarning
+    }
+
+    private var insecureWarning: Bool {
+        let raw = type == .xtream ? serverURL : m3uURL
+        return raw.lowercased().hasPrefix("http://") && !allowHTTP
+    }
+
+    private func save() async {
+        isSaving = true
+        errorMessage = nil
+        defer { isSaving = false }
+        do {
+            try await store.addAccount(
+                name: name,
+                type: type,
+                serverURL: serverURL,
+                username: username,
+                password: password,
+                m3uURL: m3uURL,
+                epgURL: epgURL,
+                allowHTTP: allowHTTP
+            )
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+struct AccountManagementView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var showSetup = false
+    @State private var accountToDelete: PlaylistAccount?
+
+    var body: some View {
+        List {
+            ForEach(store.accounts) { account in
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text(account.name).font(.headline)
+                        Spacer()
+                        if account.id == store.activeAccount?.id {
+                            Text("Aktiv").font(.caption.weight(.bold)).foregroundStyle(.green)
+                        }
+                    }
+                    Text("\(account.type.title) · \(account.displayHost)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        if let active = account.activeConnections, let max = account.maxConnections {
+                            Label("\(active)/\(max) Verbindungen", systemImage: "person.2")
+                        }
+                        if let updated = account.lastUpdated {
+                            Label(updated.formatted(date: .abbreviated, time: .shortened), systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Button("Aktivieren") { store.switchAccount(account) }
+                            .buttonStyle(.bordered)
+                            .lineLimit(1)
+                        NavigationLink("Details") { AccountDetailView(account: account) }
+                            .buttonStyle(.bordered)
+                            .lineLimit(1)
+                        Spacer()
+                        Menu {
+                            Button("Aktualisieren") { Task { do { try await store.refresh(account: account) } catch { store.lastError = error.localizedDescription } } }
+                            Button("Löschen", role: .destructive) { accountToDelete = account }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.title3)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Weitere Aktionen für \(account.name)")
+                    }
+                }
+                .padding(.vertical, 5)
+            }
+        }
+        .navigationTitle("Zugänge")
+        .toolbar {
+            Button { showSetup = true } label: {
+                Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Zugang hinzufügen")
+        }
+        .sheet(isPresented: $showSetup) { SetupView().environmentObject(store) }
+        .confirmationDialog("Zugang löschen?", isPresented: Binding(get: { accountToDelete != nil }, set: { if !$0 { accountToDelete = nil } })) {
+            Button("Löschen", role: .destructive) {
+                if let accountToDelete { store.deleteAccount(accountToDelete) }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Zugang und alle importierten Inhalte werden von diesem Gerät entfernt.")
+        }
+    }
+}
+
+struct AccountDetailView: View {
+    @EnvironmentObject private var store: AppStore
+    let account: PlaylistAccount
+
+    var body: some View {
+        Form {
+            Section("Zugang") {
+                LabeledContent("Name", value: account.name)
+                LabeledContent("Art", value: account.type.title)
+                LabeledContent("Server", value: account.displayHost)
+                if let expires = account.expiresAt {
+                    LabeledContent("Läuft ab", value: expires.formatted(date: .abbreviated, time: .omitted))
+                }
+            }
+            Section("Aktualisierung") {
+                CompatibleStepper("Automatisch alle \(current.autoRefreshDays) Tage", value: binding(\.autoRefreshDays), in: 0...30)
+                CompatibleStepper("EPG-Verschiebung: \(current.epgShiftHours) h", value: binding(\.epgShiftHours), in: -12...12)
+                Toggle("HTTP erlauben", isOn: boolBinding(\.allowInsecureHTTP))
+            }
+            Section("EPG") {
+                TextField("Eigene XMLTV-Adresse", text: stringBinding(\.customEpgURL))
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                Button("EPG jetzt laden") {
+                    Task {
+                        do {
+                            if !current.customEpgURL.isEmpty { try await store.importEPG(urlString: current.customEpgURL, shiftHours: current.epgShiftHours) }
+                            else { try await store.importEPGFromActiveXtream() }
+                        } catch { store.lastError = error.localizedDescription }
+                    }
+                }
+            }
+        }
+        .navigationTitle(account.name)
+    }
+
+    private var current: PlaylistAccount {
+        store.accounts.first(where: { $0.id == account.id }) ?? account
+    }
+
+    private func binding(_ keyPath: WritableKeyPath<PlaylistAccount, Int>) -> Binding<Int> {
+        Binding(
+            get: { current[keyPath: keyPath] },
+            set: { value in update { $0[keyPath: keyPath] = value } }
+        )
+    }
+
+    private func boolBinding(_ keyPath: WritableKeyPath<PlaylistAccount, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { current[keyPath: keyPath] },
+            set: { value in update { $0[keyPath: keyPath] = value } }
+        )
+    }
+
+    private func stringBinding(_ keyPath: WritableKeyPath<PlaylistAccount, String>) -> Binding<String> {
+        Binding(
+            get: { current[keyPath: keyPath] },
+            set: { value in update { $0[keyPath: keyPath] = value } }
+        )
+    }
+
+    private func update(_ change: (inout PlaylistAccount) -> Void) {
+        guard let index = store.accounts.firstIndex(where: { $0.id == account.id }) else { return }
+        change(&store.accounts[index])
+        store.save()
+    }
+}

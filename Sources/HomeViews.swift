@@ -1,0 +1,264 @@
+import SwiftUI
+
+struct HomeView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.accentPalette) private var accent
+    @Environment(\.guevenReduceEffects) private var reduceEffects
+    @EnvironmentObject private var player: PlaybackManager
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                header
+                if store.isImporting {
+                    HStack {
+                        ProgressView()
+                        Text(store.importMessage).font(.subheadline)
+                    }
+                    .padding(.horizontal)
+                }
+                if !store.continueWatching.isEmpty {
+                    SectionHeader(title: "Weiterschauen")
+                    continueRow
+                }
+                if !favoriteChannels.isEmpty {
+                    SectionHeader(title: "Lieblingssender")
+                    channelsRow(favoriteChannels)
+                }
+                if !store.visibleChannels.isEmpty {
+                    SectionHeader(title: "Jetzt live")
+                    channelsRow(Array(store.visibleChannels.prefix(18)))
+                }
+                if !favoriteMovies.isEmpty {
+                    SectionHeader(title: "Lieblingsfilme")
+                    moviesRow(favoriteMovies)
+                }
+                if !store.visibleMovies.isEmpty {
+                    SectionHeader(title: "Filme")
+                    moviesRow(Array(store.visibleMovies.prefix(18)))
+                }
+                if !store.visibleSeries.isEmpty {
+                    SectionHeader(title: "Serien")
+                    seriesRow(Array(store.visibleSeries.prefix(18)))
+                }
+            }
+            .padding(.vertical)
+        }
+        .navigationTitle("Start")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountSwitcher() } }
+        .overlay {
+            if store.accounts.isEmpty {
+                EmptyState(icon: "tv.badge.wifi", title: "Willkommen bei GuevenPlayer", message: "Richte zuerst einen Xtream- oder M3U-Zugang ein.")
+            }
+        }
+    }
+
+    private var header: some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: [accent.secondary.opacity(0.72), accent.primary.opacity(0.62), Brand.panel], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(height: PlatformLayout.heroHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            VStack(alignment: .leading, spacing: 7) {
+                Text("GuevenPlayer")
+                    .font(.guevenDisplay(34, relativeTo: .largeTitle))
+                Text("Live-TV, Filme, Serien und Sport – über alle Zugänge")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    stat(icon: "tv", value: store.visibleChannels.count, label: "Sender")
+                    stat(icon: "film", value: store.visibleMovies.count, label: "Filme")
+                    stat(icon: "tv.inset.filled", value: store.visibleSeries.count, label: "Serien")
+                }
+            }
+            .padding(22)
+        }
+        .padding(.horizontal)
+    }
+
+    private func singularLabel(_ value: Int, _ label: String) -> String {
+        guard value == 1 else { return label }
+        if label == "Filme" { return "Film" }
+        if label == "Serien" { return "Serie" }
+        return label
+    }
+
+    private func stat(icon: String, value: Int, label: String) -> some View {
+        Label("\(value) \(singularLabel(value, label))", systemImage: icon)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(reduceEffects ? AnyShapeStyle(Brand.panel) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+    }
+
+    private var continueRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(store.continueWatching.prefix(12), id: \.key) { item in
+                    continueCard(key: item.key, progress: item.progress)
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    @ViewBuilder
+    private func continueCard(key: String, progress: PlaybackProgress) -> some View {
+        if key.hasPrefix("movie:"), let movie = store.movies.first(where: { PlaybackProgress.movieKey($0.id) == key }) {
+            Button {
+                playMovie(movie, position: progress.position)
+            } label: {
+                VStack(alignment: .leading) {
+                    PosterImage(urlString: movie.posterURL).frame(width: PlatformLayout.posterWidth)
+                    ProgressBar(fraction: progress.fraction)
+                    Text(movie.name).font(.caption).lineLimit(1)
+                }
+                .frame(width: PlatformLayout.posterWidth)
+            }
+            .buttonStyle(GuevenCardButtonStyle())
+        } else if key.hasPrefix("episode:"), let episode = store.episodes.first(where: { PlaybackProgress.episodeKey($0.id) == key }) {
+            Button {
+                playEpisode(episode, position: progress.position)
+            } label: {
+                VStack(alignment: .leading) {
+                    PosterImage(urlString: episode.imageURL, aspect: 16/9).frame(width: PlatformLayout.episodeCardWidth)
+                    ProgressBar(fraction: progress.fraction)
+                    Text("\(episode.code) · \(episode.title)").font(.caption).lineLimit(1)
+                }
+                .frame(width: PlatformLayout.episodeCardWidth)
+            }
+            .buttonStyle(GuevenCardButtonStyle())
+        }
+    }
+
+    private var favoriteChannels: [Channel] {
+        store.visibleChannels.filter(\.favorite)
+    }
+
+    private var favoriteMovies: [Movie] {
+        store.visibleMovies.filter(\.favorite)
+    }
+
+    private func channelsRow(_ rows: [Channel]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(rows) { channel in
+                    ChannelCard(channel: channel) {
+                        playChannel(channel)
+                    }
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private func moviesRow(_ rows: [Movie]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(rows) { movie in
+                    Button { playMovie(movie) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            PosterImage(urlString: movie.posterURL).frame(width: PlatformLayout.posterWidth)
+                            Text(movie.name).font(.caption).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
+                            BadgeRow(badges: movie.badges)
+                        }
+                    }
+                    .buttonStyle(GuevenCardButtonStyle())
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private func seriesRow(_ rows: [Series]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(rows) { show in
+                    NavigationLink {
+                        SeriesDetailView(series: show)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            PosterImage(urlString: show.posterURL).frame(width: PlatformLayout.posterWidth)
+                            Text(show.name).font(.caption).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
+                            BadgeRow(badges: show.badges)
+                        }
+                    }
+                    .buttonStyle(GuevenCardButtonStyle())
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private func playChannel(_ channel: Channel) {
+        store.markChannelWatched(channel)
+        player.play(store.playbackItem(for: channel))
+    }
+
+    private func playMovie(_ movie: Movie, position: TimeInterval? = nil) {
+        let saved = store.progress[PlaybackProgress.movieKey(movie.id)]
+        player.play(PlaybackItem(
+            id: movie.id,
+            title: movie.name,
+            subtitle: movie.year,
+            streamURL: movie.streamURL,
+            accountID: movie.accountID,
+            contentKey: PlaybackProgress.movieKey(movie.id),
+            startPosition: position ?? saved?.position ?? 0
+        ))
+    }
+
+    private func playEpisode(_ episode: Episode, position: TimeInterval? = nil) {
+        let saved = store.progress[PlaybackProgress.episodeKey(episode.id)]
+        player.play(PlaybackItem(
+            id: episode.id,
+            title: episode.title,
+            subtitle: episode.code,
+            streamURL: episode.streamURL,
+            accountID: episode.accountID,
+            contentKey: PlaybackProgress.episodeKey(episode.id),
+            startPosition: position ?? saved?.position ?? 0
+        ))
+    }
+}
+
+struct ChannelCard: View {
+    @EnvironmentObject private var store: AppStore
+    let channel: Channel
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    LogoImage(urlString: channel.logoURL, size: 52)
+                    Spacer()
+                    if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red) }
+                }
+                Text(channel.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if let now = store.nowNext(for: channel).now {
+                    Text(now.title)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text(store.categoryName(for: channel.categoryID))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                BadgeRow(badges: channel.name.qualityBadges)
+            }
+            .padding(10)
+            .frame(width: PlatformLayout.channelCardWidth, height: PlatformLayout.channelCardHeight, alignment: .topLeading)
+            .background(Brand.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(GuevenCardButtonStyle())
+        .contextMenu {
+            Button(channel.favorite ? "Favorit entfernen" : "Als Favorit markieren") {
+                store.toggleFavorite(channel: channel)
+            }
+        }
+    }
+}

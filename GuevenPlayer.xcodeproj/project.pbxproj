@@ -1,0 +1,822 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		021C570482C7A3018920262E /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD09ACA1F10D6ABCB33C2B26 /* Store.swift */; };
+		096EA95FBCEDD6B84A462F90 /* RecordingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36BFD407D09FB0EE5D81D1E2 /* RecordingEngine.swift */; };
+		0BD8848C5AD4441A68A9BDD6 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4290468B230375CCA2A4DBD /* Components.swift */; };
+		0E155076C9154E30223876A5 /* inter_display_semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EE541D6320CFC2913EA9AB63 /* inter_display_semibold.ttf */; };
+		0E6C20A2C81F34FF1C4F6691 /* LiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB7B6D2CCABD092416548942 /* LiveViews.swift */; };
+		0E88609A8C79C12BF6ACB9B5 /* VoiceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52618BD9361ACA1C9FF8DAC /* VoiceSearch.swift */; };
+		20181FD4C1ECB14EB1FFDCDB /* SettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46F3C5A3A1D1E874617284E /* SettingsViews.swift */; };
+		202DB459EBCBEE7270606021 /* SetupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE712606CFE1F606E5FBF39D /* SetupViews.swift */; };
+		2186EE8EA575A40A6A2C732C /* Utilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB45A9CB94AA03E43DB7BBC0 /* Utilities.swift */; };
+		26736E6E57012FF885297512 /* VoiceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52618BD9361ACA1C9FF8DAC /* VoiceSearch.swift */; };
+		2CAEBCE9A5857CB6BC416DF3 /* GuevenPlayerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C899AE807C45EA8D0478D008 /* GuevenPlayerApp.swift */; };
+		2F49A806D0A04AC6BC9A71F3 /* GuevenPlayerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C899AE807C45EA8D0478D008 /* GuevenPlayerApp.swift */; };
+		3445A21FF5A86312A6E9159A /* DiscoveryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0618853AAC7E26E3C7D1EEC /* DiscoveryViews.swift */; };
+		35A37F2FEF8F2E0CC5373C2B /* inter_medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5D6BC5122FB21C13AA412E6B /* inter_medium.ttf */; };
+		3ADB4EA13983FBB58E1105DB /* inter_display_semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EE541D6320CFC2913EA9AB63 /* inter_display_semibold.ttf */; };
+		3AEC9064BD95089AEC11771B /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4C24733D8A789D81A0D8C7 /* Models.swift */; };
+		3D23E8F2D3BCEAEFD25E291B /* DiscoveryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0618853AAC7E26E3C7D1EEC /* DiscoveryViews.swift */; };
+		3EB00492BF3838A4D8D25E4C /* Services.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07526393CDC95794AB1ABB77 /* Services.swift */; };
+		5091E6C8B4ED4CA31314255D /* LibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32E01C4F694F50DA421B988 /* LibraryViews.swift */; };
+		568B26FAA8B96CEF85073F49 /* inter_medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5D6BC5122FB21C13AA412E6B /* inter_medium.ttf */; };
+		58A8FCFDF3AD1FD79A1F8480 /* LibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32E01C4F694F50DA421B988 /* LibraryViews.swift */; };
+		5A3582F7F550B813F1039D1C /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD09ACA1F10D6ABCB33C2B26 /* Store.swift */; };
+		60FD98AD366CC638830706E9 /* SettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46F3C5A3A1D1E874617284E /* SettingsViews.swift */; };
+		65A30E4CADFE1216B601640E /* HomeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56C9F41F51A42B9C16757301 /* HomeViews.swift */; };
+		662B5F42889405A222DBF2A6 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4290468B230375CCA2A4DBD /* Components.swift */; };
+		70BD363653E464C85125C12E /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A86B47901D768731B555CF /* Player.swift */; };
+		749D6F45985B8B11DAB6F284 /* GuevenPlayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8395866C2067ABD803FD186 /* GuevenPlayerTests.swift */; };
+		81BF9F03028BFB01AAFFCD85 /* inter_semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = BD8B5242F32E9A1F3E71DD1A /* inter_semibold.ttf */; };
+		8CDAE44E24983A21389D290A /* RecordingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36BFD407D09FB0EE5D81D1E2 /* RecordingEngine.swift */; };
+		8FB5B1F0A2CE1CF929D8FE38 /* inter_display_bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5CA68A7E2560E2375F95CEF0 /* inter_display_bold.ttf */; };
+		91F1109CF1152481A1045895 /* inter_regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA3F6FDFE192843DF01AC5AF /* inter_regular.ttf */; };
+		92F83571CF31EC29C6E30C2F /* HomeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56C9F41F51A42B9C16757301 /* HomeViews.swift */; };
+		9A0995B861C8E4474902D7DF /* inter_semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = BD8B5242F32E9A1F3E71DD1A /* inter_semibold.ttf */; };
+		9EA5D435865EC75AEB63ABBD /* inter_display_bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5CA68A7E2560E2375F95CEF0 /* inter_display_bold.ttf */; };
+		9EE80715DDD680442429F93A /* inter_regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA3F6FDFE192843DF01AC5AF /* inter_regular.ttf */; };
+		A1CFA7703E06901B4F1B52D0 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4C24733D8A789D81A0D8C7 /* Models.swift */; };
+		A2E37C31AB4FC54CE2C21FBC /* LiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB7B6D2CCABD092416548942 /* LiveViews.swift */; };
+		A4CC0F0DD1B40D39686FFDD9 /* GuevenPlayerTVUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 604B92291F93EA4A69F5F461 /* GuevenPlayerTVUITests.swift */; };
+		B188364F01C24AFE5F0E5094 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7457AC6BCA0EF4A696D38FF8 /* Assets.xcassets */; };
+		B761B0A40DD5BC18CF6D06DF /* inter_bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 88BB5AEBD402902378134CDF /* inter_bold.ttf */; };
+		BDFB09D40292E932D54A4440 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A86B47901D768731B555CF /* Player.swift */; };
+		C590CC2F68119E078E67A1A0 /* Utilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB45A9CB94AA03E43DB7BBC0 /* Utilities.swift */; };
+		C942935A872847A1B9A08CE5 /* inter_bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 88BB5AEBD402902378134CDF /* inter_bold.ttf */; };
+		CCADE0BB6DEAAEA74CE92AC0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7457AC6BCA0EF4A696D38FF8 /* Assets.xcassets */; };
+		CD58E119F07D1D13F9973181 /* Services.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07526393CDC95794AB1ABB77 /* Services.swift */; };
+		F11E51FCCAB31D16E0EC5AE8 /* SetupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE712606CFE1F606E5FBF39D /* SetupViews.swift */; };
+		F7DCD1DED330409B9DD3539B /* GuevenPlayerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5EB52FA03E2776F305CC93D /* GuevenPlayerUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		391DEB031514CC7EFA06E544 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 639CCB28F8290005154EA118 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 284A1796428CE39D60CF3607;
+			remoteInfo = GuevenPlayerTV;
+		};
+		56C97019AEBCB0B6E8EF5CBD /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 639CCB28F8290005154EA118 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 71F0879C73A88EA9BEA38B2E;
+			remoteInfo = GuevenPlayer;
+		};
+		97CFE10DFB5056FCCC5EBAE5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 639CCB28F8290005154EA118 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 71F0879C73A88EA9BEA38B2E;
+			remoteInfo = GuevenPlayer;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		07526393CDC95794AB1ABB77 /* Services.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services.swift; sourceTree = "<group>"; };
+		36BFD407D09FB0EE5D81D1E2 /* RecordingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingEngine.swift; sourceTree = "<group>"; };
+		49A9EDF75DFFFBC2BB7D82D3 /* GuevenPlayerTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = GuevenPlayerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		56C9F41F51A42B9C16757301 /* HomeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViews.swift; sourceTree = "<group>"; };
+		5C4C24733D8A789D81A0D8C7 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		5CA68A7E2560E2375F95CEF0 /* inter_display_bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_display_bold.ttf; sourceTree = "<group>"; };
+		5D6BC5122FB21C13AA412E6B /* inter_medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_medium.ttf; sourceTree = "<group>"; };
+		604B92291F93EA4A69F5F461 /* GuevenPlayerTVUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuevenPlayerTVUITests.swift; sourceTree = "<group>"; };
+		7457AC6BCA0EF4A696D38FF8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		79A2FF067C16272ACACADD5F /* GuevenPlayerTVUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = GuevenPlayerTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		88BB5AEBD402902378134CDF /* inter_bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_bold.ttf; sourceTree = "<group>"; };
+		95A86B47901D768731B555CF /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		A0618853AAC7E26E3C7D1EEC /* DiscoveryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryViews.swift; sourceTree = "<group>"; };
+		AB7B6D2CCABD092416548942 /* LiveViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveViews.swift; sourceTree = "<group>"; };
+		AD09ACA1F10D6ABCB33C2B26 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		B52618BD9361ACA1C9FF8DAC /* VoiceSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSearch.swift; sourceTree = "<group>"; };
+		B5EB52FA03E2776F305CC93D /* GuevenPlayerUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuevenPlayerUITests.swift; sourceTree = "<group>"; };
+		B8395866C2067ABD803FD186 /* GuevenPlayerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuevenPlayerTests.swift; sourceTree = "<group>"; };
+		BB45A9CB94AA03E43DB7BBC0 /* Utilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utilities.swift; sourceTree = "<group>"; };
+		BD8B5242F32E9A1F3E71DD1A /* inter_semibold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_semibold.ttf; sourceTree = "<group>"; };
+		C1DC4931BA8C2E045B951F77 /* GuevenPlayerUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = GuevenPlayerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C899AE807C45EA8D0478D008 /* GuevenPlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuevenPlayerApp.swift; sourceTree = "<group>"; };
+		CE712606CFE1F606E5FBF39D /* SetupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupViews.swift; sourceTree = "<group>"; };
+		E32E01C4F694F50DA421B988 /* LibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViews.swift; sourceTree = "<group>"; };
+		E4290468B230375CCA2A4DBD /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		E46F3C5A3A1D1E874617284E /* SettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViews.swift; sourceTree = "<group>"; };
+		EE541D6320CFC2913EA9AB63 /* inter_display_semibold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_display_semibold.ttf; sourceTree = "<group>"; };
+		F9257121B8211D559502996F /* GuevenPlayerTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = GuevenPlayerTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FA3F6FDFE192843DF01AC5AF /* inter_regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_regular.ttf; sourceTree = "<group>"; };
+		FDC8ABA7EE4F61EA7328FD91 /* GuevenPlayer.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = GuevenPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		422EFFC19762AC6227AB5C71 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				88BB5AEBD402902378134CDF /* inter_bold.ttf */,
+				5CA68A7E2560E2375F95CEF0 /* inter_display_bold.ttf */,
+				EE541D6320CFC2913EA9AB63 /* inter_display_semibold.ttf */,
+				5D6BC5122FB21C13AA412E6B /* inter_medium.ttf */,
+				FA3F6FDFE192843DF01AC5AF /* inter_regular.ttf */,
+				BD8B5242F32E9A1F3E71DD1A /* inter_semibold.ttf */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		5330BC14954FCF350DF07CF1 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				B5EB52FA03E2776F305CC93D /* GuevenPlayerUITests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		5762C0BDAC552E7310C36EA8 /* TVUITests */ = {
+			isa = PBXGroup;
+			children = (
+				604B92291F93EA4A69F5F461 /* GuevenPlayerTVUITests.swift */,
+			);
+			path = TVUITests;
+			sourceTree = "<group>";
+		};
+		6AA426D1E19869063DC058B1 = {
+			isa = PBXGroup;
+			children = (
+				A2E8F244EB68668024543B14 /* Sources */,
+				A4411831052021FE046A6594 /* Tests */,
+				5762C0BDAC552E7310C36EA8 /* TVUITests */,
+				5330BC14954FCF350DF07CF1 /* UITests */,
+				DBEF084CBFAEABAD24A1A7E5 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A2E8F244EB68668024543B14 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				7457AC6BCA0EF4A696D38FF8 /* Assets.xcassets */,
+				E4290468B230375CCA2A4DBD /* Components.swift */,
+				A0618853AAC7E26E3C7D1EEC /* DiscoveryViews.swift */,
+				C899AE807C45EA8D0478D008 /* GuevenPlayerApp.swift */,
+				56C9F41F51A42B9C16757301 /* HomeViews.swift */,
+				E32E01C4F694F50DA421B988 /* LibraryViews.swift */,
+				AB7B6D2CCABD092416548942 /* LiveViews.swift */,
+				5C4C24733D8A789D81A0D8C7 /* Models.swift */,
+				95A86B47901D768731B555CF /* Player.swift */,
+				36BFD407D09FB0EE5D81D1E2 /* RecordingEngine.swift */,
+				07526393CDC95794AB1ABB77 /* Services.swift */,
+				E46F3C5A3A1D1E874617284E /* SettingsViews.swift */,
+				CE712606CFE1F606E5FBF39D /* SetupViews.swift */,
+				AD09ACA1F10D6ABCB33C2B26 /* Store.swift */,
+				BB45A9CB94AA03E43DB7BBC0 /* Utilities.swift */,
+				B52618BD9361ACA1C9FF8DAC /* VoiceSearch.swift */,
+				422EFFC19762AC6227AB5C71 /* Fonts */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		A4411831052021FE046A6594 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				B8395866C2067ABD803FD186 /* GuevenPlayerTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		DBEF084CBFAEABAD24A1A7E5 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				FDC8ABA7EE4F61EA7328FD91 /* GuevenPlayer.app */,
+				49A9EDF75DFFFBC2BB7D82D3 /* GuevenPlayerTests.xctest */,
+				F9257121B8211D559502996F /* GuevenPlayerTV.app */,
+				79A2FF067C16272ACACADD5F /* GuevenPlayerTVUITests.xctest */,
+				C1DC4931BA8C2E045B951F77 /* GuevenPlayerUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		284A1796428CE39D60CF3607 /* GuevenPlayerTV */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AD9EBD7E9807C46D4106CF9E /* Build configuration list for PBXNativeTarget "GuevenPlayerTV" */;
+			buildPhases = (
+				95152A367CF3542663F80365 /* Sources */,
+				9F22F4697F2BDF6243123B2F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GuevenPlayerTV;
+			packageProductDependencies = (
+			);
+			productName = GuevenPlayerTV;
+			productReference = F9257121B8211D559502996F /* GuevenPlayerTV.app */;
+			productType = "com.apple.product-type.application";
+		};
+		52C3B9BD4B896488504FFE4B /* GuevenPlayerTVUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 42A9B0DA9E8A011A8934FC5D /* Build configuration list for PBXNativeTarget "GuevenPlayerTVUITests" */;
+			buildPhases = (
+				508B971FF4CB587146802A0B /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C7B1482F9CE7A5193CD3B7D3 /* PBXTargetDependency */,
+			);
+			name = GuevenPlayerTVUITests;
+			packageProductDependencies = (
+			);
+			productName = GuevenPlayerTVUITests;
+			productReference = 79A2FF067C16272ACACADD5F /* GuevenPlayerTVUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		71F0879C73A88EA9BEA38B2E /* GuevenPlayer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3BCB432660E1E9A0C3EF1FC1 /* Build configuration list for PBXNativeTarget "GuevenPlayer" */;
+			buildPhases = (
+				714DEC501EDC42F3F4CC0F03 /* Sources */,
+				820F1BC70508B1E8C40EEF1A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GuevenPlayer;
+			packageProductDependencies = (
+			);
+			productName = GuevenPlayer;
+			productReference = FDC8ABA7EE4F61EA7328FD91 /* GuevenPlayer.app */;
+			productType = "com.apple.product-type.application";
+		};
+		8D3EFADD170923F264F578F3 /* GuevenPlayerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 519C3DC9E0A8FEAE4D8213C2 /* Build configuration list for PBXNativeTarget "GuevenPlayerTests" */;
+			buildPhases = (
+				91E0E8047A48E8934F47C652 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5F833F74C224C63F2023DC53 /* PBXTargetDependency */,
+			);
+			name = GuevenPlayerTests;
+			packageProductDependencies = (
+			);
+			productName = GuevenPlayerTests;
+			productReference = 49A9EDF75DFFFBC2BB7D82D3 /* GuevenPlayerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		C01AC27C2A4115DB7B3B0429 /* GuevenPlayerUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00E1BCD12EBE004BFC56175 /* Build configuration list for PBXNativeTarget "GuevenPlayerUITests" */;
+			buildPhases = (
+				712B278A09AC105191E33AF0 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A691C89399EA9195EC41BA6F /* PBXTargetDependency */,
+			);
+			name = GuevenPlayerUITests;
+			packageProductDependencies = (
+			);
+			productName = GuevenPlayerUITests;
+			productReference = C1DC4931BA8C2E045B951F77 /* GuevenPlayerUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		639CCB28F8290005154EA118 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					52C3B9BD4B896488504FFE4B = {
+						TestTargetID = 284A1796428CE39D60CF3607;
+					};
+					C01AC27C2A4115DB7B3B0429 = {
+						TestTargetID = 71F0879C73A88EA9BEA38B2E;
+					};
+				};
+			};
+			buildConfigurationList = 41F2014396E2A84E5DA5643D /* Build configuration list for PBXProject "GuevenPlayer" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 6AA426D1E19869063DC058B1;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = DBEF084CBFAEABAD24A1A7E5 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				71F0879C73A88EA9BEA38B2E /* GuevenPlayer */,
+				284A1796428CE39D60CF3607 /* GuevenPlayerTV */,
+				8D3EFADD170923F264F578F3 /* GuevenPlayerTests */,
+				C01AC27C2A4115DB7B3B0429 /* GuevenPlayerUITests */,
+				52C3B9BD4B896488504FFE4B /* GuevenPlayerTVUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		820F1BC70508B1E8C40EEF1A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CCADE0BB6DEAAEA74CE92AC0 /* Assets.xcassets in Resources */,
+				C942935A872847A1B9A08CE5 /* inter_bold.ttf in Resources */,
+				8FB5B1F0A2CE1CF929D8FE38 /* inter_display_bold.ttf in Resources */,
+				3ADB4EA13983FBB58E1105DB /* inter_display_semibold.ttf in Resources */,
+				35A37F2FEF8F2E0CC5373C2B /* inter_medium.ttf in Resources */,
+				9EE80715DDD680442429F93A /* inter_regular.ttf in Resources */,
+				81BF9F03028BFB01AAFFCD85 /* inter_semibold.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9F22F4697F2BDF6243123B2F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B188364F01C24AFE5F0E5094 /* Assets.xcassets in Resources */,
+				B761B0A40DD5BC18CF6D06DF /* inter_bold.ttf in Resources */,
+				9EA5D435865EC75AEB63ABBD /* inter_display_bold.ttf in Resources */,
+				0E155076C9154E30223876A5 /* inter_display_semibold.ttf in Resources */,
+				568B26FAA8B96CEF85073F49 /* inter_medium.ttf in Resources */,
+				91F1109CF1152481A1045895 /* inter_regular.ttf in Resources */,
+				9A0995B861C8E4474902D7DF /* inter_semibold.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		508B971FF4CB587146802A0B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A4CC0F0DD1B40D39686FFDD9 /* GuevenPlayerTVUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		712B278A09AC105191E33AF0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F7DCD1DED330409B9DD3539B /* GuevenPlayerUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		714DEC501EDC42F3F4CC0F03 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0BD8848C5AD4441A68A9BDD6 /* Components.swift in Sources */,
+				3445A21FF5A86312A6E9159A /* DiscoveryViews.swift in Sources */,
+				2F49A806D0A04AC6BC9A71F3 /* GuevenPlayerApp.swift in Sources */,
+				65A30E4CADFE1216B601640E /* HomeViews.swift in Sources */,
+				5091E6C8B4ED4CA31314255D /* LibraryViews.swift in Sources */,
+				0E6C20A2C81F34FF1C4F6691 /* LiveViews.swift in Sources */,
+				A1CFA7703E06901B4F1B52D0 /* Models.swift in Sources */,
+				BDFB09D40292E932D54A4440 /* Player.swift in Sources */,
+				096EA95FBCEDD6B84A462F90 /* RecordingEngine.swift in Sources */,
+				CD58E119F07D1D13F9973181 /* Services.swift in Sources */,
+				60FD98AD366CC638830706E9 /* SettingsViews.swift in Sources */,
+				F11E51FCCAB31D16E0EC5AE8 /* SetupViews.swift in Sources */,
+				5A3582F7F550B813F1039D1C /* Store.swift in Sources */,
+				C590CC2F68119E078E67A1A0 /* Utilities.swift in Sources */,
+				0E88609A8C79C12BF6ACB9B5 /* VoiceSearch.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		91E0E8047A48E8934F47C652 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				749D6F45985B8B11DAB6F284 /* GuevenPlayerTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		95152A367CF3542663F80365 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				662B5F42889405A222DBF2A6 /* Components.swift in Sources */,
+				3D23E8F2D3BCEAEFD25E291B /* DiscoveryViews.swift in Sources */,
+				2CAEBCE9A5857CB6BC416DF3 /* GuevenPlayerApp.swift in Sources */,
+				92F83571CF31EC29C6E30C2F /* HomeViews.swift in Sources */,
+				58A8FCFDF3AD1FD79A1F8480 /* LibraryViews.swift in Sources */,
+				A2E37C31AB4FC54CE2C21FBC /* LiveViews.swift in Sources */,
+				3AEC9064BD95089AEC11771B /* Models.swift in Sources */,
+				70BD363653E464C85125C12E /* Player.swift in Sources */,
+				8CDAE44E24983A21389D290A /* RecordingEngine.swift in Sources */,
+				3EB00492BF3838A4D8D25E4C /* Services.swift in Sources */,
+				20181FD4C1ECB14EB1FFDCDB /* SettingsViews.swift in Sources */,
+				202DB459EBCBEE7270606021 /* SetupViews.swift in Sources */,
+				021C570482C7A3018920262E /* Store.swift in Sources */,
+				2186EE8EA575A40A6A2C732C /* Utilities.swift in Sources */,
+				26736E6E57012FF885297512 /* VoiceSearch.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		5F833F74C224C63F2023DC53 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 71F0879C73A88EA9BEA38B2E /* GuevenPlayer */;
+			targetProxy = 56C97019AEBCB0B6E8EF5CBD /* PBXContainerItemProxy */;
+		};
+		A691C89399EA9195EC41BA6F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 71F0879C73A88EA9BEA38B2E /* GuevenPlayer */;
+			targetProxy = 97CFE10DFB5056FCCC5EBAE5 /* PBXContainerItemProxy */;
+		};
+		C7B1482F9CE7A5193CD3B7D3 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 284A1796428CE39D60CF3607 /* GuevenPlayerTV */;
+			targetProxy = 391DEB031514CC7EFA06E544 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		11CD6113A09423390D635276 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
+				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				INFOPLIST_FILE = Support/Info.tvOS.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.player.tv;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Release;
+		};
+		23EC14B1B059E2E0385DED42 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.GuevenPlayerTVUITests;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_TARGET_NAME = GuevenPlayerTV;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Debug;
+		};
+		753B4CFCFC86D17969B1876D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				INFOPLIST_FILE = Support/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.player;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		767CD3F0293EED45BFA09F1D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		84DE2D90E3765ED61DB36FE5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		87AB253F4F8601B92CE9F773 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.GuevenPlayerTests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GuevenPlayer.app/GuevenPlayer";
+			};
+			name = Release;
+		};
+		A657E21615D28FB4489ECDEF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				INFOPLIST_FILE = Support/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.player;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		BFAF19E9FC458F3420D4DC8C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
+				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				INFOPLIST_FILE = Support/Info.tvOS.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.player.tv;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Debug;
+		};
+		C209F8E77A54E85E401E00FC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.GuevenPlayerTVUITests;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_TARGET_NAME = GuevenPlayerTV;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Release;
+		};
+		C83F0E22601097382671DF3F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.GuevenPlayerTests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GuevenPlayer.app/GuevenPlayer";
+			};
+			name = Debug;
+		};
+		D5CA483479A6FA33815C71AC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.GuevenPlayerUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = GuevenPlayer;
+			};
+			name = Release;
+		};
+		EAFBB102A24D7A68CEF90642 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gueven.GuevenPlayerUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = GuevenPlayer;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3BCB432660E1E9A0C3EF1FC1 /* Build configuration list for PBXNativeTarget "GuevenPlayer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				753B4CFCFC86D17969B1876D /* Debug */,
+				A657E21615D28FB4489ECDEF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		41F2014396E2A84E5DA5643D /* Build configuration list for PBXProject "GuevenPlayer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				84DE2D90E3765ED61DB36FE5 /* Debug */,
+				767CD3F0293EED45BFA09F1D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		42A9B0DA9E8A011A8934FC5D /* Build configuration list for PBXNativeTarget "GuevenPlayerTVUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				23EC14B1B059E2E0385DED42 /* Debug */,
+				C209F8E77A54E85E401E00FC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		519C3DC9E0A8FEAE4D8213C2 /* Build configuration list for PBXNativeTarget "GuevenPlayerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C83F0E22601097382671DF3F /* Debug */,
+				87AB253F4F8601B92CE9F773 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AD9EBD7E9807C46D4106CF9E /* Build configuration list for PBXNativeTarget "GuevenPlayerTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BFAF19E9FC458F3420D4DC8C /* Debug */,
+				11CD6113A09423390D635276 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E00E1BCD12EBE004BFC56175 /* Build configuration list for PBXNativeTarget "GuevenPlayerUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EAFBB102A24D7A68CEF90642 /* Debug */,
+				D5CA483479A6FA33815C71AC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 639CCB28F8290005154EA118 /* Project object */;
+}

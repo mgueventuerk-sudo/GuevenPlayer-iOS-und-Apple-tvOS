@@ -1,0 +1,736 @@
+import Foundation
+
+struct M3uEntry: Sendable {
+    var name: String
+    var url: String
+    var logo: String?
+    var group: String
+    var tvgID: String
+    var tvgName: String?
+    var catchupType: String?
+    var catchupDays: Int
+    var catchupSource: String?
+    var headers: [String: String]
+}
+
+enum M3UParser {
+    static let maxLineLength = 64 * 1024
+    static let maxDroppedLines = 100
+    static let maxNameLength = 512
+
+    static func parse(data: Data, onHeaderEPG: (String) -> Void = { _ in }, onEntry: (M3uEntry) -> Void) throws {
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+            throw AppError.decoding("Die Antwort des Anbieters ist keine gültige M3U-Liste")
+        }
+        var pendingInfo: String?
+        var pendingGroup: String?
+        var pendingHeaders: [String: String] = [:]
+        var defaults = (type: Optional<String>.none, days: 0, source: Optional<String>.none)
+        var dropped = 0
+
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\u{FEFF}", with: "")
+            if line.count > maxLineLength {
+                dropped += 1
+                if dropped >= maxDroppedLines { throw AppError.decoding("Die Antwort des Anbieters ist keine gültige M3U-Liste") }
+                continue
+            }
+            if line.isEmpty { continue }
+            let lower = line.lowercased()
+            if lower.hasPrefix("#extm3u") {
+                let attrs = attributes(in: line)
+                if let epg = attrs["url-tvg"] ?? attrs["x-tvg-url"] ?? attrs["tvg-url"], !epg.isEmpty {
+                    onHeaderEPG(epg.split(separator: ",").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? epg)
+                }
+                defaults = (attrs["catchup"], Int(attrs["catchup-days"] ?? "") ?? 0, attrs["catchup-source"])
+            } else if lower.hasPrefix("#extinf") {
+                pendingInfo = line
+                pendingGroup = nil
+                pendingHeaders.removeAll()
+            } else if lower.hasPrefix("#extvlcopt:") {
+                if let pair = vlcOption(String(line.dropFirst("#EXTVLCOPT:".count))) {
+                    putHeader(&pendingHeaders, pair.0, pair.1)
+                }
+            } else if lower.hasPrefix("#exthttp:") {
+                for (key, value) in httpJSON(String(line.dropFirst("#EXTHTTP:".count))) {
+                    putHeader(&pendingHeaders, key, value)
+                }
+            } else if lower.hasPrefix("#extgrp:") {
+                pendingGroup = String(line.dropFirst("#EXTGRP:".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("#") {
+                continue
+            } else if let info = pendingInfo {
+                onEntry(buildEntry(info: info, extGroup: pendingGroup, url: line, defaults: defaults, headers: pendingHeaders))
+                dropped = 0
+                pendingInfo = nil
+                pendingGroup = nil
+                pendingHeaders.removeAll()
+            }
+        }
+    }
+
+    private static func buildEntry(info: String, extGroup: String?, url: String, defaults: (type: String?, days: Int, source: String?), headers: [String: String]) -> M3uEntry {
+        let attrs = attributes(in: info)
+        let catchupType = nonEmpty(attrs["catchup"]) ?? defaults.type
+        let catchupDays = Int(attrs["catchup-days"] ?? "") ?? Int(attrs["tvg-rec"] ?? "") ?? defaults.days
+        var name = displayName(info)
+        if name.isEmpty { name = attrs["tvg-name"] ?? "" }
+        if name.count > maxNameLength { name = String(name.prefix(maxNameLength)) }
+        if name.isEmpty { name = "Unbenannt" }
+        return M3uEntry(
+            name: name,
+            url: url,
+            logo: nonEmpty(attrs["tvg-logo"]),
+            group: nonEmpty(attrs["group-title"]) ?? nonEmpty(extGroup) ?? "Sonstige",
+            tvgID: attrs["tvg-id"] ?? "",
+            tvgName: attrs["tvg-name"],
+            catchupType: catchupType,
+            catchupDays: catchupType == nil ? 0 : max(1, catchupDays),
+            catchupSource: nonEmpty(attrs["catchup-source"]) ?? defaults.source,
+            headers: headers
+        )
+    }
+
+    static func attributes(in line: String) -> [String: String] {
+        guard let regex = try? NSRegularExpression(pattern: #"(?<!^)([A-Za-z0-9_-]+)="([^"]*)""#) else { return [:] }
+        var result: [String: String] = [:]
+        let range = NSRange(line.startIndex..., in: line)
+        for match in regex.matches(in: line, range: range) {
+            if let keyRange = Range(match.range(at: 1), in: line), let valueRange = Range(match.range(at: 2), in: line) {
+                result[String(line[keyRange]).lowercased()] = String(line[valueRange])
+            }
+        }
+        return result
+    }
+
+    private static func displayName(_ info: String) -> String {
+        var inQuotes = false
+        var commaIndex: String.Index?
+        for index in info.indices {
+            if info[index] == "\"" { inQuotes.toggle() }
+            if info[index] == "," && !inQuotes {
+                commaIndex = index
+                break
+            }
+        }
+        guard let commaIndex else { return "" }
+        return String(info[info.index(after: commaIndex)...]).trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func vlcOption(_ option: String) -> (String, String)? {
+        guard let equal = option.firstIndex(of: "=") else { return nil }
+        let name = option[..<equal].trimmingCharacters(in: .whitespaces).lowercased()
+        let value = option[option.index(after: equal)...].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        guard !value.isEmpty else { return nil }
+        switch name {
+        case "http-user-agent": return ("User-Agent", value)
+        case "http-referrer", "http-referer": return ("Referer", value)
+        default: return nil
+        }
+    }
+
+    private static func httpJSON(_ json: String) -> [String: String] {
+        guard let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return object.compactMapValues { $0 as? String }.filter { !$0.value.isEmpty }
+    }
+
+    private static func putHeader(_ headers: inout [String: String], _ name: String, _ value: String) {
+        guard name.count <= 128, value.count <= 2048 else { return }
+        if headers.count < 16 || headers[name] != nil { headers[name] = value }
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
+    }
+}
+
+final class XtreamService: @unchecked Sendable {
+    private let session: URLSession
+
+    init(protocolClasses: [AnyClass]? = nil) {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = protocolClasses
+        config.timeoutIntervalForRequest = 25
+        config.timeoutIntervalForResource = 120
+        config.waitsForConnectivity = true
+        session = URLSession(configuration: config)
+    }
+
+    func verify(account: PlaylistAccount, password: String) async throws -> (active: Int?, max: Int?, expires: Date?) {
+        let data = try await request(playerAPI(account: account, password: password), allowInsecureHTTP: account.allowInsecureHTTP)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let user = object["user_info"] as? [String: Any] else { return (nil, nil, nil) }
+        let auth = stringValue(user["auth"])
+        if auth == "0" || auth.lowercased() == "false" { throw AppError.credentialsRejected }
+        let active = intValue(user["active_cons"])
+        let max = intValue(user["max_connections"])
+        let expires = intValue(user["exp_date"]).flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
+        return (active, max, expires)
+    }
+
+    func importContent(account: PlaylistAccount, password: String) async throws -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], warnings: [String]) {
+        var warnings: [String] = []
+        var categories: [MediaCategory] = []
+        var channels: [Channel] = []
+        var movies: [Movie] = []
+        var series: [Series] = []
+
+        async let liveCats = fetchArray(account: account, password: password, action: "get_live_categories")
+        async let liveStreams = fetchArray(account: account, password: password, action: "get_live_streams")
+        async let vodCats = fetchArray(account: account, password: password, action: "get_vod_categories")
+        async let vodStreams = fetchArray(account: account, password: password, action: "get_vod_streams")
+        async let seriesCats = fetchArray(account: account, password: password, action: "get_series_categories")
+        async let seriesRows = fetchArray(account: account, password: password, action: "get_series")
+
+        do {
+            let cats = try await liveCats
+            categories += cats.map { row in
+                MediaCategory(id: "\(account.id.uuidString):live.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .live, accountID: account.id)
+            }
+        } catch { warnings.append("Live-Kategorien konnten nicht geladen werden") }
+
+        do {
+            let rows = try await liveStreams
+            channels = rows.enumerated().map { index, row in
+                let id = stringValue(row["stream_id"])
+                let name = stringValue(row["name"])
+                let category = stringValue(row["category_id"])
+                return Channel(
+                    id: "\(account.id.uuidString):live:\(id)",
+                    accountID: account.id,
+                    name: name,
+                    originalName: name,
+                    logoURL: nonEmpty(stringValue(row["stream_icon"])),
+                    streamURL: "xt://\(account.id.uuidString)/live/\(id).ts",
+                    categoryID: "\(account.id.uuidString):live.\(category)",
+                    epgKey: stringValue(row["epg_channel_id"]),
+                    catchupDays: intValue(row["tv_archive_duration"]) ?? 0,
+                    groupKey: name.normalizedMatchKey,
+                    quality: name.qualityBadges.first,
+                    listPosition: index
+                )
+            }
+        } catch { warnings.append("Live-Sender konnten nicht geladen werden") }
+
+        do {
+            let cats = try await vodCats
+            categories += cats.map { row in
+                MediaCategory(id: "\(account.id.uuidString):movie.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .movie, accountID: account.id)
+            }
+        } catch { warnings.append("Film-Kategorien konnten nicht geladen werden") }
+
+        do {
+            let rows = try await vodStreams
+            movies = rows.map { row in
+                let id = stringValue(row["stream_id"])
+                let ext = nonEmpty(stringValue(row["container_extension"])) ?? "mp4"
+                let name = stringValue(row["name"])
+                return Movie(
+                    id: "\(account.id.uuidString):movie:\(id)",
+                    accountID: account.id,
+                    name: name,
+                    posterURL: nonEmpty(stringValue(row["stream_icon"])),
+                    backdropURL: nil,
+                    rating: doubleValue(row["rating"]),
+                    year: yearValue(row),
+                    streamURL: "xt://\(account.id.uuidString)/movie/\(id).\(ext)",
+                    plot: nonEmpty(stringValue(row["plot"])),
+                    durationSec: nil,
+                    remoteID: id,
+                    categoryID: "\(account.id.uuidString):movie.\(stringValue(row["category_id"]))",
+                    badges: name.qualityBadges
+                )
+            }
+        } catch { warnings.append("Filme konnten nicht geladen werden") }
+
+        do {
+            let cats = try await seriesCats
+            categories += cats.map { row in
+                MediaCategory(id: "\(account.id.uuidString):series.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .series, accountID: account.id)
+            }
+        } catch { warnings.append("Serien-Kategorien konnten nicht geladen werden") }
+
+        do {
+            let rows = try await seriesRows
+            series = rows.map { row in
+                let id = stringValue(row["series_id"])
+                let name = stringValue(row["name"])
+                return Series(
+                    id: "\(account.id.uuidString):series:\(id)",
+                    accountID: account.id,
+                    name: name,
+                    posterURL: nonEmpty(stringValue(row["cover"])),
+                    backdropURL: nonEmpty(stringValue(row["backdrop_path"])),
+                    rating: doubleValue(row["rating"]),
+                    year: yearValue(row),
+                    plot: nonEmpty(stringValue(row["plot"])),
+                    remoteID: id,
+                    categoryID: "\(account.id.uuidString):series.\(stringValue(row["category_id"]))",
+                    badges: name.qualityBadges
+                )
+            }
+        } catch { warnings.append("Serien konnten nicht geladen werden") }
+
+        return (categories, channels, movies, series, warnings)
+    }
+
+    func seriesEpisodes(account: PlaylistAccount, password: String, series: Series) async throws -> [Episode] {
+        let data = try await request(playerAPI(account: account, password: password, action: "get_series_info", extra: ["series_id": series.remoteID]), allowInsecureHTTP: account.allowInsecureHTTP)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let episodesObject = object["episodes"] as? [String: Any] else { return [] }
+        var result: [Episode] = []
+        for (seasonKey, value) in episodesObject {
+            guard let season = Int(seasonKey), let rows = value as? [[String: Any]] else { continue }
+            for row in rows {
+                let episodeNumber = intValue(row["episode_num"]) ?? 0
+                let remoteID = stringValue(row["id"])
+                let ext = nonEmpty(stringValue(row["container_extension"])) ?? "mp4"
+                let title = nonEmpty(stringValue(row["title"])) ?? "Folge \(episodeNumber)"
+                let info = row["info"] as? [String: Any]
+                result.append(Episode(
+                    id: "\(account.id.uuidString):episode:\(remoteID)",
+                    accountID: account.id,
+                    seriesID: series.id,
+                    season: season,
+                    episode: episodeNumber,
+                    title: title,
+                    streamURL: "xt://\(account.id.uuidString)/series/\(remoteID).\(ext)",
+                    imageURL: nonEmpty(stringValue(info?["movie_image"])),
+                    plot: nonEmpty(stringValue(info?["plot"])),
+                    durationSec: intValue(info?["duration_secs"]),
+                    containerExtension: ext
+                ))
+            }
+        }
+        return result.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
+    }
+
+    func shortEPG(account: PlaylistAccount, password: String, streamID: String, limit: Int = 12) async throws -> [EpgProgram] {
+        let data = try await request(playerAPI(account: account, password: password, action: "get_short_epg", extra: ["stream_id": streamID, "limit": String(limit)]), allowInsecureHTTP: account.allowInsecureHTTP)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        let rows = (object["epg_listings"] as? [[String: Any]]) ?? []
+        return rows.compactMap { row in
+            let title = decodeBase64IfNeeded(stringValue(row["title"]))
+            let description = decodeBase64IfNeeded(stringValue(row["description"]))
+            let start = dateValue(row["start"]) ?? dateValue(row["start_timestamp"])
+            let end = dateValue(row["end"]) ?? dateValue(row["stop_timestamp"])
+            guard let start, let end else { return nil }
+            return EpgProgram(id: "\(streamID)-\(start.timeIntervalSince1970)", channelKey: streamID, title: title, description: description, start: start, end: end)
+        }
+    }
+
+    func downloadXMLTV(account: PlaylistAccount, password: String) async throws -> Data {
+        try await request(xmltvURL(account: account, password: password), allowInsecureHTTP: account.allowInsecureHTTP)
+    }
+
+    func vodInfo(account: PlaylistAccount, password: String, movie: Movie) async throws -> Movie {
+        let data = try await request(playerAPI(account: account, password: password, action: "get_vod_info", extra: ["vod_id": movie.remoteID]), allowInsecureHTTP: account.allowInsecureHTTP)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return movie }
+        let info = object["info"] as? [String: Any] ?? object
+        var copy = movie
+        if let plot = nonEmpty(stringValue(info["plot"])) { copy.plot = plot }
+        if let backdrop = nonEmpty(stringValue(info["backdrop_path"])) { copy.backdropURL = backdrop }
+        if let poster = nonEmpty(stringValue(info["movie_image"])) ?? nonEmpty(stringValue(info["cover"])) { copy.posterURL = poster }
+        if let rating = doubleValue(info["rating"]) { copy.rating = rating }
+        if let duration = intValue(info["duration_secs"]) { copy.durationSec = duration }
+        if copy.year == nil { copy.year = yearValue(info) }
+        return copy
+    }
+
+    func resolveStreamURL(account: PlaylistAccount, password: String, placeholder: String) -> String? {
+        guard placeholder.hasPrefix("xt://") else { return placeholder }
+        let trimmed = placeholder.replacingOccurrences(of: "xt://", with: "")
+        let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, parts[0] == account.id.uuidString else { return nil }
+        let kind = parts[1]
+        let file = parts[2]
+        return "\(account.serverURL)/\(kind)/\(account.username.urlPathEncoded)/\(password.urlPathEncoded)/\(file)"
+    }
+
+    private func playerAPI(account: PlaylistAccount, password: String, action: String? = nil, extra: [String: String] = [:]) -> String {
+        guard var components = URLComponents(string: "\(account.serverURL)/player_api.php") else { return "\(account.serverURL)/player_api.php" }
+        var items = [
+            URLQueryItem(name: "username", value: account.username),
+            URLQueryItem(name: "password", value: password)
+        ]
+        if let action { items.append(URLQueryItem(name: "action", value: action)) }
+        items.append(contentsOf: extra.map { URLQueryItem(name: $0.key, value: $0.value) })
+        components.queryItems = items
+        return components.url?.absoluteString ?? "\(account.serverURL)/player_api.php"
+    }
+
+    private func xmltvURL(account: PlaylistAccount, password: String) -> String {
+        "\(account.serverURL)/xmltv.php?username=\(account.username.urlQueryEncoded)&password=\(password.urlQueryEncoded)"
+    }
+
+    private func fetchArray(account: PlaylistAccount, password: String, action: String) async throws -> [[String: Any]] {
+        let data = try await request(playerAPI(account: account, password: password, action: action), allowInsecureHTTP: account.allowInsecureHTTP)
+        let object = try JSONSerialization.jsonObject(with: data)
+        if let rows = object as? [[String: Any]] { return rows }
+        if let dict = object as? [String: Any] {
+            for key in ["streams", "categories", "series", "data", "results"] {
+                if let rows = dict[key] as? [[String: Any]] { return rows }
+            }
+        }
+        return []
+    }
+
+    private func request(_ urlString: String, allowInsecureHTTP: Bool) async throws -> Data {
+        guard let url = URL(string: urlString) else { throw AppError.invalidInput("Ungültige Adresse") }
+        if url.isInsecureHTTP && !allowInsecureHTTP {
+            throw AppError.network("HTTP ist für diesen Zugang gesperrt – bei Bedarf in den Zugangseinstellungen freigeben")
+        }
+        let (data, response) = try await session.data(from: url)
+        guard let http = response as? HTTPURLResponse else { throw AppError.network("Keine gültige Serverantwort") }
+        if http.statusCode == 401 || http.statusCode == 403 { throw AppError.credentialsRejected }
+        guard (200..<300).contains(http.statusCode) else { throw AppError.network("Server antwortet mit HTTP \(http.statusCode)") }
+        guard data.count < 256 * 1024 * 1024 else { throw AppError.network("Antwort ist zu groß") }
+        return data
+    }
+
+    private func stringValue(_ value: Any?) -> String {
+        switch value {
+        case let string as String: return string
+        case let number as NSNumber: return number.stringValue
+        case .some(let other): return String(describing: other)
+        case .none: return ""
+        }
+    }
+
+    private func intValue(_ value: Any?) -> Int? {
+        switch value {
+        case let int as Int: return int
+        case let number as NSNumber: return number.intValue
+        case let string as String: return Int(string)
+        default: return nil
+        }
+    }
+
+    private func doubleValue(_ value: Any?) -> Double? {
+        switch value {
+        case let double as Double: return double
+        case let number as NSNumber: return number.doubleValue
+        case let string as String: return Double(string.replacingOccurrences(of: ",", with: "."))
+        default: return nil
+        }
+    }
+
+    private func yearValue(_ row: [String: Any]) -> String? {
+        for key in ["year", "releasedate", "releaseDate"] {
+            let value = stringValue(row[key])
+            if value.count >= 4 { return String(value.prefix(4)) }
+        }
+        return nil
+    }
+
+    private func dateValue(_ value: Any?) -> Date? {
+        if let number = value as? NSNumber { return Date(timeIntervalSince1970: number.doubleValue) }
+        if let string = value as? String {
+            if let timestamp = Double(string) { return Date(timeIntervalSince1970: timestamp) }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            return formatter.date(from: string)
+        }
+        return nil
+    }
+
+    private func decodeBase64IfNeeded(_ value: String) -> String {
+        guard value.count >= 8,
+              value.range(of: #"^[A-Za-z0-9+/]+={0,2}$"#, options: .regularExpression) != nil,
+              let data = Data(base64Encoded: value),
+              let decoded = String(data: data, encoding: .utf8),
+              !decoded.isEmpty,
+              decoded.unicodeScalars.allSatisfy({ !$0.properties.isNoncharacterCodePoint }) else { return value }
+        return decoded
+    }
+
+    private func nonEmpty(_ value: String?) -> String? {
+        guard let value, !value.isEmpty, value != "null" else { return nil }
+        return value
+    }
+}
+
+final class XMLTVParser: NSObject, XMLParserDelegate {
+    private var programs: [EpgProgram] = []
+    private var channelMap: [String: String] = [:]
+    private var currentElement = ""
+    private var currentChannelID: String?
+    private var currentProgramChannel: String?
+    private var currentStart: Date?
+    private var currentEnd: Date?
+    private var currentTitle = ""
+    private var currentDescription = ""
+    private var inTitle = false
+    private var inDescription = false
+
+    private var maxPrograms = 250_000
+
+    func parse(data: Data, maxPrograms: Int = 250_000) -> (programs: [EpgProgram], channels: [String: String]) {
+        self.maxPrograms = maxPrograms
+        programs.removeAll()
+        channelMap.removeAll()
+        let parser = XMLParser(data: data)
+        parser.delegate = self
+        parser.parse()
+        return (programs, channelMap)
+    }
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        currentElement = elementName
+        switch elementName {
+        case "channel":
+            currentChannelID = attributeDict["id"]
+        case "display-name":
+            inTitle = false
+        case "programme":
+            currentProgramChannel = attributeDict["channel"]
+            currentStart = attributeDict["start"].flatMap(Date.fromXMLTV)
+            currentEnd = attributeDict["stop"].flatMap(Date.fromXMLTV)
+            currentTitle = ""
+            currentDescription = ""
+        case "title":
+            inTitle = true
+        case "desc":
+            inDescription = true
+        default:
+            break
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if currentElement == "display-name", let id = currentChannelID {
+            channelMap[id, default: ""] += string
+        } else if inTitle {
+            currentTitle += string
+        } else if inDescription {
+            currentDescription += string
+        }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        switch elementName {
+        case "channel": currentChannelID = nil
+        case "title": inTitle = false
+        case "desc": inDescription = false
+        case "programme":
+            if programs.count >= maxPrograms { parser.abortParsing(); return }
+            if let channel = currentProgramChannel, let start = currentStart, let end = currentEnd, !currentTitle.isEmpty {
+                programs.append(EpgProgram(
+                    id: stableHash(channel, String(start.timeIntervalSince1970), currentTitle),
+                    channelKey: channel,
+                    title: currentTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+                    description: currentDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : currentDescription.trimmingCharacters(in: .whitespacesAndNewlines),
+                    start: start,
+                    end: end
+                ))
+            }
+            currentProgramChannel = nil
+            currentStart = nil
+            currentEnd = nil
+        default:
+            break
+        }
+    }
+}
+
+
+struct TMDBMetadata: Sendable {
+    var posterURL: String?
+    var backdropURL: String?
+    var overview: String?
+    var rating: Double?
+    var year: String?
+}
+
+private struct TMDBSearchResponse: Decodable {
+    struct Result: Decodable {
+        var posterPath: String?
+        var backdropPath: String?
+        var overview: String?
+        var voteAverage: Double?
+        var releaseDate: String?
+        var firstAirDate: String?
+
+        enum CodingKeys: String, CodingKey {
+            case posterPath = "poster_path"
+            case backdropPath = "backdrop_path"
+            case overview
+            case voteAverage = "vote_average"
+            case releaseDate = "release_date"
+            case firstAirDate = "first_air_date"
+        }
+    }
+    var results: [Result]
+}
+
+final class TMDBService: @unchecked Sendable {
+    private let session: URLSession
+
+    init(session: URLSession = URLSession(configuration: .ephemeral)) {
+        self.session = session
+    }
+
+    func searchMovie(title: String, year: String?, apiKey: String) async throws -> TMDBMetadata? {
+        try await search(kind: "movie", title: title, year: year, apiKey: apiKey)
+    }
+
+    func searchSeries(title: String, year: String?, apiKey: String) async throws -> TMDBMetadata? {
+        try await search(kind: "tv", title: title, year: year, apiKey: apiKey)
+    }
+
+    private func search(kind: String, title: String, year: String?, apiKey: String) async throws -> TMDBMetadata? {
+        var components = URLComponents(string: "https://api.themoviedb.org/3/search/\(kind)")
+        components?.queryItems = [
+            URLQueryItem(name: "api_key", value: apiKey),
+            URLQueryItem(name: "query", value: title),
+            URLQueryItem(name: "language", value: "de-DE"),
+            URLQueryItem(name: "include_adult", value: "false")
+        ]
+        if let year, !year.isEmpty {
+            components?.queryItems?.append(URLQueryItem(name: kind == "movie" ? "year" : "first_air_date_year", value: year))
+        }
+        guard let url = components?.url else { throw AppError.invalidInput("TMDB-Anfrage ist ungültig") }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AppError.network("TMDB antwortet nicht") }
+        guard (200..<300).contains(http.statusCode) else { throw AppError.network("TMDB antwortet mit HTTP \(http.statusCode)") }
+        guard data.count < 8 * 1024 * 1024 else { throw AppError.network("TMDB-Antwort ist zu groß") }
+        let decoded = try JSONDecoder().decode(TMDBSearchResponse.self, from: data)
+        guard let first = decoded.results.first else { return nil }
+        return TMDBMetadata(
+            posterURL: first.posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
+            backdropURL: first.backdropPath.map { "https://image.tmdb.org/t/p/w1280\($0)" },
+            overview: first.overview?.isEmpty == false ? first.overview : nil,
+            rating: first.voteAverage,
+            year: String((first.releaseDate ?? first.firstAirDate ?? "").prefix(4)).isEmpty ? nil : String((first.releaseDate ?? first.firstAirDate ?? "").prefix(4))
+        )
+    }
+}
+
+final class SportService: @unchecked Sendable {
+    private let session = URLSession(configuration: .ephemeral)
+
+    func fetchEvents() async -> [SportEvent] {
+        var all: [SportEvent] = []
+        let urls = [
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard",
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.2/scoreboard",
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
+            "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard",
+            "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard",
+            "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
+            "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
+            "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"
+        ]
+        await withTaskGroup(of: [SportEvent].self) { group in
+            for url in urls {
+                group.addTask { await self.fetchScoreboard(url) }
+            }
+            for await events in group { all.append(contentsOf: events) }
+        }
+        return all.sorted { $0.start < $1.start }
+    }
+
+    private func fetchScoreboard(_ urlString: String) async -> [SportEvent] {
+        guard let url = URL(string: urlString), let data = try? await session.data(from: url).0,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let events = object["events"] as? [[String: Any]] else { return [] }
+        let league = ((object["leagues"] as? [[String: Any]])?.first?["name"] as? String) ?? (object["name"] as? String) ?? "Sport"
+        return events.compactMap { event in
+            let id = String(describing: event["id"] ?? UUID().uuidString)
+            let title = (event["name"] as? String) ?? "Sport-Event"
+            let competitions = event["competitions"] as? [[String: Any]]
+            let competition = competitions?.first
+            let competitors = competition?["competitors"] as? [[String: Any]] ?? []
+            let home = competitors.first(where: { ($0["homeAway"] as? String) == "home" }) ?? competitors.first
+            let away = competitors.first(where: { ($0["homeAway"] as? String) == "away" }) ?? competitors.dropFirst().first
+            let homeName = ((home?["team"] as? [String: Any])?["displayName"] as? String) ?? ""
+            let awayName = ((away?["team"] as? [String: Any])?["displayName"] as? String) ?? ""
+            let iso = (event["date"] as? String) ?? ""
+            let formatter = ISO8601DateFormatter()
+            guard let start = formatter.date(from: iso) else { return nil }
+            let status = (((event["status"] as? [String: Any])?["type"] as? [String: Any])?["description"] as? String) ?? ""
+            let broadcast = ((competition?["broadcasts"] as? [[String: Any]])?.first?["names"] as? [String])?.joined(separator: ", ")
+            let sport = ((object["leagues"] as? [[String: Any]])?.first?["slug"] as? String) ?? "sport"
+            return SportEvent(
+                id: id,
+                league: league,
+                sport: sport,
+                title: title,
+                homeTeam: homeName,
+                awayTeam: awayName,
+                start: start,
+                status: status,
+                channelHint: broadcast,
+                homeScore: home?["score"] as? String,
+                awayScore: away?["score"] as? String
+            )
+        }
+    }
+}
+
+enum M3uKind: Sendable {
+    case live
+    case movie
+    case series
+}
+
+struct M3uSeriesInfo: Sendable {
+    var seriesName: String
+    var season: Int
+    var episode: Int
+}
+
+enum M3uClassifier {
+    private static let videoExtensions: Set<String> = ["mkv", "mp4", "avi", "mov", "wmv", "m4v", "mpg", "mpeg", "flv", "webm"]
+
+    static func classify(entry: M3uEntry, extension ext: String) -> M3uKind {
+        let url = entry.url.lowercased()
+        if url.contains("/series/") { return .series }
+        if url.contains("/movie/") { return .movie }
+        if url.contains("/live/") { return .live }
+        if videoExtensions.contains(ext.lowercased()) {
+            return seriesInfo(entry.name) == nil ? .movie : .series
+        }
+        return .live
+    }
+
+    static func seriesInfo(_ name: String) -> M3uSeriesInfo? {
+        let patterns = [
+            #"(?i)^(.*?)[\s._\-|]*S(\d{1,2})[\s._\-]*E(\d{1,3})"#,
+            #"(?i)^(.*?)[\s._\-|]+(\d{1,2})x(\d{1,3})\b"#
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+                  match.numberOfRanges >= 4,
+                  let seriesRange = Range(match.range(at: 1), in: name),
+                  let seasonRange = Range(match.range(at: 2), in: name),
+                  let episodeRange = Range(match.range(at: 3), in: name),
+                  let season = Int(name[seasonRange]),
+                  let episode = Int(name[episodeRange]) else { continue }
+            var seriesName = String(name[seriesRange]).trimmingCharacters(in: .whitespaces)
+            while let last = seriesName.last, "-|:".contains(last) { seriesName.removeLast() }
+            seriesName = seriesName.trimmingCharacters(in: .whitespaces)
+            return M3uSeriesInfo(seriesName: seriesName.isEmpty ? name : seriesName, season: season, episode: episode)
+        }
+        return nil
+    }
+
+    static func year(_ name: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: #"[\(\[]((?:19|20)\d{2})[\)\]]"#),
+              let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+              let range = Range(match.range(at: 1), in: name) else { return nil }
+        return String(name[range])
+    }
+
+    static func fileExtension(_ urlString: String) -> String {
+        guard let url = URL(string: urlString) else { return "" }
+        return url.pathExtension.lowercased()
+    }
+}
