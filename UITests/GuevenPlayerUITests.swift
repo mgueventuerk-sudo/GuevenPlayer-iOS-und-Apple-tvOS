@@ -21,16 +21,16 @@ final class GuevenPlayerUITests: XCTestCase {
     @MainActor
     func testLiveTvShowsDemoChannelAndGuideEntry() {
         let app = launchApp()
-        app.tabBars.buttons["Live-TV"].tap()
+        tapAppTab(app: app, named: "Live-TV")
         XCTAssertTrue(app.staticTexts["Demo Sender HD"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["Guide"].tap()
+        tapAppTab(app: app, named: "Guide")
         XCTAssertTrue(app.staticTexts["TV-Guide"].waitForExistence(timeout: 5))
     }
 
     @MainActor
     func testMovieDetailOpensFromLibrary() {
         let app = launchApp()
-        app.tabBars.buttons["Filme"].tap()
+        tapAppTab(app: app, named: "Filme")
         XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 5))
         app.staticTexts["Demo Film"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Abspielen"].waitForExistence(timeout: 5))
@@ -66,7 +66,7 @@ final class GuevenPlayerUITests: XCTestCase {
     @MainActor
     func testMoviePlaybackControlsPauseAndClose() {
         let app = launchApp()
-        app.tabBars.buttons["Filme"].tap()
+        tapAppTab(app: app, named: "Filme")
         XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 5))
         app.staticTexts["Demo Film"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Abspielen"].waitForExistence(timeout: 5))
@@ -80,15 +80,35 @@ final class GuevenPlayerUITests: XCTestCase {
     }
 
     @MainActor
+    private func tapAppTab(app: XCUIApplication, named name: String) {
+        let tabButton = app.tabBars.buttons[name]
+        if tabButton.exists {
+            tabButton.tap()
+            return
+        }
+        let regularButton = app.buttons[name].firstMatch
+        if regularButton.waitForExistence(timeout: 2) {
+            regularButton.tap()
+            return
+        }
+        let label = app.staticTexts[name].firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 2), "Tab nicht erreichbar: \(name)")
+        label.tap()
+    }
+
+    @MainActor
     private func openMoreTab(app: XCUIApplication, named name: String) {
         let direct = app.tabBars.buttons[name]
         if direct.exists {
             direct.tap()
             return
         }
-        let more = app.tabBars.buttons["Mehr"]
-        XCTAssertTrue(more.waitForExistence(timeout: 3), "Weder Tab noch More vorhanden: \(name)")
-        more.tap()
+        let directButton = app.buttons[name].firstMatch
+        if directButton.exists {
+            directButton.tap()
+            return
+        }
+        tapAppTab(app: app, named: "Mehr")
         let cell = app.cells.staticTexts[name].firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 3), "Mehr-Menü enthält \(name) nicht")
         cell.tap()

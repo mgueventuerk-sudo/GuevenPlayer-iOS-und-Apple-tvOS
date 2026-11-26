@@ -40,8 +40,10 @@
 - tvOS Release Device Build: erfolgreich, unsigned arm64
 - `xcodebuild analyze`: erfolgreich
 - Unit-/Integrationstests iOS: 27/27 bestanden
-- UI-Tests iOS: 6/6 bestanden
-- UI-/Fokus-Tests tvOS: 3/3 bestanden, inklusive Siri-Remote-Navigation und Guide/Detail-Flows
+- UI-Tests iPhone 17 Simulator: 6/6 bestanden
+- UI-Tests iPad Pro 13-inch Simulator: 6/6 bestanden; initialer iPad-Tab-Hierarchie-Befund wurde in den Tests plattformkorrekt behandelt
+- UI-/Fokus-Tests tvOS Apple TV 4K 1080p: 3/3 bestanden
+- UI-/Fokus-Tests tvOS Apple TV 4K: 3/3 bestanden, inklusive Siri-Remote-Navigation und Guide/Detail-Flows
 - Codesignatur geprüft: beide Apps melden `code object is not signed at all`
 
 ## Review-Ergebnis
