@@ -9,6 +9,7 @@ struct MoviesView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSearch = false
     @State private var selectedMovie: Movie?
+    @State private var visibleLimit = 120
     @FocusState private var searchFieldFocused: Bool
 
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth), spacing: PlatformLayout.posterWidth > 150 ? 28 : 14)] }
@@ -58,11 +59,14 @@ struct MoviesView: View {
     private var movieGrid: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(filtered) { movie in
+                ForEach(Array(displayedMovies.enumerated()), id: \.element.id) { index, movie in
                     #if os(tvOS)
                     Button { selectedMovie = movie } label: { MovieCard(movie: movie) }
                         .buttonStyle(GuevenCardButtonStyle())
                         .contentShape(Rectangle())
+                        .onAppear {
+                            if index >= displayedMovies.count - 12, visibleLimit < filtered.count { visibleLimit += 120 }
+                        }
                     #else
                     NavigationLink { MovieDetailView(movie: movie) } label: { MovieCard(movie: movie) }
                         .buttonStyle(GuevenCardButtonStyle())
@@ -96,12 +100,9 @@ struct MoviesView: View {
                 } label: {
                     Label("Filme suchen", systemImage: "magnifyingglass")
                         .font(.headline.weight(.semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Brand.yellow, in: Capsule())
+                        .frame(width: 250)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TVRowButtonStyle())
                 .padding(.horizontal, 80)
                 .padding(.top, 8)
             }
@@ -113,11 +114,18 @@ struct MoviesView: View {
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "film", title: "Keine Filme", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
         }
+        .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120 }
+        .onChange(of: searchText) { _, _ in visibleLimit = 120 }
+        .onChange(of: favoritesOnly) { _, _ in visibleLimit = 120 }
     }
 
     private var selectedCategoryName: String {
         if favoritesOnly { return "Lieblingsfilme" }
         return store.categories.first(where: { $0.id == selectedCategoryID })?.name ?? "Filme"
+    }
+
+    private var displayedMovies: [Movie] {
+        Array(filtered.prefix(visibleLimit))
     }
 
     private var filtered: [Movie] {
@@ -142,7 +150,7 @@ struct TVLibrarySidebar: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 9) {
                 Button {
                     selectedID = nil
                     favoritesOnly = false
@@ -165,7 +173,7 @@ struct TVLibrarySidebar: View {
             }
             .padding(8)
         }
-        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 }
 #endif
@@ -220,7 +228,7 @@ struct MovieDetailView: View {
                         .opacity(0.8)
                     LinearGradient(colors: [.clear, Brand.background], startPoint: .top, endPoint: .bottom)
                     HStack(alignment: .bottom, spacing: 18) {
-                        PosterImage(urlString: movie.posterURL).frame(width: PlatformLayout.posterWidth * 0.78)
+                        PosterImage(urlString: movie.posterURL).frame(width: PlatformLayout.detailPosterWidth)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(movie.name).font(.largeTitle.weight(.bold)).lineLimit(2)
                             HStack {
@@ -243,7 +251,7 @@ struct MovieDetailView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(accent.primary)
+                    .tint(PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
                     .foregroundStyle(.black)
                     #if os(tvOS)
                     .prefersDefaultFocus(in: defaultFocus)
@@ -302,6 +310,7 @@ struct SeriesView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSearch = false
     @State private var selectedSeries: Series?
+    @State private var visibleLimit = 120
     @FocusState private var searchFieldFocused: Bool
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth), spacing: PlatformLayout.posterWidth > 150 ? 28 : 14)] }
     private var useSplitNavigation: Bool {
@@ -348,11 +357,14 @@ struct SeriesView: View {
     private var seriesGrid: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(filtered) { show in
+                ForEach(Array(displayedSeries.enumerated()), id: \.element.id) { index, show in
                     #if os(tvOS)
                     Button { selectedSeries = show } label: { SeriesCard(series: show) }
                         .buttonStyle(GuevenCardButtonStyle())
                         .contentShape(Rectangle())
+                        .onAppear {
+                            if index >= displayedSeries.count - 12, visibleLimit < filtered.count { visibleLimit += 120 }
+                        }
                     #else
                     NavigationLink { SeriesDetailView(series: show) } label: { SeriesCard(series: show) }
                         .buttonStyle(GuevenCardButtonStyle())
@@ -386,12 +398,9 @@ struct SeriesView: View {
                 } label: {
                     Label("Serien suchen", systemImage: "magnifyingglass")
                         .font(.headline.weight(.semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Brand.yellow, in: Capsule())
+                        .frame(width: 250)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TVRowButtonStyle())
                 .padding(.horizontal, 80)
                 .padding(.top, 8)
             }
@@ -403,11 +412,18 @@ struct SeriesView: View {
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "tv.inset.filled", title: "Keine Serien", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
         }
+        .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120 }
+        .onChange(of: searchText) { _, _ in visibleLimit = 120 }
+        .onChange(of: favoritesOnly) { _, _ in visibleLimit = 120 }
     }
 
     private var selectedCategoryName: String {
         if favoritesOnly { return "Lieblingsserien" }
         return store.categories.first(where: { $0.id == selectedCategoryID })?.name ?? "Serien"
+    }
+
+    private var displayedSeries: [Series] {
+        Array(filtered.prefix(visibleLimit))
     }
 
     private var filtered: [Series] {
@@ -470,7 +486,7 @@ struct SeriesDetailView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(accent.primary)
+                        .tint(PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
                         .foregroundStyle(.black)
                         #if os(tvOS)
                         .prefersDefaultFocus(in: defaultFocus)
@@ -520,7 +536,7 @@ struct SeriesDetailView: View {
                 .opacity(0.8)
             LinearGradient(colors: [.clear, Brand.background], startPoint: .top, endPoint: .bottom)
             HStack(alignment: .bottom, spacing: 18) {
-                PosterImage(urlString: series.posterURL).frame(width: PlatformLayout.posterWidth * 0.78)
+                PosterImage(urlString: series.posterURL).frame(width: PlatformLayout.detailPosterWidth)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(series.name).font(.largeTitle.weight(.bold)).lineLimit(2)
                     HStack {

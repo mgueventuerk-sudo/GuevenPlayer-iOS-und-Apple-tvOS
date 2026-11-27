@@ -10,6 +10,7 @@
 		021C570482C7A3018920262E /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD09ACA1F10D6ABCB33C2B26 /* Store.swift */; };
 		096EA95FBCEDD6B84A462F90 /* RecordingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36BFD407D09FB0EE5D81D1E2 /* RecordingEngine.swift */; };
 		0BD8848C5AD4441A68A9BDD6 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4290468B230375CCA2A4DBD /* Components.swift */; };
+		0D41FB96F0E8884827C99CB0 /* demo_big_buck_bunny.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = E77D0C920DF69CAA3318EC8F /* demo_big_buck_bunny.mp4 */; };
 		0E155076C9154E30223876A5 /* inter_display_semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EE541D6320CFC2913EA9AB63 /* inter_display_semibold.ttf */; };
 		0E6C20A2C81F34FF1C4F6691 /* LiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB7B6D2CCABD092416548942 /* LiveViews.swift */; };
 		0E88609A8C79C12BF6ACB9B5 /* VoiceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52618BD9361ACA1C9FF8DAC /* VoiceSearch.swift */; };
@@ -47,6 +48,7 @@
 		A4CC0F0DD1B40D39686FFDD9 /* GuevenPlayerTVUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 604B92291F93EA4A69F5F461 /* GuevenPlayerTVUITests.swift */; };
 		B188364F01C24AFE5F0E5094 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7457AC6BCA0EF4A696D38FF8 /* Assets.xcassets */; };
 		B761B0A40DD5BC18CF6D06DF /* inter_bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 88BB5AEBD402902378134CDF /* inter_bold.ttf */; };
+		B8A3FE645C6800F504F962AF /* demo_big_buck_bunny.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = E77D0C920DF69CAA3318EC8F /* demo_big_buck_bunny.mp4 */; };
 		BDFB09D40292E932D54A4440 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A86B47901D768731B555CF /* Player.swift */; };
 		C590CC2F68119E078E67A1A0 /* Utilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB45A9CB94AA03E43DB7BBC0 /* Utilities.swift */; };
 		C942935A872847A1B9A08CE5 /* inter_bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 88BB5AEBD402902378134CDF /* inter_bold.ttf */; };
@@ -107,6 +109,7 @@
 		E32E01C4F694F50DA421B988 /* LibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViews.swift; sourceTree = "<group>"; };
 		E4290468B230375CCA2A4DBD /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		E46F3C5A3A1D1E874617284E /* SettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViews.swift; sourceTree = "<group>"; };
+		E77D0C920DF69CAA3318EC8F /* demo_big_buck_bunny.mp4 */ = {isa = PBXFileReference; path = demo_big_buck_bunny.mp4; sourceTree = "<group>"; };
 		EE541D6320CFC2913EA9AB63 /* inter_display_semibold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_display_semibold.ttf; sourceTree = "<group>"; };
 		F9257121B8211D559502996F /* GuevenPlayerTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = GuevenPlayerTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FA3F6FDFE192843DF01AC5AF /* inter_regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_regular.ttf; sourceTree = "<group>"; };
@@ -143,6 +146,14 @@
 			path = TVUITests;
 			sourceTree = "<group>";
 		};
+		5937A2BA3598E21C6F2F49D0 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				E77D0C920DF69CAA3318EC8F /* demo_big_buck_bunny.mp4 */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		6AA426D1E19869063DC058B1 = {
 			isa = PBXGroup;
 			children = (
@@ -174,6 +185,7 @@
 				BB45A9CB94AA03E43DB7BBC0 /* Utilities.swift */,
 				B52618BD9361ACA1C9FF8DAC /* VoiceSearch.swift */,
 				422EFFC19762AC6227AB5C71 /* Fonts */,
+				5937A2BA3598E21C6F2F49D0 /* Resources */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -337,6 +349,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CCADE0BB6DEAAEA74CE92AC0 /* Assets.xcassets in Resources */,
+				B8A3FE645C6800F504F962AF /* demo_big_buck_bunny.mp4 in Resources */,
 				C942935A872847A1B9A08CE5 /* inter_bold.ttf in Resources */,
 				8FB5B1F0A2CE1CF929D8FE38 /* inter_display_bold.ttf in Resources */,
 				3ADB4EA13983FBB58E1105DB /* inter_display_semibold.ttf in Resources */,
@@ -351,6 +364,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B188364F01C24AFE5F0E5094 /* Assets.xcassets in Resources */,
+				0D41FB96F0E8884827C99CB0 /* demo_big_buck_bunny.mp4 in Resources */,
 				B761B0A40DD5BC18CF6D06DF /* inter_bold.ttf in Resources */,
 				9EA5D435865EC75AEB63ABBD /* inter_display_bold.ttf in Resources */,
 				0E155076C9154E30223876A5 /* inter_display_semibold.ttf in Resources */,

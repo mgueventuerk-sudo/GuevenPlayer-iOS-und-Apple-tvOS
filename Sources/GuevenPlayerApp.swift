@@ -33,9 +33,9 @@ struct GuevenPlayerApp: App {
 
     private var playbackItemBinding: Binding<PlaybackItem?> {
         Binding(
-            get: { playback.currentItem },
+            get: { playback.presentationItem },
             set: { newValue in
-                if newValue == nil { playback.stop() }
+                if newValue == nil { playback.presentationItem = nil }
             }
         )
     }
@@ -104,6 +104,9 @@ struct RootView: View {
                     tab(.series) { NavigationStack { SeriesView() } }
                     #endif
                     tab(.more) { NavigationStack { MoreView() } }
+                }
+                .onChange(of: selection) { _, newValue in
+                    if newValue != .live, playback.isPreviewing { playback.stop() }
                 }
                 .id(store.settings.hideGuide ? "tabs-without-guide" : "tabs-with-guide")
                 .largeTextIfEnabled(store.settings.largeText)

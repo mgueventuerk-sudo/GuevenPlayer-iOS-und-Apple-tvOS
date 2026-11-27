@@ -21,17 +21,21 @@ extension View {
 
 enum PlatformLayout {
     #if os(tvOS)
-    static let posterWidth: CGFloat = 150
+    static let posterWidth: CGFloat = 170
     static let episodeCardWidth: CGFloat = 300
     static let channelCardWidth: CGFloat = 240
     static let channelCardHeight: CGFloat = 178
-    static let heroHeight: CGFloat = 250
+    static let heroHeight: CGFloat = 360
+    static let detailPosterWidth: CGFloat = 220
+    static let primaryActionUsesWhite = true
     #else
     static let posterWidth: CGFloat = 120
     static let episodeCardWidth: CGFloat = 180
     static let channelCardWidth: CGFloat = 150
     static let channelCardHeight: CGFloat = 130
     static let heroHeight: CGFloat = 180
+    static let detailPosterWidth: CGFloat = 96
+    static let primaryActionUsesWhite = false
     #endif
 }
 
@@ -488,6 +492,22 @@ struct ProgressBar: View {
 
 
 #if os(tvOS)
+struct TVPreviewButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(isFocused ? Color.white.opacity(0.95) : Color.white.opacity(0.12), lineWidth: isFocused ? 5 : 1)
+            }
+            .scaleEffect(isFocused ? 1.025 : 1)
+            .shadow(color: .black.opacity(isFocused ? 0.45 : 0.22), radius: isFocused ? 22 : 10, y: 8)
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+    }
+}
+
 struct TVRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var selected = false
@@ -497,14 +517,19 @@ struct TVRowButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, alignment: .leading)
             .lineLimit(1)
             .minimumScaleFactor(0.72)
-            .padding(.horizontal, 15)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
             .background(
-                isFocused ? Color.white.opacity(0.94) : (selected ? Color.white.opacity(0.18) : Color.white.opacity(0.055)),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                isFocused ? Color.white.opacity(0.96) : (selected ? Color.white.opacity(0.16) : Color.white.opacity(0.065)),
+                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(isFocused ? Color.white.opacity(0.16) : Color.white.opacity(0.08), lineWidth: 1)
+            }
             .foregroundStyle(isFocused ? .black : .white)
-            .scaleEffect(isFocused ? 1.018 : 1.0)
+            .scaleEffect(isFocused ? 1.022 : 1.0)
+            .shadow(color: .black.opacity(isFocused ? 0.34 : 0.12), radius: isFocused ? 16 : 6, y: 5)
             .animation(.easeOut(duration: 0.12), value: isFocused)
     }
 }

@@ -13,63 +13,99 @@ struct M3uEntry: Sendable {
     var headers: [String: String]
 }
 
+struct M3ULineParser {
+    private var pendingInfo: String?
+    private var pendingGroup: String?
+    private var pendingHeaders: [String: String] = [:]
+    private var defaults = (type: Optional<String>.none, days: 0, source: Optional<String>.none)
+    private var dropped = 0
+
+    mutating func process(rawLine: String, onHeaderEPG: (String) -> Void, onEntry: (M3uEntry) -> Void) throws {
+        let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\u{FEFF}", with: "")
+        if line.count > M3UParser.maxLineLength {
+            dropped += 1
+            if dropped >= M3UParser.maxDroppedLines { throw AppError.decoding("Die Antwort des Anbieters ist keine gültige M3U-Liste") }
+            return
+        }
+        if line.isEmpty { return }
+        let lower = line.lowercased()
+        if lower.hasPrefix("#extm3u") {
+            let attrs = M3UParser.attributes(in: line)
+            if let epg = attrs["url-tvg"] ?? attrs["x-tvg-url"] ?? attrs["tvg-url"], !epg.isEmpty {
+                onHeaderEPG(epg.split(separator: ",").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? epg)
+            }
+            defaults = (attrs["catchup"], Int(attrs["catchup-days"] ?? "") ?? 0, attrs["catchup-source"])
+        } else if lower.hasPrefix("#extinf") {
+            pendingInfo = line
+            pendingGroup = nil
+            pendingHeaders.removeAll()
+        } else if lower.hasPrefix("#extvlcopt:") {
+            if let pair = M3UParser.vlcOption(String(line.dropFirst("#EXTVLCOPT:".count))) {
+                M3UParser.putHeader(&pendingHeaders, pair.0, pair.1)
+            }
+        } else if lower.hasPrefix("#exthttp:") {
+            for (key, value) in M3UParser.httpJSON(String(line.dropFirst("#EXTHTTP:".count))) {
+                M3UParser.putHeader(&pendingHeaders, key, value)
+            }
+        } else if lower.hasPrefix("#extgrp:") {
+            pendingGroup = String(line.dropFirst("#EXTGRP:".count)).trimmingCharacters(in: .whitespaces)
+        } else if line.hasPrefix("#") {
+            return
+        } else if let info = pendingInfo {
+            onEntry(M3UParser.buildEntry(info: info, extGroup: pendingGroup, url: line, defaults: defaults, headers: pendingHeaders))
+            dropped = 0
+            pendingInfo = nil
+            pendingGroup = nil
+            pendingHeaders.removeAll()
+        }
+    }
+}
+
 enum M3UParser {
     static let maxLineLength = 64 * 1024
     static let maxDroppedLines = 100
     static let maxNameLength = 512
 
     static func parse(data: Data, onHeaderEPG: (String) -> Void = { _ in }, onEntry: (M3uEntry) -> Void) throws {
-        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
-            throw AppError.decoding("Die Antwort des Anbieters ist keine gültige M3U-Liste")
-        }
-        var pendingInfo: String?
-        var pendingGroup: String?
-        var pendingHeaders: [String: String] = [:]
-        var defaults = (type: Optional<String>.none, days: 0, source: Optional<String>.none)
-        var dropped = 0
-
-        for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\u{FEFF}", with: "")
-            if line.count > maxLineLength {
-                dropped += 1
-                if dropped >= maxDroppedLines { throw AppError.decoding("Die Antwort des Anbieters ist keine gültige M3U-Liste") }
-                continue
-            }
-            if line.isEmpty { continue }
-            let lower = line.lowercased()
-            if lower.hasPrefix("#extm3u") {
-                let attrs = attributes(in: line)
-                if let epg = attrs["url-tvg"] ?? attrs["x-tvg-url"] ?? attrs["tvg-url"], !epg.isEmpty {
-                    onHeaderEPG(epg.split(separator: ",").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? epg)
-                }
-                defaults = (attrs["catchup"], Int(attrs["catchup-days"] ?? "") ?? 0, attrs["catchup-source"])
-            } else if lower.hasPrefix("#extinf") {
-                pendingInfo = line
-                pendingGroup = nil
-                pendingHeaders.removeAll()
-            } else if lower.hasPrefix("#extvlcopt:") {
-                if let pair = vlcOption(String(line.dropFirst("#EXTVLCOPT:".count))) {
-                    putHeader(&pendingHeaders, pair.0, pair.1)
-                }
-            } else if lower.hasPrefix("#exthttp:") {
-                for (key, value) in httpJSON(String(line.dropFirst("#EXTHTTP:".count))) {
-                    putHeader(&pendingHeaders, key, value)
-                }
-            } else if lower.hasPrefix("#extgrp:") {
-                pendingGroup = String(line.dropFirst("#EXTGRP:".count)).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("#") {
-                continue
-            } else if let info = pendingInfo {
-                onEntry(buildEntry(info: info, extGroup: pendingGroup, url: line, defaults: defaults, headers: pendingHeaders))
-                dropped = 0
-                pendingInfo = nil
-                pendingGroup = nil
-                pendingHeaders.removeAll()
-            }
-        }
+        try parse(stream: InputStream(data: data), onHeaderEPG: onHeaderEPG, onEntry: onEntry)
     }
 
-    private static func buildEntry(info: String, extGroup: String?, url: String, defaults: (type: String?, days: Int, source: String?), headers: [String: String]) -> M3uEntry {
+    static func parse(stream: InputStream, onHeaderEPG: (String) -> Void = { _ in }, onEntry: (M3uEntry) -> Void) throws {
+        var lineParser = M3ULineParser()
+        var lineBytes: [UInt8] = []
+        lineBytes.reserveCapacity(4096)
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+
+        func consumeLine() throws {
+            if lineBytes.last == 13 { lineBytes.removeLast() }
+            guard !lineBytes.isEmpty else { return }
+            try autoreleasepool {
+                let text = String(bytes: lineBytes, encoding: .utf8) ?? String(bytes: lineBytes, encoding: .isoLatin1) ?? ""
+                try lineParser.process(rawLine: text, onHeaderEPG: onHeaderEPG, onEntry: onEntry)
+            }
+            lineBytes.removeAll(keepingCapacity: true)
+        }
+
+        stream.open()
+        defer { stream.close() }
+        while true {
+            let count = buffer.withUnsafeMutableBytes { rawBuffer in
+                stream.read(rawBuffer.baseAddress!.assumingMemoryBound(to: UInt8.self), maxLength: rawBuffer.count)
+            }
+            if count == 0 { break }
+            guard count > 0 else { throw AppError.decoding("Playlist-Datei konnte nicht gelesen werden") }
+            for byte in buffer[..<count] {
+                if byte == 10 {
+                    try consumeLine()
+                } else if lineBytes.count < maxLineLength * 4 {
+                    lineBytes.append(byte)
+                }
+            }
+        }
+        try consumeLine()
+    }
+
+    static func buildEntry(info: String, extGroup: String?, url: String, defaults: (type: String?, days: Int, source: String?), headers: [String: String]) -> M3uEntry {
         let attrs = attributes(in: info)
         let catchupType = nonEmpty(attrs["catchup"]) ?? defaults.type
         let catchupDays = Int(attrs["catchup-days"] ?? "") ?? Int(attrs["tvg-rec"] ?? "") ?? defaults.days
@@ -91,8 +127,10 @@ enum M3UParser {
         )
     }
 
+    private static let attributeRegex = try? NSRegularExpression(pattern: #"(?<!^)([A-Za-z0-9_-]+)="([^"]*)""#)
+
     static func attributes(in line: String) -> [String: String] {
-        guard let regex = try? NSRegularExpression(pattern: #"(?<!^)([A-Za-z0-9_-]+)="([^"]*)""#) else { return [:] }
+        guard let regex = attributeRegex else { return [:] }
         var result: [String: String] = [:]
         let range = NSRange(line.startIndex..., in: line)
         for match in regex.matches(in: line, range: range) {
@@ -117,7 +155,7 @@ enum M3UParser {
         return String(info[info.index(after: commaIndex)...]).trimmingCharacters(in: .whitespaces)
     }
 
-    private static func vlcOption(_ option: String) -> (String, String)? {
+    static func vlcOption(_ option: String) -> (String, String)? {
         guard let equal = option.firstIndex(of: "=") else { return nil }
         let name = option[..<equal].trimmingCharacters(in: .whitespaces).lowercased()
         let value = option[option.index(after: equal)...].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
@@ -129,13 +167,13 @@ enum M3UParser {
         }
     }
 
-    private static func httpJSON(_ json: String) -> [String: String] {
+    static func httpJSON(_ json: String) -> [String: String] {
         guard let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
         return object.compactMapValues { $0 as? String }.filter { !$0.value.isEmpty }
     }
 
-    private static func putHeader(_ headers: inout [String: String], _ name: String, _ value: String) {
+    static func putHeader(_ headers: inout [String: String], _ name: String, _ value: String) {
         guard name.count <= 128, value.count <= 2048 else { return }
         if headers.count < 16 || headers[name] != nil { headers[name] = value }
     }
@@ -143,6 +181,160 @@ enum M3UParser {
     private static func nonEmpty(_ value: String?) -> String? {
         guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return value
+    }
+}
+
+struct M3UImportSnapshot: Sendable {
+    var headerEPG: String?
+    var categories: [MediaCategory]
+    var channels: [Channel]
+    var movies: [Movie]
+    var series: [Series]
+    var episodes: [Episode]
+}
+
+struct M3UImportBuilder {
+    let accountID: UUID
+    let username: String
+    let password: String
+    var headerEPG: String?
+    private var categories: [MediaCategory] = []
+    private var channels: [Channel] = []
+    private var movies: [Movie] = []
+    private var seriesRows: [Series] = []
+    private var episodeRows: [Episode] = []
+    private var categoryIDs: [String: String] = [:]
+    private var seriesIDs: [String: String] = [:]
+
+    init(accountID: UUID, username: String, password: String) {
+        self.accountID = accountID
+        self.username = username
+        self.password = password
+    }
+
+    mutating func add(_ entry: M3uEntry) {
+        let storedEntryURL = maskCredentials(in: entry.url, username: username, password: password)
+        let kind = M3uClassifier.classify(entry: entry, extension: M3uClassifier.fileExtension(entry.url))
+        switch kind {
+        case .live:
+            channels.append(Channel(
+                id: "\(accountID.uuidString):L:\(stableHash(entry.url, entry.name))",
+                accountID: accountID,
+                name: entry.name,
+                originalName: entry.name,
+                logoURL: entry.logo,
+                streamURL: storedEntryURL,
+                categoryID: categoryID(for: .live, group: entry.group),
+                epgKey: entry.tvgID.isEmpty ? (entry.tvgName ?? entry.name) : entry.tvgID,
+                catchupDays: entry.catchupDays,
+                catchupType: entry.catchupType,
+                catchupSource: entry.catchupSource,
+                headers: entry.headers,
+                groupKey: entry.name.normalizedChannelGroupKey,
+                quality: entry.name.qualityBadges.first,
+                listPosition: channels.count
+            ))
+        case .movie:
+            movies.append(Movie(
+                id: "\(accountID.uuidString):M:\(stableHash(entry.url))",
+                accountID: accountID,
+                name: entry.name,
+                posterURL: entry.logo,
+                backdropURL: nil,
+                rating: nil,
+                year: M3uClassifier.year(entry.name),
+                streamURL: storedEntryURL,
+                plot: nil,
+                durationSec: nil,
+                remoteID: "",
+                categoryID: categoryID(for: .movie, group: entry.group),
+                badges: entry.name.qualityBadges,
+                headers: entry.headers
+            ))
+        case .series:
+            let info = M3uClassifier.seriesInfo(entry.name) ?? M3uSeriesInfo(seriesName: entry.name, season: 1, episode: episodeRows.count + 1)
+            let seriesLookup = entry.group + "|" + info.seriesName
+            let seriesID = seriesIDs[seriesLookup] ?? "\(accountID.uuidString):S:\(stableHash(entry.group, info.seriesName))"
+            if seriesIDs[seriesLookup] == nil {
+                seriesIDs[seriesLookup] = seriesID
+                seriesRows.append(Series(
+                    id: seriesID,
+                    accountID: accountID,
+                    name: info.seriesName,
+                    posterURL: entry.logo,
+                    backdropURL: nil,
+                    rating: nil,
+                    year: M3uClassifier.year(entry.name),
+                    plot: nil,
+                    remoteID: "",
+                    categoryID: categoryID(for: .series, group: entry.group),
+                    badges: entry.name.qualityBadges
+                ))
+            }
+            episodeRows.append(Episode(
+                id: "\(accountID.uuidString):E:\(stableHash(entry.url))",
+                accountID: accountID,
+                seriesID: seriesID,
+                season: info.season,
+                episode: info.episode,
+                title: entry.name,
+                streamURL: storedEntryURL,
+                imageURL: entry.logo,
+                plot: nil,
+                durationSec: nil,
+                containerExtension: M3uClassifier.fileExtension(entry.url),
+                headers: entry.headers
+            ))
+        }
+    }
+
+    private mutating func categoryID(for type: ContentType, group: String) -> String {
+        let lookupKey = type.rawValue + "|" + group
+        if let existing = categoryIDs[lookupKey] { return existing }
+        let id = "\(accountID.uuidString):\(type.rawValue):\(stableHash(group))"
+        categoryIDs[lookupKey] = id
+        categories.append(MediaCategory(id: id, name: group, type: type, accountID: accountID))
+        return id
+    }
+
+    func snapshot() -> M3UImportSnapshot {
+        M3UImportSnapshot(headerEPG: headerEPG, categories: categories, channels: channels, movies: movies, series: seriesRows, episodes: episodeRows)
+    }
+}
+
+enum M3UImportWorker {
+    static func snapshot(data: Data, accountID: UUID, username: String, password: String) throws -> M3UImportSnapshot {
+        var builder = M3UImportBuilder(accountID: accountID, username: username, password: password)
+        try M3UParser.parse(data: data, onHeaderEPG: { builder.headerEPG = $0 }, onEntry: { builder.add($0) })
+        return builder.snapshot()
+    }
+
+    static func snapshot(fileURL: URL, accountID: UUID, username: String, password: String) throws -> M3UImportSnapshot {
+        guard let stream = InputStream(url: fileURL) else { throw AppError.decoding("Playlist-Datei konnte nicht gelesen werden") }
+        var builder = M3UImportBuilder(accountID: accountID, username: username, password: password)
+        try M3UParser.parse(stream: stream, onHeaderEPG: { builder.headerEPG = $0 }, onEntry: { builder.add($0) })
+        return builder.snapshot()
+    }
+
+    static func stream(url: URL, accountID: UUID, username: String, password: String) async throws -> M3UImportSnapshot {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 90
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw AppError.network("Server antwortet mit HTTP \(http.statusCode)")
+        }
+        var parser = M3ULineParser()
+        var builder = M3UImportBuilder(accountID: accountID, username: username, password: password)
+        var totalBytes = 0
+        for try await line in bytes.lines {
+            if Task.isCancelled { throw CancellationError() }
+            totalBytes += line.utf8.count + 1
+            guard totalBytes < 256 * 1024 * 1024 else { throw AppError.network("Playlist ist zu groß") }
+            try autoreleasepool {
+                try parser.process(rawLine: line, onHeaderEPG: { builder.headerEPG = $0 }, onEntry: { builder.add($0) })
+            }
+        }
+        return builder.snapshot()
     }
 }
 
@@ -177,22 +369,15 @@ final class XtreamService: @unchecked Sendable {
         var movies: [Movie] = []
         var series: [Series] = []
 
-        async let liveCats = fetchArray(account: account, password: password, action: "get_live_categories")
-        async let liveStreams = fetchArray(account: account, password: password, action: "get_live_streams")
-        async let vodCats = fetchArray(account: account, password: password, action: "get_vod_categories")
-        async let vodStreams = fetchArray(account: account, password: password, action: "get_vod_streams")
-        async let seriesCats = fetchArray(account: account, password: password, action: "get_series_categories")
-        async let seriesRows = fetchArray(account: account, password: password, action: "get_series")
-
         do {
-            let cats = try await liveCats
+            let cats = try await fetchArray(account: account, password: password, action: "get_live_categories")
             categories += cats.map { row in
                 MediaCategory(id: "\(account.id.uuidString):live.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .live, accountID: account.id)
             }
         } catch { warnings.append("Live-Kategorien konnten nicht geladen werden") }
 
         do {
-            let rows = try await liveStreams
+            let rows = try await fetchArray(account: account, password: password, action: "get_live_streams")
             channels = rows.enumerated().map { index, row in
                 let id = stringValue(row["stream_id"])
                 let name = stringValue(row["name"])
@@ -215,14 +400,14 @@ final class XtreamService: @unchecked Sendable {
         } catch { warnings.append("Live-Sender konnten nicht geladen werden") }
 
         do {
-            let cats = try await vodCats
+            let cats = try await fetchArray(account: account, password: password, action: "get_vod_categories")
             categories += cats.map { row in
                 MediaCategory(id: "\(account.id.uuidString):movie.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .movie, accountID: account.id)
             }
         } catch { warnings.append("Film-Kategorien konnten nicht geladen werden") }
 
         do {
-            let rows = try await vodStreams
+            let rows = try await fetchArray(account: account, password: password, action: "get_vod_streams")
             movies = rows.map { row in
                 let id = stringValue(row["stream_id"])
                 let ext = nonEmpty(stringValue(row["container_extension"])) ?? "mp4"
@@ -246,14 +431,14 @@ final class XtreamService: @unchecked Sendable {
         } catch { warnings.append("Filme konnten nicht geladen werden") }
 
         do {
-            let cats = try await seriesCats
+            let cats = try await fetchArray(account: account, password: password, action: "get_series_categories")
             categories += cats.map { row in
                 MediaCategory(id: "\(account.id.uuidString):series.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .series, accountID: account.id)
             }
         } catch { warnings.append("Serien-Kategorien konnten nicht geladen werden") }
 
         do {
-            let rows = try await seriesRows
+            let rows = try await fetchArray(account: account, password: password, action: "get_series")
             series = rows.map { row in
                 let id = stringValue(row["series_id"])
                 let name = stringValue(row["name"])
@@ -363,7 +548,7 @@ final class XtreamService: @unchecked Sendable {
         return components.url?.absoluteString ?? "\(account.serverURL)/player_api.php"
     }
 
-    private func xmltvURL(account: PlaylistAccount, password: String) -> String {
+    func xmltvURL(account: PlaylistAccount, password: String) -> String {
         "\(account.serverURL)/xmltv.php?username=\(account.username.urlQueryEncoded)&password=\(password.urlQueryEncoded)"
     }
 
@@ -471,10 +656,14 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
     private var maxPrograms = 250_000
 
     func parse(data: Data, maxPrograms: Int = 250_000) -> (programs: [EpgProgram], channels: [String: String]) {
+        parse(stream: InputStream(data: data), maxPrograms: maxPrograms)
+    }
+
+    func parse(stream: InputStream, maxPrograms: Int = 250_000) -> (programs: [EpgProgram], channels: [String: String]) {
         self.maxPrograms = maxPrograms
         programs.removeAll()
         channelMap.removeAll()
-        let parser = XMLParser(data: data)
+        let parser = XMLParser(stream: stream)
         parser.delegate = self
         parser.parse()
         return (programs, channelMap)
@@ -696,6 +885,11 @@ struct M3uSeriesInfo: Sendable {
 
 enum M3uClassifier {
     private static let videoExtensions: Set<String> = ["mkv", "mp4", "avi", "mov", "wmv", "m4v", "mpg", "mpeg", "flv", "webm"]
+    private static let seriesRegexes = [
+        try? NSRegularExpression(pattern: #"(?i)^(.*?)[\s._\-|]*S(\d{1,2})[\s._\-]*E(\d{1,3})"#),
+        try? NSRegularExpression(pattern: #"(?i)^(.*?)[\s._\-|]+(\d{1,2})x(\d{1,3})\b"#)
+    ]
+    private static let yearRegex = try? NSRegularExpression(pattern: #"[\(\[]((?:19|20)\d{2})[\)\]]"#)
 
     static func classify(entry: M3uEntry, extension ext: String) -> M3uKind {
         let url = entry.url.lowercased()
@@ -709,12 +903,8 @@ enum M3uClassifier {
     }
 
     static func seriesInfo(_ name: String) -> M3uSeriesInfo? {
-        let patterns = [
-            #"(?i)^(.*?)[\s._\-|]*S(\d{1,2})[\s._\-]*E(\d{1,3})"#,
-            #"(?i)^(.*?)[\s._\-|]+(\d{1,2})x(\d{1,3})\b"#
-        ]
-        for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern),
+        for regex in seriesRegexes {
+            guard let regex,
                   let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
                   match.numberOfRanges >= 4,
                   let seriesRange = Range(match.range(at: 1), in: name),
@@ -731,14 +921,17 @@ enum M3uClassifier {
     }
 
     static func year(_ name: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: #"[\(\[]((?:19|20)\d{2})[\)\]]"#),
+        guard let regex = yearRegex,
               let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
               let range = Range(match.range(at: 1), in: name) else { return nil }
         return String(name[range])
     }
 
     static func fileExtension(_ urlString: String) -> String {
-        guard let url = URL(string: urlString) else { return "" }
-        return url.pathExtension.lowercased()
+        let end = urlString.firstIndex(of: "?") ?? urlString.firstIndex(of: "#") ?? urlString.endIndex
+        let path = urlString[..<end]
+        guard let dot = path.lastIndex(of: "."), dot > path.startIndex,
+              !path[dot...].contains("/") else { return "" }
+        return String(path[path.index(after: dot)...]).lowercased()
     }
 }

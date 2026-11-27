@@ -15,6 +15,9 @@ struct LiveView: View {
     @State private var showMosaic = false
     @State private var showSearch = false
     @State private var recordingChannel: Channel?
+    @State private var previewChannelID: String?
+    @State private var previewTask: Task<Void, Never>?
+    @State private var visibleLimit = 120
     @FocusState private var searchFieldFocused: Bool
     @FocusState private var focusedChannelID: String?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -171,13 +174,18 @@ struct LiveView: View {
                 }
                 ScrollView {
                     LazyVStack(spacing: 7) {
-                        ForEach(Array(filteredChannels.enumerated()), id: \.element.id) { index, channel in
+                        ForEach(Array(displayedChannels.enumerated()), id: \.element.id) { index, channel in
                             Button { play(channel) } label: {
                                 TVChannelRow(channel: channel, number: index + 1)
                             }
                             .buttonStyle(TVRowButtonStyle())
                             .focused($focusedChannelID, equals: channel.id)
                             .contextMenu { channelMenu(channel) }
+                            .onAppear {
+                                if index >= displayedChannels.count - 4, visibleLimit < filteredChannels.count {
+                                    visibleLimit += 120
+                                }
+                            }
                         }
                     }
                     .padding(.vertical, 2)
@@ -189,6 +197,17 @@ struct LiveView: View {
         }
         .padding(.horizontal, 48)
         .padding(.top, 18)
+        .onChange(of: focusedChannelID) { _, newValue in
+            if let newValue { schedulePreview(channelID: newValue) }
+        }
+        .onDisappear {
+            previewTask?.cancel()
+            if player.isPreviewing { player.stop() }
+        }
+        .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120 }
+        .onChange(of: searchText) { _, _ in visibleLimit = 120 }
+        .onChange(of: showFavoritesOnly) { _, _ in visibleLimit = 120 }
+        .onChange(of: specialFilter) { _, _ in visibleLimit = 120 }
         .overlay {
             if filteredChannels.isEmpty {
                 EmptyState(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.")
@@ -198,7 +217,7 @@ struct LiveView: View {
 
     private var tvLiveSidebar: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 9) {
                 Button {
                     selectedCategoryID = nil
                     showFavoritesOnly = false
@@ -247,51 +266,89 @@ struct LiveView: View {
             }
             .padding(8)
         }
-        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
     private var tvLivePreview: some View {
-        let channel = filteredChannels.first(where: { $0.id == focusedChannelID }) ?? filteredChannels.first
-        return VStack(spacing: 18) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(.white.opacity(0.07))
-                if let channel {
-                    VStack(spacing: 14) {
-                        LogoImage(urlString: channel.logoURL, size: 110)
-                        Text(channel.name)
-                            .font(.title3.weight(.semibold))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                        let nowNext = store.nowNext(for: channel)
-                        if let now = nowNext.now {
-                            VStack(spacing: 6) {
-                                Text(now.title).font(.headline).lineLimit(2)
-                                ProgressBar(fraction: max(0, min(1, Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))))
-                                if let next = nowNext.next {
-                                    Text("Danach: \(next.title)")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                }
-                            }
+        let channel = filteredChannels.first(where: { $0.id == previewChannelID }) ?? filteredChannels.first
+        return VStack(alignment: .leading, spacing: 16) {
+            Button {
+                player.presentCurrentPlayback()
+                if let channel { store.markChannelWatched(channel) }
+            } label: {
+                ZStack(alignment: .bottomLeading) {
+                    if player.isPreviewing, player.player != nil {
+                        PlayerSurface(player: player.player)
+                            .allowsHitTesting(false)
+                    } else {
+                        LinearGradient(colors: [Brand.panel, Color.black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        if let channel {
+                            LogoImage(urlString: channel.logoURL, size: 96)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            Text("Wähle einen Sender – hier erscheinen die laufende Sendung und was danach kommt.")
-                                .font(.subheadline)
+                            Image(systemName: "tv")
+                                .font(.system(size: 52))
                                 .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    .padding(28)
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "tv").font(.system(size: 48))
-                        Text("Sender auswählen").font(.title3)
+                    LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .center, endPoint: .bottom)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(channel?.name ?? "Sender auswählen")
+                                .font(.headline.weight(.semibold))
+                                .lineLimit(1)
+                            Text(player.isPreviewing ? "Vorschau läuft · Auswahl für Vollbild" : "Vorschau wird vorbereitet…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.left.and.arrow.down.right.rectangle")
+                            .font(.headline)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white)
+                    .padding(16)
                 }
+                .frame(height: 315)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
-            .frame(height: 300)
+            .buttonStyle(TVPreviewButtonStyle())
+            .accessibilityLabel("Live-Vorschau im Vollbild abspielen")
+            .disabled(channel == nil || player.currentItem?.id != channel?.id)
+
+            if let channel {
+                VStack(alignment: .leading, spacing: 8) {
+                    let nowNext = store.nowNext(for: channel)
+                    if let now = nowNext.now {
+                        Text(now.title)
+                            .font(.title3.weight(.semibold))
+                            .lineLimit(2)
+                        ProgressBar(fraction: max(0, min(1, Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))))
+                        if let next = nowNext.next {
+                            Text("Danach: \(next.title)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    } else {
+                        Text("Keine Programminfo")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+        }
+    }
+
+    private func schedulePreview(channelID: String) {
+        previewChannelID = channelID
+        previewTask?.cancel()
+        previewTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled, previewChannelID == channelID,
+                  let channel = store.visibleChannels.first(where: { $0.id == channelID }) else { return }
+            player.playPreview(store.playbackItem(for: channel))
         }
     }
 
@@ -328,6 +385,10 @@ struct LiveView: View {
     private var selectedCategoryName: String {
         if showFavoritesOnly { return "Favoriten" }
         return store.categories.first(where: { $0.id == selectedCategoryID })?.name ?? "Alle Sender"
+    }
+
+    private var displayedChannels: [Channel] {
+        Array(filteredChannels.prefix(visibleLimit))
     }
 
     private var filteredChannels: [Channel] {
@@ -377,7 +438,12 @@ struct LiveView: View {
 
     private func play(_ channel: Channel) {
         store.markChannelWatched(channel)
-        player.play(store.playbackItem(for: channel))
+        let item = store.playbackItem(for: channel)
+        if player.hasActivePlayback(for: item) {
+            player.presentCurrentPlayback()
+        } else {
+            player.play(item)
+        }
     }
 }
 
@@ -516,6 +582,7 @@ struct GuideView: View {
     @Environment(\.guevenReduceEffects) private var reduceEffects
     @EnvironmentObject private var player: PlaybackManager
     @State private var selectedDate = Date()
+    @State private var visibleGuideLimit = 80
     #if os(tvOS)
     @Namespace private var guideFocus
     #endif
@@ -560,9 +627,21 @@ struct GuideView: View {
                 EmptyState(icon: "calendar", title: "Kein Guide verfügbar", message: "Lade EPG-Daten über den Zugang oder eine XMLTV-Adresse.")
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    HStack(alignment: .top, spacing: 0) {
-                        channelColumn
-                        timelineScroller
+                    VStack(spacing: 0) {
+                        HStack(alignment: .top, spacing: 0) {
+                            channelColumn
+                            timelineScroller
+                        }
+                        if visibleGuideLimit < store.visibleChannels.count {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text("Weitere Sender werden geladen…")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 72)
+                            .onAppear { visibleGuideLimit += 80 }
+                        }
                     }
                 }
             }
@@ -631,7 +710,7 @@ struct GuideView: View {
     }
 
     private var rows: [(channel: Channel, programs: [EpgProgram])] {
-        store.guideRows(for: selectedDate)
+        store.guideRows(for: selectedDate, limit: visibleGuideLimit)
     }
 
     private var dayStart: Date { Calendar.current.startOfDay(for: selectedDate) }

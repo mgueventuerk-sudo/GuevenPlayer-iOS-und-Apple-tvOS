@@ -147,6 +147,11 @@ extension JSONDecoder {
     }
 }
 
+private enum SharedTextRegex {
+    static let channelTokens = try? NSRegularExpression(pattern: #"(?i)(^|[^a-z0-9])(uhd|fullhd|fhd|hd|sd|4k|8k|hevc|h265|h264|live|tv|de|at|ch|tr|uk|us|fr|it|es|nl|ar|pl|gr|pt|be)(?=[^a-z0-9]|$)"#)
+    static let country = try? NSRegularExpression(pattern: #"(?i)(^|[|\-:\s])(DE|AT|CH|TR|UK|US|FR|IT|ES|NL|AR|PL|GR|PT|BE|NL)([|\-:\s]|$)"#)
+}
+
 extension String {
     var normalizedSearchText: String {
         folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
@@ -161,8 +166,7 @@ extension String {
 
     var normalizedChannelGroupKey: String {
         var value = normalizedSearchText
-        let tokenPattern = #"(?i)(^|[^a-z0-9])(uhd|fullhd|fhd|hd|sd|4k|8k|hevc|h265|h264|live|tv|de|at|ch|tr|uk|us|fr|it|es|nl|ar|pl|gr|pt|be)(?=[^a-z0-9]|$)"#
-        if let regex = try? NSRegularExpression(pattern: tokenPattern) {
+        if let regex = SharedTextRegex.channelTokens {
             value = regex.stringByReplacingMatches(in: value, range: NSRange(value.startIndex..., in: value), withTemplate: "$1")
         }
         let key = String(value.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
@@ -191,12 +195,26 @@ extension String {
     }
 
     var countryHint: String? {
-        let pattern = #"(?i)(^|[|\-:\s])(DE|AT|CH|TR|UK|US|FR|IT|ES|NL|AR|PL|GR|PT|BE|NL)([|\-:\s]|$)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = SharedTextRegex.country,
               let match = regex.firstMatch(in: self, range: NSRange(startIndex..., in: self)),
               match.numberOfRanges > 2,
               let range = Range(match.range(at: 2), in: self) else { return nil }
         return String(self[range]).uppercased()
+    }
+}
+
+private enum XMLTVDateFormatterCache {
+    static let formatters: [DateFormatter] = [
+        "yyyyMMddHHmmss Z",
+        "yyyyMMddHHmmss zzz",
+        "yyyyMMddHHmmss",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'"
+    ].map { format in
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = format
+        return formatter
     }
 }
 
@@ -210,17 +228,7 @@ extension Date {
 
     static func fromXMLTV(_ value: String) -> Date? {
         let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let formats = [
-            "yyyyMMddHHmmss Z",
-            "yyyyMMddHHmmss zzz",
-            "yyyyMMddHHmmss",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'"
-        ]
-        for format in formats {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.dateFormat = format
+        for formatter in XMLTVDateFormatterCache.formatters {
             if let date = formatter.date(from: cleaned) { return date }
         }
         return nil
@@ -433,4 +441,69 @@ enum GzipDecoder {
         }
         return output
     }
+
+    static func decompressFileIfNeeded(_ inputURL: URL, maxOutputSize: Int = 256 * 1024 * 1024) throws -> URL {
+        guard let input = try? FileHandle(forReadingFrom: inputURL) else { throw AppError.decoding("GZip-Datei konnte nicht gelesen werden") }
+        defer { try? input.close() }
+        let magic = try input.read(upToCount: 2) ?? Data()
+        guard magic.count == 2, magic[0] == 0x1f, magic[1] == 0x8b else { return inputURL }
+        try input.seek(toOffset: 0)
+
+        let outputURL = inputURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".xmltv")
+        FileManager.default.createFile(atPath: outputURL.path, contents: nil)
+        let output = try FileHandle(forWritingTo: outputURL)
+        var stream = z_stream()
+        var status = inflateInit2_(&stream, MAX_WBITS + 32, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+        guard status == Z_OK else { throw AppError.decoding("GZip-Daten konnten nicht gelesen werden") }
+        defer { inflateEnd(&stream) }
+
+        let inputChunkSize = 512 * 1024
+        let outputChunkSize = 512 * 1024
+        let outputChunk = UnsafeMutablePointer<Bytef>.allocate(capacity: outputChunkSize)
+        defer { outputChunk.deallocate() }
+        var totalOutput = 0
+        var inputData = Data()
+        var inputOffset = 0
+        var reachedEnd = false
+
+        do {
+            while !reachedEnd {
+                if inputOffset >= inputData.count {
+                    inputData = try input.read(upToCount: inputChunkSize) ?? Data()
+                    inputOffset = 0
+                    if inputData.isEmpty { throw AppError.decoding("GZip-Daten sind unvollständig") }
+                }
+                try inputData.withUnsafeBytes { inputBuffer in
+                    guard let base = inputBuffer.baseAddress?.assumingMemoryBound(to: Bytef.self) else { return }
+                    let available = inputData.count - inputOffset
+                    stream.next_in = UnsafeMutablePointer(mutating: base.advanced(by: inputOffset))
+                    stream.avail_in = uInt(available)
+                    repeat {
+                        stream.next_out = outputChunk
+                        stream.avail_out = uInt(outputChunkSize)
+                        status = inflate(&stream, Z_NO_FLUSH)
+                        guard status == Z_OK || status == Z_STREAM_END || status == Z_BUF_ERROR else {
+                            throw AppError.decoding("GZip-Daten sind beschädigt")
+                        }
+                        let produced = outputChunkSize - Int(stream.avail_out)
+                        if produced > 0 {
+                            output.write(Data(bytes: outputChunk, count: produced))
+                            totalOutput += produced
+                            if totalOutput > maxOutputSize { throw AppError.network("GZip-Antwort ist zu groß") }
+                        }
+                        if status == Z_STREAM_END { reachedEnd = true }
+                        if status == Z_BUF_ERROR && produced == 0 && available == 0 { throw AppError.decoding("GZip-Daten sind unvollständig") }
+                    } while stream.avail_in > 0 && !reachedEnd
+                }
+                inputOffset = inputData.count
+            }
+            try output.close()
+            return outputURL
+        } catch {
+            try? output.close()
+            try? FileManager.default.removeItem(at: outputURL)
+            throw error
+        }
+    }
+
 }

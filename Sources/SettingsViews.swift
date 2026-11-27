@@ -294,7 +294,7 @@ struct CountryFilterView: View {
     var body: some View {
         List {
             Section {
-                Text("Ausgeblendete Länder erscheinen weder in Live-TV noch im Guide.")
+                Text("Ausgeblendete Länder erscheinen weder in Live-TV, Guide, Filmen noch Serien.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             ForEach(countries, id: \.self) { country in
@@ -303,7 +303,7 @@ struct CountryFilterView: View {
                     set: { visible in
                         if visible { store.settings.hiddenCountries.removeAll { $0 == country } }
                         else if !store.settings.hiddenCountries.contains(country) { store.settings.hiddenCountries.append(country) }
-                        store.save()
+                        store.save([.settings])
                     }
                 ))
             }

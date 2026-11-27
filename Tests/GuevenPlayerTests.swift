@@ -1,6 +1,8 @@
 import XCTest
 @testable import GuevenPlayer
 
+
+
 final class GuevenPlayerTests: XCTestCase {
     func testM3UParserReadsAttributesGroupsAndCatchup() throws {
         let playlist = """
@@ -22,6 +24,28 @@ final class GuevenPlayerTests: XCTestCase {
         XCTAssertEqual(entries[0].headers["User-Agent"], "Agent")
         XCTAssertEqual(entries[0].headers["Referer"], "https://example.com")
     }
+
+
+    func testLargeM3UImportBuildsSnapshotWithoutIntermediateEntryList() throws {
+        var playlist = "#EXTM3U\n"
+        playlist.reserveCapacity(3_000_000)
+        for index in 0..<20_000 {
+            let kind = index % 3
+            if kind == 0 {
+                playlist += "#EXTINF:-1 tvg-id=\"ch\(index)\" group-title=\"Live\",Sender \(index)\nhttp://example.com/live/\(index).ts\n"
+            } else if kind == 1 {
+                playlist += "#EXTINF:-1 group-title=\"Filme\",Film \(index)\nhttp://example.com/movies/\(index).mp4\n"
+            } else {
+                playlist += "#EXTINF:-1 group-title=\"Serien\",Demo Serie S01E\(index % 40)\nhttp://example.com/series/\(index).mp4\n"
+            }
+        }
+        let snapshot = try M3UImportWorker.snapshot(data: Data(playlist.utf8), accountID: UUID(), username: "", password: "")
+        XCTAssertEqual(snapshot.channels.count, 6_667)
+        XCTAssertEqual(snapshot.movies.count, 6_667)
+        XCTAssertEqual(snapshot.episodes.count, 6_666)
+        XCTAssertFalse(snapshot.categories.isEmpty)
+    }
+
 
     func testM3UParserUsesExtgrpFallback() throws {
         let playlist = """
@@ -89,6 +113,31 @@ final class GuevenPlayerTests: XCTestCase {
         let bytes: [UInt8] = [0x1f,0x8b,0x08,0x00,0x15,0x3d,0x07,0x6b,0x02,0xff,0xf3,0x48,0xcc,0xc9,0xc9,0x57,0x70,0x8f,0xca,0x2c,0x00,0x00,0x1b,0xd1,0x1c,0x55,0x0a,0x00,0x00,0x00]
         let decoded = try GzipDecoder.decompress(Data(bytes))
         XCTAssertEqual(String(data: decoded, encoding: .utf8), "Hallo GZip")
+    }
+
+
+
+    func testStreamedJSONArrayPersistenceRoundtrips() throws {
+        let rows = [
+            PlaybackProgress(contentKey: "a", position: 1, duration: 10, watched: false, updatedAt: Date(timeIntervalSince1970: 1_700_000_000)),
+            PlaybackProgress(contentKey: "b", position: 2, duration: 10, watched: true, updatedAt: Date(timeIntervalSince1970: 1_700_000_100))
+        ]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeJSONArrayFile(rows, url: url)
+        let decoded = try JSONDecoder.gueven.decode([PlaybackProgress].self, from: Data(contentsOf: url))
+        XCTAssertEqual(decoded, rows)
+    }
+
+    func testGzipFileDecompressionStreamsToDisk() throws {
+        let compressed = Data(base64Encoded: "H4sIAPviCWsC/7MpKbOzSc5IzMtLzVHITLFVqlCys0nJLC7ISazUzUvMTbWLsNFH4dvoQ5UDWUDNAGhFPkNBAAAA")!
+        let input = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gz")
+        try compressed.write(to: input)
+        defer { try? FileManager.default.removeItem(at: input) }
+        let output = try GzipDecoder.decompressFileIfNeeded(input)
+        defer { if output != input { try? FileManager.default.removeItem(at: output) } }
+        let text = try String(contentsOf: output)
+        XCTAssertTrue(text.contains("<channel id=\"x\">"))
     }
 
     func testXMLTVParser() {
@@ -194,6 +243,66 @@ final class ClassifierAndCredentialTests: XCTestCase {
 }
 
 
+
+final class StreamingImportTests: XCTestCase {
+    override class func setUp() {
+        super.setUp()
+        URLProtocol.registerClass(ChunkedM3UURLProtocol.self)
+    }
+
+    override class func tearDown() {
+        URLProtocol.unregisterClass(ChunkedM3UURLProtocol.self)
+        super.tearDown()
+    }
+
+    func testStreamingM3UImportOverURLLoadingSystem() async throws {
+        var playlist = "#EXTM3U\n"
+        for index in 0..<10_000 {
+            playlist += "#EXTINF:-1 group-title=\"DE\",Sender \(index)\nhttp://example.com/live/\(index).m3u8\n"
+        }
+        ChunkedM3UURLProtocol.playlistData = Data(playlist.utf8)
+        let snapshot = try await M3UImportWorker.stream(url: URL(string: "http://streaming.test/large.m3u")!, accountID: UUID(), username: "", password: "")
+        XCTAssertEqual(snapshot.channels.count, 10_000)
+    }
+}
+
+
+final class PlaybackPresentationTests: XCTestCase {
+    @MainActor
+    func testPreviewDoesNotOpenFullscreenPresentation() {
+        let playback = PlaybackManager()
+        let store = AppStore()
+        let account = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
+        store.accounts = [account]
+        playback.store = store
+        let item = PlaybackItem(id: "preview", title: "Preview", streamURL: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", accountID: account.id, contentKey: "preview", isLive: true)
+        playback.playPreview(item)
+        XCTAssertTrue(playback.isPreviewing)
+        XCTAssertNil(playback.presentationItem)
+        XCTAssertEqual(playback.currentItem, item)
+        XCTAssertTrue(playback.player?.isMuted == true)
+        playback.stop()
+    }
+
+    @MainActor
+    func testFullscreenPresentationReusesPreviewPlayer() {
+        let playback = PlaybackManager()
+        let store = AppStore()
+        let account = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
+        store.accounts = [account]
+        playback.store = store
+        let item = PlaybackItem(id: "preview", title: "Preview", streamURL: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", accountID: account.id, contentKey: "preview", isLive: true)
+        playback.playPreview(item)
+        let previewPlayer = playback.player
+        playback.presentCurrentPlayback()
+        XCTAssertFalse(playback.isPreviewing)
+        XCTAssertEqual(playback.presentationItem, item)
+        XCTAssertTrue(playback.player === previewPlayer)
+        XCTAssertFalse(playback.player?.isMuted ?? true)
+        playback.stop()
+    }
+}
+
 final class StoreLogicTests: XCTestCase {
     @MainActor
     func testVariantsGroupQualityVersions() {
@@ -203,7 +312,7 @@ final class StoreLogicTests: XCTestCase {
         store.settings.activePlaylistID = account.id
         store.categories = [MediaCategory(id: "cat", name: "DE", type: .live, accountID: account.id)]
         let hd = Channel(id: "1", accountID: account.id, name: "Sender HD", originalName: "Sender HD", streamURL: "https://x/hd", categoryID: "cat", epgKey: "x", groupKey: "sender", listPosition: 0)
-        let uhd = Channel(id: "2", accountID: account.id, name: "Sender UHD", originalName: "Sender UHD", streamURL: "https://x/uhd", categoryID: "cat", epgKey: "x", groupKey: "senderuhd", listPosition: 1)
+        let uhd = Channel(id: "2", accountID: account.id, name: "Sender UHD", originalName: "Sender UHD", streamURL: "https://x/uhd", categoryID: "cat", epgKey: "x", groupKey: "sender", listPosition: 1)
         store.channels = [hd, uhd]
         XCTAssertEqual(store.variants(for: hd).count, 2)
         XCTAssertEqual(store.visibleChannels.count, 1)
@@ -229,6 +338,67 @@ final class StoreLogicTests: XCTestCase {
         XCTAssertTrue(store.favoriteKeys.isEmpty)
     }
 
+
+    @MainActor
+    func testCountryFilterAppliesToLiveMoviesAndSeries() {
+        let store = AppStore()
+        let account = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
+        store.accounts = [account]
+        store.settings.activePlaylistID = account.id
+        store.settings.hiddenCountries = ["US"]
+        store.categories = [
+            MediaCategory(id: "live-de", name: "DE | News", type: .live, accountID: account.id),
+            MediaCategory(id: "live-us", name: "US | News", type: .live, accountID: account.id),
+            MediaCategory(id: "movie-de", name: "DE | Filme", type: .movie, accountID: account.id),
+            MediaCategory(id: "movie-us", name: "US | Filme", type: .movie, accountID: account.id),
+            MediaCategory(id: "series-de", name: "DE | Serien", type: .series, accountID: account.id),
+            MediaCategory(id: "series-us", name: "US | Serien", type: .series, accountID: account.id)
+        ]
+        store.channels = [
+            Channel(id: "de", accountID: account.id, name: "DE Sender", originalName: "DE Sender", streamURL: "https://x/de", categoryID: "live-de", epgKey: "de"),
+            Channel(id: "us", accountID: account.id, name: "US Sender", originalName: "US Sender", streamURL: "https://x/us", categoryID: "live-us", epgKey: "us")
+        ]
+        store.movies = [
+            Movie(id: "de-m", accountID: account.id, name: " deutscher Film", posterURL: nil, backdropURL: nil, rating: nil, year: nil, streamURL: "https://x/mde", plot: nil, durationSec: nil, remoteID: "", categoryID: "movie-de"),
+            Movie(id: "us-m", accountID: account.id, name: "US Film", posterURL: nil, backdropURL: nil, rating: nil, year: nil, streamURL: "https://x/mus", plot: nil, durationSec: nil, remoteID: "", categoryID: "movie-us")
+        ]
+        store.series = [
+            Series(id: "de-s", accountID: account.id, name: "deutsche Serie", posterURL: nil, backdropURL: nil, rating: nil, year: nil, plot: nil, remoteID: "", categoryID: "series-de"),
+            Series(id: "us-s", accountID: account.id, name: "US Serie", posterURL: nil, backdropURL: nil, rating: nil, year: nil, plot: nil, remoteID: "", categoryID: "series-us")
+        ]
+        XCTAssertEqual(store.visibleChannels.map(\.id), ["de"])
+        XCTAssertEqual(store.visibleMovies.map(\.id), ["de-m"])
+        XCTAssertEqual(store.visibleSeries.map(\.id), ["de-s"])
+        XCTAssertEqual(store.liveCategories.map(\.id), ["live-de"])
+        XCTAssertEqual(store.movieCategories.map(\.id), ["movie-de"])
+        XCTAssertEqual(store.seriesCategories.map(\.id), ["series-de"])
+    }
+
+
+    @MainActor
+    func testLargeMultiAccountChannelAggregationStaysLinear() {
+        let store = AppStore()
+        let first = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
+        let second = PlaylistAccount(name: "B", type: .m3u, m3uURL: "https://example.com/b.m3u", allowInsecureHTTP: true)
+        store.accounts = [first, second]
+        store.settings.showAllAccounts = true
+        store.categories = [
+            MediaCategory(id: "cat-a", name: "DE", type: .live, accountID: first.id),
+            MediaCategory(id: "cat-b", name: "DE", type: .live, accountID: second.id)
+        ]
+        var rows: [Channel] = []
+        rows.reserveCapacity(10_000)
+        for index in 0..<10_000 {
+            let account = index.isMultiple(of: 2) ? first : second
+            let category = index.isMultiple(of: 2) ? "cat-a" : "cat-b"
+            rows.append(Channel(id: "\(index)", accountID: account.id, name: "Sender \(index % 2_500) HD", originalName: "Sender \(index % 2_500) HD", streamURL: "https://x/\(index)", categoryID: category, epgKey: "x", listPosition: index))
+        }
+        store.channels = rows
+        let visible = store.visibleChannels
+        XCTAssertFalse(visible.isEmpty)
+        XCTAssertLessThan(visible.count, rows.count)
+    }
+
     @MainActor
     func testEPGProgramsAreScopedByAccount() {
         let store = AppStore()
@@ -242,6 +412,31 @@ final class StoreLogicTests: XCTestCase {
         ]
         XCTAssertEqual(store.programs(for: channel).map(\.title), ["A"])
     }
+}
+
+final class ChunkedM3UURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var playlistData = Data()
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.absoluteString == "http://streaming.test/large.m3u"
+    }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let data = Self.playlistData
+        let chunkSize = 4096
+        var offset = 0
+        while offset < data.count {
+            let end = min(offset + chunkSize, data.count)
+            client?.urlProtocol(self, didLoad: data.subdata(in: offset..<end))
+            offset = end
+        }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 final class MockURLProtocol: URLProtocol {

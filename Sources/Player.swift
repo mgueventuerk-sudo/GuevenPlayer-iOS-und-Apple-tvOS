@@ -37,6 +37,8 @@ final class PictureInPictureState: ObservableObject {
 final class PlaybackManager: NSObject, ObservableObject {
     @Published var player: AVPlayer?
     @Published var currentItem: PlaybackItem?
+    @Published var presentationItem: PlaybackItem?
+    @Published var isPreviewing = false
     @Published var isPlaying = false
     @Published var position: TimeInterval = 0
     @Published var duration: TimeInterval = 0
@@ -110,6 +112,39 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func play(_ item: PlaybackItem) {
+        isPreviewing = false
+        player?.isMuted = false
+        startPlayback(item)
+        presentationItem = item
+    }
+
+    func playPreview(_ item: PlaybackItem) {
+        guard !hasActivePlayback(for: item) else {
+            presentationItem = nil
+            isPreviewing = true
+            player?.isMuted = true
+            if !isPlaying { resume() }
+            return
+        }
+        presentationItem = nil
+        startPlayback(item)
+        isPreviewing = true
+        player?.isMuted = true
+    }
+
+    func presentCurrentPlayback() {
+        guard let currentItem else { return }
+        isPreviewing = false
+        player?.isMuted = false
+        presentationItem = currentItem
+    }
+
+    func hasActivePlayback(for item: PlaybackItem) -> Bool {
+        guard player != nil, let currentItem else { return false }
+        return currentItem.id == item.id && currentItem.streamURL == item.streamURL
+    }
+
+    private func startPlayback(_ item: PlaybackItem) {
         stop(clearItem: false)
         currentItem = item
         errorMessage = nil
@@ -310,6 +345,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         playbackGeneration += 1
         retryTask?.cancel()
         retryTask = nil
+        if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.pause()
         isPlaying = false
         isBuffering = false
@@ -321,6 +357,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             didReachEnd = false
             seek(to: 0)
         }
+        if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.play()
         player?.rate = playbackRate
         isPlaying = true
@@ -395,6 +432,9 @@ final class PlaybackManager: NSObject, ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         if clearItem { currentItem = nil }
         if clearItem { nextItem = nil }
+        presentationItem = nil
+        isPreviewing = false
+        player?.isMuted = false
         isPlaying = false
         position = 0
         duration = 0
@@ -655,6 +695,7 @@ struct PlayerView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var fillScreen = false
     @State private var showQuickZap = false
+    @State private var lastTransportInteraction = Date.distantPast
     @FocusState private var transportFocus: PlayerControlFocus?
 
     private var useSystemPlayer: Bool {
@@ -732,7 +773,12 @@ struct PlayerView: View {
         #if os(iOS)
         .statusBarHidden(true)
         #endif
-        .onAppear { revealControls() }
+        .onAppear {
+            revealControls()
+            #if os(tvOS)
+            if transportFocus == nil { transportFocus = .playPause }
+            #endif
+        }
         .onChange(of: manager.didReachEnd) { _, ended in
             if ended {
                 hideTask?.cancel()
@@ -746,8 +792,7 @@ struct PlayerView: View {
             else { manager.stop(); dismiss() }
         }
         .onPlayPauseCommand {
-            revealControls()
-            manager.toggle()
+            transportPlayPause()
         }
         #endif
         .onDisappear { hideTask?.cancel() }
@@ -759,6 +804,15 @@ struct PlayerView: View {
         } message: {
             Text(manager.errorMessage ?? "")
         }
+    }
+
+
+    private func transportPlayPause() {
+        let now = Date()
+        guard now.timeIntervalSince(lastTransportInteraction) > 0.35 else { return }
+        lastTransportInteraction = now
+        manager.toggle()
+        revealControls()
     }
 
     private var controls: some View {
@@ -900,21 +954,23 @@ struct PlayerView: View {
                 HStack(spacing: 24) {
                     PlayerTransportButton(systemImage: "gobackward.15", label: "15 Sekunden zurück", size: 52) {
                         manager.seek(by: -15)
+                        revealControls()
                     }
                     .focused($transportFocus, equals: .back15)
                     if manager.isPlaying {
                         PlayerTransportButton(systemImage: "pause.fill", label: "Wiedergabe pausieren", size: 64) {
-                            manager.pause()
+                            transportPlayPause()
                         }
                         .focused($transportFocus, equals: .playPause)
                     } else {
                         PlayerTransportButton(systemImage: "play.fill", label: "Wiedergabe fortsetzen", size: 64) {
-                            manager.resume()
+                            transportPlayPause()
                         }
                         .focused($transportFocus, equals: .playPause)
                     }
                     PlayerTransportButton(systemImage: "goforward.15", label: "15 Sekunden vor", size: 52) {
                         manager.seek(by: 15)
+                        revealControls()
                     }
                     .focused($transportFocus, equals: .forward15)
                 }
@@ -962,8 +1018,9 @@ struct PlayerView: View {
         if transportFocus == nil { transportFocus = .playPause }
         #endif
         hideTask?.cancel()
+        guard manager.isPlaying else { return }
         hideTask = Task {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
             if !Task.isCancelled {
                 await MainActor.run { controlsVisible = false }
             }
