@@ -495,8 +495,10 @@ struct TVRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .lineLimit(1)
+            .minimumScaleFactor(0.72)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 9)
             .background(
                 isFocused ? Color.white.opacity(0.94) : (selected ? Color.white.opacity(0.18) : Color.white.opacity(0.055)),
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)

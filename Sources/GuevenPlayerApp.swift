@@ -163,15 +163,28 @@ struct RootView: View {
 
 struct MoreView: View {
     var body: some View {
+        #if os(tvOS)
+        HStack(alignment: .top) {
+            List {
+                NavigationLink { SearchView() } label: { Label("Suche", systemImage: "magnifyingglass") }
+                NavigationLink { SportView() } label: { Label("Sport", systemImage: "sportscourt.fill") }
+                NavigationLink { RecordingsView() } label: { Label("Aufnahmen", systemImage: "record.circle") }
+                NavigationLink { SettingsView() } label: { Label("Einstellungen", systemImage: "gearshape.fill") }
+            }
+            .frame(width: 720)
+            Spacer()
+        }
+        .padding(.leading, 42)
+        .navigationTitle("Mehr")
+        #else
         List {
-            #if os(iOS)
             NavigationLink { SeriesView() } label: { Label("Serien", systemImage: "tv.inset.filled") }
-            #endif
             NavigationLink { SearchView() } label: { Label("Suche", systemImage: "magnifyingglass") }
             NavigationLink { SportView() } label: { Label("Sport", systemImage: "sportscourt.fill") }
             NavigationLink { RecordingsView() } label: { Label("Aufnahmen", systemImage: "record.circle") }
             NavigationLink { SettingsView() } label: { Label("Einstellungen", systemImage: "gearshape.fill") }
         }
         .navigationTitle("Mehr")
+        #endif
     }
 }

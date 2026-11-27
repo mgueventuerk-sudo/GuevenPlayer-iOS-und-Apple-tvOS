@@ -141,7 +141,7 @@ struct LiveView: View {
     private var tvLiveLayout: some View {
         HStack(alignment: .top, spacing: 28) {
             tvLiveSidebar
-                .frame(width: 300)
+                .frame(width: 330)
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("\(filteredChannels.count) Sender")
@@ -162,9 +162,11 @@ struct LiveView: View {
                             }
                         } label: {
                             Label("Suche", systemImage: "magnifyingglass")
+                            .lineLimit(1)
+                            .fixedSize()
                         }
                         .buttonStyle(TVRowButtonStyle())
-                        .frame(width: 150)
+                        .frame(width: 215)
                     }
                 }
                 ScrollView {
@@ -181,9 +183,9 @@ struct LiveView: View {
                     .padding(.vertical, 2)
                 }
             }
-            .frame(width: 620)
+            .frame(width: 650)
             tvLivePreview
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: 560)
         }
         .padding(.horizontal, 48)
         .padding(.top, 18)
@@ -289,7 +291,7 @@ struct LiveView: View {
                     .foregroundStyle(.secondary)
                 }
             }
-            .frame(minHeight: 330)
+            .frame(height: 300)
         }
     }
 

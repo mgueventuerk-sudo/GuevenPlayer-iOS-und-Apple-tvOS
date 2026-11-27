@@ -39,7 +39,7 @@ struct MoviesView: View {
                     #if os(tvOS)
                     HStack(alignment: .top, spacing: 24) {
                         TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
-                            .frame(width: 285)
+                            .frame(width: 320)
                         movieGrid
                     }
                     .padding(.horizontal, 42)
@@ -330,7 +330,7 @@ struct SeriesView: View {
                 #if os(tvOS)
                 HStack(alignment: .top, spacing: 24) {
                     TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
-                        .frame(width: 285)
+                        .frame(width: 320)
                     seriesGrid
                 }
                 .padding(.horizontal, 42)
