@@ -82,6 +82,7 @@ struct RootView: View {
         case live = "Live-TV"
         case guide = "Guide"
         case movies = "Filme"
+        case series = "Serien"
         case more = "Mehr"
         var id: String { rawValue }
     }
@@ -99,8 +100,12 @@ struct RootView: View {
                         tab(.guide) { NavigationStack { GuideView() } }
                     }
                     tab(.movies) { MoviesView() }
+                    #if os(tvOS)
+                    tab(.series) { NavigationStack { SeriesView() } }
+                    #endif
                     tab(.more) { NavigationStack { MoreView() } }
                 }
+                .id(store.settings.hideGuide ? "tabs-without-guide" : "tabs-with-guide")
                 .largeTextIfEnabled(store.settings.largeText)
                 .environment(\.guevenReduceEffects, store.settings.reducedEffects)
                 .alert("Hinweis", isPresented: Binding(
@@ -118,6 +123,7 @@ struct RootView: View {
                     await store.refreshConnectionStatuses()
                     store.recoverInterruptedRecordings()
                     store.processDueRecordings()
+                    store.processDueReminders()
                     if store.settings.startWithLastChannel,
                        let id = store.settings.lastChannelID,
                        let channel = store.channels.first(where: { $0.id == id }) {
@@ -127,6 +133,7 @@ struct RootView: View {
                         try? await Task.sleep(nanoseconds: 30_000_000_000)
                         guard !Task.isCancelled else { break }
                         store.processDueRecordings()
+                        store.processDueReminders()
                         await store.refreshConnectionStatuses()
                     }
                 }
@@ -147,6 +154,7 @@ struct RootView: View {
         case .live: "tv.fill"
         case .guide: "calendar"
         case .movies: "film.fill"
+        case .series: "tv.inset.filled"
         case .more: "ellipsis.circle.fill"
         }
     }
@@ -156,7 +164,9 @@ struct RootView: View {
 struct MoreView: View {
     var body: some View {
         List {
+            #if os(iOS)
             NavigationLink { SeriesView() } label: { Label("Serien", systemImage: "tv.inset.filled") }
+            #endif
             NavigationLink { SearchView() } label: { Label("Suche", systemImage: "magnifyingglass") }
             NavigationLink { SportView() } label: { Label("Sport", systemImage: "sportscourt.fill") }
             NavigationLink { RecordingsView() } label: { Label("Aufnahmen", systemImage: "record.circle") }

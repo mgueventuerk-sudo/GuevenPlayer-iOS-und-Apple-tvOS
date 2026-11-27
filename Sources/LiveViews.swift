@@ -1,18 +1,35 @@
 import SwiftUI
 import AVFoundation
 
+enum TVLiveSpecialFilter: Hashable {
+    case none, recent, often
+}
+
 struct LiveView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlaybackManager
     @State private var selectedCategoryID: String?
     @State private var searchText = ""
     @State private var showFavoritesOnly = false
+    @State private var specialFilter: TVLiveSpecialFilter = .none
     @State private var showMosaic = false
+    @State private var showSearch = false
+    @State private var recordingChannel: Channel?
+    @FocusState private var searchFieldFocused: Bool
+    @FocusState private var focusedChannelID: String?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var useSplitNavigation: Bool {
+        #if os(tvOS)
+        false
+        #else
+        horizontalSizeClass == .regular
+        #endif
+    }
 
     var body: some View {
         Group {
-            if horizontalSizeClass == .regular {
+            if useSplitNavigation {
                 NavigationSplitView {
                     List(selection: $selectedCategoryID) {
                         Button { showFavoritesOnly.toggle() } label: {
@@ -30,10 +47,14 @@ struct LiveView: View {
                 }
             } else {
                 NavigationStack {
+                    #if os(tvOS)
+                    tvLiveLayout
+                    #else
                     VStack(spacing: 0) {
                         CategoryChips(categories: store.liveCategories, selectedID: $selectedCategoryID, favoritesOnly: $showFavoritesOnly)
                         channelList
                     }
+                    #endif
                 }
             }
         }
@@ -43,24 +64,60 @@ struct LiveView: View {
                 .environmentObject(store)
                 .environmentObject(player)
         }
+        .sheet(item: $recordingChannel) { channel in
+            RecordingScheduleView(channel: channel)
+                .environmentObject(store)
+        }
     }
 
     private var channelList: some View {
         List(filteredChannels) { channel in
-            ChannelRow(channel: channel)
-                .contentShape(Rectangle())
-                .onTapGesture { play(channel) }
-                .compatibleSwipeActions {
-                    Button {
-                        store.toggleFavorite(channel: channel)
-                    } label: {
-                        Image(systemName: channel.favorite ? "heart.slash" : "heart.fill")
-                    }
-                    .tint(.red)
+            Button { play(channel) } label: {
+                ChannelRow(channel: channel)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(GuevenCardButtonStyle())
+            .compatibleSwipeActions {
+                Button {
+                    store.toggleFavorite(channel: channel)
+                } label: {
+                    Image(systemName: channel.favorite ? "heart.slash" : "heart.fill")
                 }
-                .contextMenu { channelMenu(channel) }
+                .tint(.red)
+            }
+            .contextMenu { channelMenu(channel) }
         }
+        #if os(tvOS)
+        .safeAreaInset(edge: .top) {
+            if showSearch {
+                TextField("Sender suchen", text: $searchText)
+                    .compatibleRoundedTextField()
+                    .focused($searchFieldFocused)
+                    .padding(.horizontal, 80)
+                    .padding(.top, 8)
+            } else {
+                Button {
+                    showSearch = true
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        searchFieldFocused = true
+                    }
+                } label: {
+                    Label("Sender suchen", systemImage: "magnifyingglass")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Brand.yellow, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 80)
+                .padding(.top, 8)
+            }
+        }
+        #else
         .searchable(text: $searchText, prompt: "Sender suchen")
+        #endif
         .navigationTitle(selectedCategoryName)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -79,6 +136,193 @@ struct LiveView: View {
         }
     }
 
+
+#if os(tvOS)
+    private var tvLiveLayout: some View {
+        HStack(alignment: .top, spacing: 28) {
+            tvLiveSidebar
+                .frame(width: 300)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("\(filteredChannels.count) Sender")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if showSearch {
+                        TextField("Sender suchen", text: $searchText)
+                            .compatibleRoundedTextField()
+                            .focused($searchFieldFocused)
+                            .frame(width: 310)
+                    } else {
+                        Button {
+                            showSearch = true
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 120_000_000)
+                                searchFieldFocused = true
+                            }
+                        } label: {
+                            Label("Suche", systemImage: "magnifyingglass")
+                        }
+                        .buttonStyle(TVRowButtonStyle())
+                        .frame(width: 150)
+                    }
+                }
+                ScrollView {
+                    LazyVStack(spacing: 7) {
+                        ForEach(Array(filteredChannels.enumerated()), id: \.element.id) { index, channel in
+                            Button { play(channel) } label: {
+                                TVChannelRow(channel: channel, number: index + 1)
+                            }
+                            .buttonStyle(TVRowButtonStyle())
+                            .focused($focusedChannelID, equals: channel.id)
+                            .contextMenu { channelMenu(channel) }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .frame(width: 620)
+            tvLivePreview
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 48)
+        .padding(.top, 18)
+        .overlay {
+            if filteredChannels.isEmpty {
+                EmptyState(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.")
+            }
+        }
+    }
+
+    private var tvLiveSidebar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 7) {
+                Button {
+                    selectedCategoryID = nil
+                    showFavoritesOnly = false
+                    specialFilter = .none
+                } label: {
+                    Label("Alle Sender", systemImage: "list.bullet")
+                }
+                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none))
+                Button {
+                    showFavoritesOnly = true
+                    selectedCategoryID = nil
+                    specialFilter = .none
+                } label: {
+                    Label("Favoriten", systemImage: "heart.fill")
+                }
+                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none))
+                Button {
+                    specialFilter = .recent
+                    showFavoritesOnly = false
+                    selectedCategoryID = nil
+                } label: {
+                    Label("Zuletzt gesehen", systemImage: "clock")
+                }
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent))
+                Button {
+                    specialFilter = .often
+                    showFavoritesOnly = false
+                    selectedCategoryID = nil
+                } label: {
+                    Label("Oft gesehen", systemImage: "chart.bar")
+                }
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often))
+                ForEach(store.liveCategories) { category in
+                    Button {
+                        selectedCategoryID = category.id
+                        showFavoritesOnly = false
+                        specialFilter = .none
+                    } label: {
+                        HStack {
+                            Label(category.name, systemImage: category.locked ? "lock" : "folder")
+                            Spacer()
+                        }
+                    }
+                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id))
+                }
+            }
+            .padding(8)
+        }
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var tvLivePreview: some View {
+        let channel = filteredChannels.first(where: { $0.id == focusedChannelID }) ?? filteredChannels.first
+        return VStack(spacing: 18) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(.white.opacity(0.07))
+                if let channel {
+                    VStack(spacing: 14) {
+                        LogoImage(urlString: channel.logoURL, size: 110)
+                        Text(channel.name)
+                            .font(.title3.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                        let nowNext = store.nowNext(for: channel)
+                        if let now = nowNext.now {
+                            VStack(spacing: 6) {
+                                Text(now.title).font(.headline).lineLimit(2)
+                                ProgressBar(fraction: max(0, min(1, Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))))
+                                if let next = nowNext.next {
+                                    Text("Danach: \(next.title)")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                            }
+                        } else {
+                            Text("Wähle einen Sender – hier erscheinen die laufende Sendung und was danach kommt.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .padding(28)
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "tv").font(.system(size: 48))
+                        Text("Sender auswählen").font(.title3)
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .frame(minHeight: 330)
+        }
+    }
+
+    private struct TVChannelRow: View {
+        @EnvironmentObject private var store: AppStore
+        let channel: Channel
+        let number: Int
+
+        var body: some View {
+            HStack(spacing: 14) {
+                Text("\(number)")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, alignment: .trailing)
+                LogoImage(urlString: channel.logoURL, size: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(channel.name).font(.headline).lineLimit(1)
+                        if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.caption) }
+                    }
+                    if let now = store.nowNext(for: channel).now {
+                        Text(now.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    } else {
+                        Text("Keine Programminfo").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer()
+                BadgeRow(badges: channel.name.qualityBadges)
+            }
+        }
+    }
+#endif
+
     private var selectedCategoryName: String {
         if showFavoritesOnly { return "Favoriten" }
         return store.categories.first(where: { $0.id == selectedCategoryID })?.name ?? "Alle Sender"
@@ -86,7 +330,14 @@ struct LiveView: View {
 
     private var filteredChannels: [Channel] {
         var rows = store.visibleChannels
-        if showFavoritesOnly { rows = rows.filter(\.favorite) }
+        switch specialFilter {
+        case .recent:
+            rows = rows.filter { $0.lastWatchedAt != nil }.sorted { ($0.lastWatchedAt ?? .distantPast) > ($1.lastWatchedAt ?? .distantPast) }
+        case .often:
+            rows = rows.filter { (store.watchCounts[$0.id] ?? 0) > 0 }.sorted { (store.watchCounts[$0.id] ?? 0) > (store.watchCounts[$1.id] ?? 0) }
+        case .none:
+            if showFavoritesOnly { rows = rows.filter(\.favorite) }
+        }
         if let selectedCategoryID { rows = rows.filter { $0.categoryID == selectedCategoryID } }
         if !searchText.isEmpty {
             let q = searchText.normalizedSearchText
@@ -100,9 +351,10 @@ struct LiveView: View {
         Button(channel.favorite ? "Favorit entfernen" : "Als Favorit markieren") {
             store.toggleFavorite(channel: channel)
         }
-        if let now = store.nowNext(for: channel).now {
-            Button("Erinnerung für aktuelle Sendung") {
-                Task { await store.scheduleReminder(title: "\(now.title) – \(channel.name)", channelID: channel.id, date: now.start) }
+        if let next = store.nowNext(for: channel).next {
+            Button("Erinnerung für nächste Sendung") {
+                let fireDate = max(next.start.addingTimeInterval(-300), Date().addingTimeInterval(60))
+                Task { await store.scheduleReminder(title: "\(next.title) – \(channel.name)", channelID: channel.id, date: fireDate) }
             }
         }
         if channel.hasArchive {
@@ -117,19 +369,51 @@ struct LiveView: View {
             }
         }
         Button("Aufnahme planen") {
-            store.scheduleRecording(
-                title: channel.name,
-                channelName: channel.name,
-                sourceURL: channel.streamURL,
-                start: Date().addingTimeInterval(300),
-                end: Date().addingTimeInterval(3900)
-            )
+            recordingChannel = channel
         }
     }
 
     private func play(_ channel: Channel) {
         store.markChannelWatched(channel)
         player.play(store.playbackItem(for: channel))
+    }
+}
+
+struct RecordingScheduleView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let channel: Channel
+    @State private var startOffsetMinutes = 5
+    @State private var durationMinutes = 60
+
+    private var startDate: Date { Date().addingTimeInterval(TimeInterval(startOffsetMinutes * 60)) }
+    private var endDate: Date { startDate.addingTimeInterval(TimeInterval(durationMinutes * 60)) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Sender") {
+                    Text(channel.name)
+                }
+                Section("Zeitplan") {
+                    CompatibleStepper("Start in \(startOffsetMinutes) Minuten", value: $startOffsetMinutes, in: 1...(7 * 24 * 60), step: 5)
+                    CompatibleStepper("Dauer: \(durationMinutes) Minuten", value: $durationMinutes, in: 5...360, step: 5)
+                    Text("\(startDate.formatted(date: .abbreviated, time: .shortened)) – \(endDate.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Aufnahme planen")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Planen") {
+                        store.scheduleRecording(title: channel.name, channelName: channel.name, sourceURL: channel.streamURL, start: startDate, end: endDate)
+                        dismiss()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -204,10 +488,9 @@ struct CatchupView: View {
 
     private var programs: [EpgProgram] {
         let earliest = Date().addingTimeInterval(-TimeInterval(channel.catchupDays) * 86_400)
-        return store.epgPrograms.filter {
-            ($0.channelKey == channel.epgKey || $0.channelKey.normalizedMatchKey == channel.epgKey.normalizedMatchKey) &&
-            $0.end >= earliest && $0.start <= Date()
-        }.sorted { $0.start > $1.start }
+        return store.programs(for: channel)
+            .filter { $0.end >= earliest && $0.start <= Date() }
+            .sorted { $0.start > $1.start }
     }
 
     private func play(_ program: EpgProgram) {
@@ -231,6 +514,9 @@ struct GuideView: View {
     @Environment(\.guevenReduceEffects) private var reduceEffects
     @EnvironmentObject private var player: PlaybackManager
     @State private var selectedDate = Date()
+    #if os(tvOS)
+    @Namespace private var guideFocus
+    #endif
     private let hourWidth: CGFloat = 145
     private let rowHeight: CGFloat = 76
     private let channelWidth: CGFloat = 136
@@ -238,12 +524,30 @@ struct GuideView: View {
     var body: some View {
         VStack(spacing: 0) {
             #if os(tvOS)
-            HStack {
-                Button("Vorheriger Tag") { selectedDate = Calendar.current.date(byAdding: .day, value: -1, to: selectedDate) ?? selectedDate }
-                Text(selectedDate.formatted(date: .abbreviated, time: .omitted)).font(.headline)
-                Button("Nächster Tag") { selectedDate = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate) ?? selectedDate }
+            HStack(spacing: 24) {
+                Button { selectedDate = Calendar.current.date(byAdding: .day, value: -1, to: selectedDate) ?? selectedDate } label: {
+                    Label("Vorheriger Tag", systemImage: "chevron.left")
+                        .font(.headline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .buttonStyle(TVRowButtonStyle())
+                .prefersDefaultFocus(in: guideFocus)
+                .accessibilityLabel("Vorheriger Tag")
+                Text(selectedDate.formatted(date: .abbreviated, time: .omitted))
+                    .font(.title3.weight(.bold))
+                    .frame(minWidth: 280)
+                Button { selectedDate = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate) ?? selectedDate } label: {
+                    Label("Nächster Tag", systemImage: "chevron.right")
+                        .font(.headline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .buttonStyle(TVRowButtonStyle())
+                .accessibilityLabel("Nächster Tag")
             }
             .padding()
+            .tvFocusSection()
             #else
             DatePicker("Tag", selection: $selectedDate, displayedComponents: .date)
                 .datePickerStyle(.compact)
@@ -262,10 +566,13 @@ struct GuideView: View {
             }
         }
         .navigationTitle("TV-Guide")
+        #if os(tvOS)
+        .focusScope(guideFocus)
+        #endif
         .toolbar {
             Button("EPG laden") {
                 Task {
-                    do { try await store.importEPGFromActiveXtream() }
+                    do { try await store.importEPGForVisibleAccounts() }
                     catch { store.lastError = error.localizedDescription }
                 }
             }

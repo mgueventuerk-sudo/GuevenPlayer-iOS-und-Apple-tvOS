@@ -159,6 +159,16 @@ extension String {
         return String(cleaned.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
 
+    var normalizedChannelGroupKey: String {
+        var value = normalizedSearchText
+        let tokenPattern = #"(?i)(^|[^a-z0-9])(uhd|fullhd|fhd|hd|sd|4k|8k|hevc|h265|h264|live|tv|de|at|ch|tr|uk|us|fr|it|es|nl|ar|pl|gr|pt|be)(?=[^a-z0-9]|$)"#
+        if let regex = try? NSRegularExpression(pattern: tokenPattern) {
+            value = regex.stringByReplacingMatches(in: value, range: NSRange(value.startIndex..., in: value), withTemplate: "$1")
+        }
+        let key = String(value.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        return key.isEmpty ? normalizedMatchKey : key
+    }
+
     var urlPathEncoded: String {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/")
@@ -230,6 +240,15 @@ extension TimeInterval {
 
 extension URL {
     var isInsecureHTTP: Bool { scheme?.lowercased() == "http" }
+}
+
+func mediaDurationText(seconds: Int?) -> String? {
+    guard let seconds, seconds > 0 else { return nil }
+    if seconds < 60 { return "\(seconds) Sek." }
+    let minutes = seconds / 60
+    let remainder = seconds % 60
+    if minutes < 10 && remainder >= 30 { return "\(minutes):\(String(format: "%02d", remainder)) Min." }
+    return "\(minutes) Min."
 }
 
 func sanitizeBaseURL(_ raw: String) throws -> String {

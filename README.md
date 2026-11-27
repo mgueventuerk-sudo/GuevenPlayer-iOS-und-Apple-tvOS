@@ -37,8 +37,8 @@ Xcode 26+ und XcodeGen werden benötigt.
 
 ```bash
 xcodegen generate
-xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayer -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Release -sdk appletvos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+xcodebuild -project GuevenPlayer.xcodeproj -target GuevenPlayer -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+xcodebuild -project GuevenPlayer.xcodeproj -target GuevenPlayerTV -configuration Release -sdk appletvos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 ```
 
 Die finalen unsignierten IPA-Dateien liegen nach dem Release-Build im Verzeichnis `Artifacts/`. Sie sind bewusst nicht signiert und müssen vor der Installation mit einem eigenen Zertifikat bzw. Sideloading-Werkzeug signiert werden.

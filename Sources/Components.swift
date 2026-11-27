@@ -7,13 +7,25 @@ import ImageIO
 
 
 
+
+extension View {
+    @ViewBuilder
+    func tvFocusSection() -> some View {
+        #if os(tvOS)
+        self.focusSection()
+        #else
+        self
+        #endif
+    }
+}
+
 enum PlatformLayout {
     #if os(tvOS)
-    static let posterWidth: CGFloat = 190
+    static let posterWidth: CGFloat = 150
     static let episodeCardWidth: CGFloat = 300
     static let channelCardWidth: CGFloat = 240
     static let channelCardHeight: CGFloat = 178
-    static let heroHeight: CGFloat = 280
+    static let heroHeight: CGFloat = 250
     #else
     static let posterWidth: CGFloat = 120
     static let episodeCardWidth: CGFloat = 180
@@ -63,6 +75,7 @@ actor ImageCache {
     static let shared = ImageCache()
     private let memoryCache = NSCache<NSString, UIImage>()
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    private var failedUntil: [String: Date] = [:]
 
     private init() {
         memoryCache.countLimit = 600
@@ -73,10 +86,12 @@ actor ImageCache {
         guard let urlString, !urlString.isEmpty, let url = URL(string: urlString) else { return nil }
         let key = urlString as NSString
         if let cached = memoryCache.object(forKey: key) { return cached }
+        if let failedAt = failedUntil[urlString], failedAt > Date() { return nil }
         if let task = inFlight[urlString] { return await task.value }
         let task = Task<UIImage?, Never> {
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  data.count <= 12 * 1024 * 1024,
                   let image = Self.downsample(data: data, maxPixelSize: maxPixelSize) else { return nil }
             return image
         }
@@ -86,6 +101,9 @@ actor ImageCache {
         if let result {
             let cost = Int(result.size.width * result.size.height * result.scale * result.scale * 4)
             memoryCache.setObject(result, forKey: key, cost: cost)
+            failedUntil[urlString] = nil
+        } else {
+            failedUntil[urlString] = Date().addingTimeInterval(300)
         }
         return result
     }
@@ -162,7 +180,8 @@ struct GuevenCardButtonStyle: ButtonStyle {
         #if os(tvOS)
         configuration.label
             .scaleEffect((isFocused ? 1.055 : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
-            .shadow(color: .white.opacity(isFocused ? 0.36 : 0), radius: isFocused ? 14 : 0)
+            .brightness(isFocused ? 0.08 : 0)
+            .shadow(color: .white.opacity(isFocused ? 0.46 : 0), radius: isFocused ? 18 : 0)
             .animation(.easeOut(duration: 0.14), value: isFocused)
         #else
         configuration.label
@@ -467,6 +486,28 @@ struct ProgressBar: View {
     }
 }
 
+
+#if os(tvOS)
+struct TVRowButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+    var selected = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(
+                isFocused ? Color.white.opacity(0.94) : (selected ? Color.white.opacity(0.18) : Color.white.opacity(0.055)),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .foregroundStyle(isFocused ? .black : .white)
+            .scaleEffect(isFocused ? 1.018 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: isFocused)
+    }
+}
+#endif
+
 struct CategoryChips: View {
     @Environment(\.accentPalette) private var accent
     let categories: [MediaCategory]
@@ -500,10 +541,10 @@ struct CategoryChips: View {
         Button(action: action) {
             Label(title, systemImage: systemImage ?? "tag")
                 .labelStyle(.titleAndIcon)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 8)
-                .frame(minHeight: 44)
+                .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                .padding(.horizontal, PlatformLayout.posterWidth > 150 ? 18 : 11)
+                .padding(.vertical, PlatformLayout.posterWidth > 150 ? 13 : 8)
+                .frame(minHeight: PlatformLayout.posterWidth > 150 ? 58 : 44)
                 .contentShape(Capsule())
                 .background(selected ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Brand.panel), in: Capsule())
                 .foregroundStyle(selected ? .black : .primary)

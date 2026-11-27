@@ -10,19 +10,22 @@ actor RecordingEngine {
     }
 
     func record(url: URL, headers: [String: String], title: String, end: Date) async -> Result {
+        var output: URL?
         do {
             let folder = try recordingsFolder()
             try ensureDiskSpace(in: folder)
             let safeTitle = title.replacingOccurrences(of: "/", with: "-").prefix(60)
             let ext = url.pathExtension.isEmpty ? "ts" : url.pathExtension
-            let output = folder.appendingPathComponent("\(safeTitle)-\(Int(Date().timeIntervalSince1970)).\(ext == "m3u8" ? "ts" : ext)")
+            let target = folder.appendingPathComponent("\(safeTitle)-\(Int(Date().timeIntervalSince1970)).\(ext == "m3u8" ? "ts" : ext)")
+            output = target
             if url.pathExtension.lowercased() == "m3u8" || url.absoluteString.lowercased().contains(".m3u8") {
-                try await recordHLS(url: url, headers: headers, output: output, end: end)
+                try await recordHLS(url: url, headers: headers, output: target, end: end)
             } else {
-                try await recordDirect(url: url, headers: headers, output: output, end: end)
+                try await recordDirect(url: url, headers: headers, output: target, end: end)
             }
-            return Result(path: output.path, state: "Fertig", error: nil)
+            return Result(path: target.path, state: "Fertig", error: nil)
         } catch {
+            if let output { try? FileManager.default.removeItem(at: output) }
             return Result(path: nil, state: "Fehlgeschlagen", error: error.localizedDescription)
         }
     }
@@ -76,6 +79,7 @@ actor RecordingEngine {
                 written += buffer.count
                 buffer.removeAll(keepingCapacity: true)
                 if written > maximumBytes { throw AppError.network("Aufnahme überschreitet das Größenlimit") }
+                if written % (64 * 1024 * 1024) < 64 * 1024 { try ensureDiskSpace(in: output.deletingLastPathComponent()) }
             }
         }
         if !buffer.isEmpty { try handle.write(contentsOf: buffer) }
@@ -106,6 +110,7 @@ actor RecordingEngine {
         let handle = try FileHandle(forWritingTo: output)
         defer { try? handle.close() }
         var seen: Set<String> = []
+        var persistedByteOffsets: [String: Int] = [:]
         var playlistEnded = false
         while Date() < end && !Task.isCancelled && !playlistEnded {
             let playlist = try await text(for: playlistURL, headers: headers)
@@ -119,35 +124,58 @@ actor RecordingEngine {
             let lines = playlist.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             var newSegments: [(url: URL, byteRange: String?)] = []
             var pendingByteRange: String?
-            var nextByteOffset = 0
+            var parsedOffsets = persistedByteOffsets
             for line in lines {
                 if line.hasPrefix("#EXT-X-BYTERANGE:") {
                     let specification = String(line.dropFirst("#EXT-X-BYTERANGE:".count))
                     let parts = specification.split(separator: "@")
                     if let length = Int(parts.first ?? ""), length > 0 {
-                        let start = parts.count > 1 ? (Int(parts[1]) ?? nextByteOffset) : nextByteOffset
-                        let end = start + length - 1
-                        pendingByteRange = "\(start)-\(end)"
-                        nextByteOffset = end + 1
+                        pendingByteRange = "\(length)|\(parts.count > 1 ? parts[1].description : "")"
                     }
                     continue
                 }
                 guard !line.isEmpty && !line.hasPrefix("#") else { continue }
                 guard let segmentURL = URL(string: line, relativeTo: playlistURL)?.absoluteURL else { continue }
-                let key = segmentURL.absoluteString + "|" + (pendingByteRange ?? "")
+                var rangeHeader: String?
+                if let pendingByteRange {
+                    let parts = pendingByteRange.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                    if let length = Int(parts.first ?? ""), length > 0 {
+                        let explicit = parts.count > 1 ? Int(parts[1]) : nil
+                        let start = explicit ?? parsedOffsets[segmentURL.absoluteString] ?? 0
+                        let end = start + length - 1
+                        rangeHeader = "\(start)-\(end)"
+                        parsedOffsets[segmentURL.absoluteString] = end + 1
+                    }
+                }
+                let key = segmentURL.absoluteString + "|" + (rangeHeader ?? "")
                 if !seen.contains(key) {
                     seen.insert(key)
-                    newSegments.append((segmentURL, pendingByteRange))
+                    newSegments.append((segmentURL, rangeHeader))
                 }
                 pendingByteRange = nil
             }
+            persistedByteOffsets = parsedOffsets
             for segment in newSegments {
                 if Date() >= end || Task.isCancelled { break }
                 var segmentHeaders = headers
                 if let byteRange = segment.byteRange { segmentHeaders["Range"] = "bytes=\(byteRange)" }
-                let (data, response) = try await URLSession.shared.data(for: request(url: segment.url, headers: segmentHeaders))
+                let (bytes, response) = try await URLSession.shared.bytes(for: request(url: segment.url, headers: segmentHeaders))
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { continue }
-                try handle.write(contentsOf: data)
+                var buffer = Data()
+                buffer.reserveCapacity(64 * 1024)
+                var segmentBytes = 0
+                for try await byte in bytes {
+                    if Date() >= end || Task.isCancelled { break }
+                    buffer.append(byte)
+                    segmentBytes += 1
+                    if buffer.count >= 64 * 1024 {
+                        try handle.write(contentsOf: buffer)
+                        buffer.removeAll(keepingCapacity: true)
+                    }
+                    if segmentBytes > 256 * 1024 * 1024 { throw AppError.network("HLS-Segment überschreitet das Größenlimit") }
+                }
+                if !buffer.isEmpty { try handle.write(contentsOf: buffer) }
+                try ensureDiskSpace(in: output.deletingLastPathComponent())
             }
             let targetDuration = lines.compactMap { line -> Double? in
                 guard line.hasPrefix("#EXTINF:") else { return nil }

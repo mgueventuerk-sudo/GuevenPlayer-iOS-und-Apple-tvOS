@@ -78,8 +78,7 @@ struct SearchView: View {
             }
         case .movie:
             if let movie = store.movies.first(where: { $0.id == hit.id }) {
-                let key = PlaybackProgress.movieKey(movie.id)
-                player.play(PlaybackItem(id: movie.id, title: movie.name, subtitle: movie.year, streamURL: movie.streamURL, accountID: movie.accountID, contentKey: key, startPosition: store.progress[key]?.position ?? 0))
+                player.play(store.playbackItem(for: movie))
             }
         case .series:
             openedSeries = store.series.first(where: { $0.id == hit.id })
@@ -155,7 +154,19 @@ struct SportView: View {
                 if store.isLoadingSport { ProgressView() } else { Image(systemName: "arrow.clockwise") }
             }
         }
-        .task { await store.refreshSportIfNeeded(force: true) }
+        .overlay {
+            if store.isLoadingSport {
+                VStack(spacing: 14) {
+                    ProgressView()
+                    Text("Sportdaten werden geladen…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            } else if groupedEvents.isEmpty {
+                EmptyState(icon: "sportscourt", title: "Keine Spiele", message: "Für diesen Zeitraum wurden keine Sport-Events gefunden.")
+            }
+        }
+        .task { await store.refreshSportIfNeeded() }
     }
 
     private var events: [SportEvent] {
@@ -238,9 +249,11 @@ struct SportEventRow: View {
     }
 }
 
+// recordingsExitCommandApplied
 struct RecordingsView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlaybackManager
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List {
@@ -269,6 +282,12 @@ struct RecordingsView: View {
                         Text(recording.channelName).font(.caption).foregroundStyle(.secondary)
                         Text("\(recording.scheduledStart.formatted(date: .abbreviated, time: .shortened)) – \(recording.scheduledEnd.formatted(date: .omitted, time: .shortened))")
                             .font(.caption2).foregroundStyle(.secondary)
+                        if let error = recording.errorMessage, !error.isEmpty {
+                            Text(error)
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                                .lineLimit(2)
+                        }
                         if recording.state == "Geplant" || recording.state == "Läuft" {
                             Button("Aufnahme abbrechen", role: .destructive) { store.cancelRecording(recording) }
                                 .buttonStyle(.bordered)
@@ -291,7 +310,14 @@ struct RecordingsView: View {
         .navigationTitle("Aufnahmen")
         .overlay {
             if store.recordings.isEmpty && store.reminders.isEmpty {
-                EmptyState(icon: "record.circle", title: "Keine Aufnahmen", message: "Plane Aufnahmen oder Erinnerungen aus der Senderliste.")
+                VStack(spacing: 18) {
+                    EmptyState(icon: "record.circle", title: "Keine Aufnahmen", message: "Plane Aufnahmen oder Erinnerungen aus der Senderliste.")
+                    #if os(tvOS)
+                    Button { dismiss() } label: { Label("Zurück zu Mehr", systemImage: "chevron.left") }
+                        .buttonStyle(TVRowButtonStyle())
+                        .frame(width: 260)
+                    #endif
+                }
             }
         }
     }

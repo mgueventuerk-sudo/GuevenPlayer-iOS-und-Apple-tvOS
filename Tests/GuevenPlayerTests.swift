@@ -124,6 +124,17 @@ final class GuevenPlayerTests: XCTestCase {
         XCTAssertEqual(count, 5_000)
     }
 
+
+    func testChannelGroupKeyStripsQualityAndCountryTokens() {
+        XCTAssertEqual("ZDF HD".normalizedChannelGroupKey, "ZDF UHD".normalizedChannelGroupKey)
+        XCTAssertEqual("DE | Sky Sport FHD".normalizedChannelGroupKey, "Sky Sport HD".normalizedChannelGroupKey)
+    }
+
+    func testMediaDurationTextHandlesShortContent() {
+        XCTAssertEqual(mediaDurationText(seconds: 10), "10 Sek.")
+        XCTAssertEqual(mediaDurationText(seconds: 600), "10 Min.")
+    }
+
     func testSanitizeBaseURL() throws {
         XCTAssertEqual(try sanitizeBaseURL("example.com:8080/"), "http://example.com:8080")
         XCTAssertEqual(try sanitizeBaseURL("https://example.com/"), "https://example.com")
@@ -179,6 +190,57 @@ final class ClassifierAndCredentialTests: XCTestCase {
         XCTAssertEqual(credentials?.baseURL, "http://example.com:8080")
         XCTAssertEqual(credentials?.username, "u")
         XCTAssertEqual(credentials?.password, "p")
+    }
+}
+
+
+final class StoreLogicTests: XCTestCase {
+    @MainActor
+    func testVariantsGroupQualityVersions() {
+        let store = AppStore()
+        let account = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
+        store.accounts = [account]
+        store.settings.activePlaylistID = account.id
+        store.categories = [MediaCategory(id: "cat", name: "DE", type: .live, accountID: account.id)]
+        let hd = Channel(id: "1", accountID: account.id, name: "Sender HD", originalName: "Sender HD", streamURL: "https://x/hd", categoryID: "cat", epgKey: "x", groupKey: "sender", listPosition: 0)
+        let uhd = Channel(id: "2", accountID: account.id, name: "Sender UHD", originalName: "Sender UHD", streamURL: "https://x/uhd", categoryID: "cat", epgKey: "x", groupKey: "senderuhd", listPosition: 1)
+        store.channels = [hd, uhd]
+        XCTAssertEqual(store.variants(for: hd).count, 2)
+        XCTAssertEqual(store.visibleChannels.count, 1)
+        XCTAssertEqual(store.visibleChannels.first?.name, "Sender UHD")
+    }
+
+
+    @MainActor
+    func testGroupedChannelFavoriteCanBeRemoved() {
+        let store = AppStore()
+        let account = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
+        store.accounts = [account]
+        store.settings.activePlaylistID = account.id
+        store.categories = [MediaCategory(id: "cat", name: "DE", type: .live, accountID: account.id)]
+        let hd = Channel(id: "1", accountID: account.id, name: "Sender HD", originalName: "Sender HD", streamURL: "https://x/hd", categoryID: "cat", epgKey: "x", favorite: true)
+        let uhd = Channel(id: "2", accountID: account.id, name: "Sender UHD", originalName: "Sender UHD", streamURL: "https://x/uhd", categoryID: "cat", epgKey: "x")
+        store.channels = [hd, uhd]
+        store.favoriteKeys = ["1"]
+        guard let visible = store.visibleChannels.first else { return XCTFail("visible sender missing") }
+        XCTAssertTrue(visible.favorite)
+        store.toggleFavorite(channel: visible)
+        XCTAssertFalse(store.visibleChannels.first?.favorite ?? true)
+        XCTAssertTrue(store.favoriteKeys.isEmpty)
+    }
+
+    @MainActor
+    func testEPGProgramsAreScopedByAccount() {
+        let store = AppStore()
+        let first = UUID()
+        let second = UUID()
+        let channel = Channel(id: "1", accountID: first, name: "Sender", originalName: "Sender", streamURL: "https://x", categoryID: "cat", epgKey: "epg")
+        let date = Date()
+        store.epgPrograms = [
+            EpgProgram(id: "a", accountID: first, channelKey: "epg", title: "A", start: date, end: date.addingTimeInterval(60)),
+            EpgProgram(id: "b", accountID: second, channelKey: "epg", title: "B", start: date, end: date.addingTimeInterval(60))
+        ]
+        XCTAssertEqual(store.programs(for: channel).map(\.title), ["A"])
     }
 }
 
@@ -238,6 +300,21 @@ final class XtreamServiceTests: XCTestCase {
                 return XCTFail("wrong error: \(error)")
             }
         }
+    }
+
+
+    func testResolveStreamURLRejectsMalformedPlaceholder() {
+        let service = XtreamService(protocolClasses: [MockURLProtocol.self])
+        let account = PlaylistAccount(id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, name: "Test", type: .xtream, serverURL: "https://example.com", username: "u", allowInsecureHTTP: true)
+        XCTAssertNil(service.resolveStreamURL(account: account, password: "p", placeholder: "xt://"))
+        XCTAssertNil(service.resolveStreamURL(account: account, password: "p", placeholder: "xt://wrong/live/10.ts"))
+    }
+
+    func testResolveStreamURLSupportsTimeshift() {
+        let service = XtreamService(protocolClasses: [MockURLProtocol.self])
+        let account = PlaylistAccount(id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, name: "Test", type: .xtream, serverURL: "https://example.com", username: "u", allowInsecureHTTP: true)
+        let resolved = service.resolveStreamURL(account: account, password: "p", placeholder: "xt://11111111-1111-1111-1111-111111111111/timeshift/60/2026-11-27:20-00/10.ts")
+        XCTAssertEqual(resolved, "https://example.com/timeshift/u/p/60/2026-11-27:20-00/10.ts")
     }
 
     func testImportContentParsesLiveMoviesAndSeries() async throws {

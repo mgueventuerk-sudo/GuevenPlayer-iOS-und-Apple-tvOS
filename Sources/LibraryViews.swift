@@ -7,12 +7,22 @@ struct MoviesView: View {
     @State private var searchText = ""
     @State private var favoritesOnly = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var showSearch = false
+    @State private var selectedMovie: Movie?
+    @FocusState private var searchFieldFocused: Bool
 
-    private let columns = [GridItem(.adaptive(minimum: 120), spacing: 14)]
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth), spacing: PlatformLayout.posterWidth > 150 ? 28 : 14)] }
+    private var useSplitNavigation: Bool {
+        #if os(tvOS)
+        false
+        #else
+        horizontalSizeClass == .regular
+        #endif
+    }
 
     var body: some View {
         Group {
-            if horizontalSizeClass == .regular {
+            if useSplitNavigation {
                 NavigationSplitView {
                     List(selection: $selectedCategoryID) {
                         Toggle("Favoriten", isOn: $favoritesOnly)
@@ -26,10 +36,19 @@ struct MoviesView: View {
                 }
             } else {
                 NavigationStack {
+                    #if os(tvOS)
+                    HStack(alignment: .top, spacing: 24) {
+                        TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
+                            .frame(width: 285)
+                        movieGrid
+                    }
+                    .padding(.horizontal, 42)
+                    #else
                     VStack(spacing: 0) {
                         CategoryChips(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
                         movieGrid
                     }
+                    #endif
                 }
             }
         }
@@ -40,8 +59,14 @@ struct MoviesView: View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(filtered) { movie in
+                    #if os(tvOS)
+                    Button { selectedMovie = movie } label: { MovieCard(movie: movie) }
+                        .buttonStyle(GuevenCardButtonStyle())
+                        .contentShape(Rectangle())
+                    #else
                     NavigationLink { MovieDetailView(movie: movie) } label: { MovieCard(movie: movie) }
                         .buttonStyle(GuevenCardButtonStyle())
+                    #endif
                 }
             }
             .padding()
@@ -50,7 +75,40 @@ struct MoviesView: View {
             guard store.settings.preloadImages else { return }
             await ImageCache.shared.prefetch(filtered.prefix(24).compactMap(\.posterURL), maxPixelSize: 500)
         }
+        #if os(tvOS)
+        .navigationDestination(item: $selectedMovie) { movie in MovieDetailView(movie: movie) }
+        #endif
+        #if os(tvOS)
+        .safeAreaInset(edge: .top) {
+            if showSearch {
+                TextField("Filme suchen", text: $searchText)
+                    .compatibleRoundedTextField()
+                    .focused($searchFieldFocused)
+                    .padding(.horizontal, 80)
+                    .padding(.top, 8)
+            } else {
+                Button {
+                    showSearch = true
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        searchFieldFocused = true
+                    }
+                } label: {
+                    Label("Filme suchen", systemImage: "magnifyingglass")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Brand.yellow, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 80)
+                .padding(.top, 8)
+            }
+        }
+        #else
         .searchable(text: $searchText, prompt: "Filme suchen")
+        #endif
         .navigationTitle(selectedCategoryName)
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "film", title: "Keine Filme", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
@@ -75,6 +133,43 @@ struct MoviesView: View {
     }
 }
 
+
+#if os(tvOS)
+struct TVLibrarySidebar: View {
+    let categories: [MediaCategory]
+    @Binding var selectedID: String?
+    @Binding var favoritesOnly: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 7) {
+                Button {
+                    selectedID = nil
+                    favoritesOnly = false
+                } label: { Label("Alle", systemImage: "square.grid.2x2") }
+                .buttonStyle(TVRowButtonStyle(selected: selectedID == nil && !favoritesOnly))
+                Button {
+                    favoritesOnly = true
+                    selectedID = nil
+                } label: { Label("Favoriten", systemImage: "heart.fill") }
+                .buttonStyle(TVRowButtonStyle(selected: favoritesOnly))
+                ForEach(categories) { category in
+                    Button {
+                        selectedID = category.id
+                        favoritesOnly = false
+                    } label: {
+                        Label(category.name, systemImage: category.locked ? "lock" : "folder")
+                    }
+                    .buttonStyle(TVRowButtonStyle(selected: selectedID == category.id))
+                }
+            }
+            .padding(8)
+        }
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+}
+#endif
+
 struct MovieCard: View {
     @EnvironmentObject private var store: AppStore
     let movie: Movie
@@ -87,11 +182,16 @@ struct MovieCard: View {
                     ProgressBar(fraction: progress.fraction).padding(5)
                 }
             }
-            Text(movie.name).font(.caption.weight(.semibold)).lineLimit(2)
-            HStack {
-                if let year = movie.year { Text(year).font(.caption2).foregroundStyle(.secondary) }
-                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").font(.caption2).foregroundStyle(.yellow) }
+            Text(movie.name)
+                .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                if let year = movie.year { Text(year).foregroundStyle(.secondary) }
+                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
             }
+            .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+            .lineLimit(1)
             BadgeRow(badges: movie.badges)
         }
     }
@@ -101,24 +201,32 @@ struct MovieDetailView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accentPalette) private var accent
     @EnvironmentObject private var player: PlaybackManager
+    #if os(tvOS)
+    @Namespace private var defaultFocus
+    #endif
     let movie: Movie
+
+    private var currentMovie: Movie {
+        store.movies.first(where: { $0.id == movie.id }) ?? movie
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ZStack(alignment: .bottomLeading) {
                     PosterImage(urlString: movie.backdropURL ?? movie.posterURL, aspect: 16/9, corner: 0)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: PlatformLayout.heroHeight)
+                        .clipped()
                         .opacity(0.8)
                     LinearGradient(colors: [.clear, Brand.background], startPoint: .top, endPoint: .bottom)
                     HStack(alignment: .bottom, spacing: 18) {
-                        PosterImage(urlString: movie.posterURL).frame(width: 132)
+                        PosterImage(urlString: movie.posterURL).frame(width: PlatformLayout.posterWidth * 0.78)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(movie.name).font(.largeTitle.weight(.bold)).lineLimit(2)
                             HStack {
                                 if let year = movie.year { Text(year) }
                                 if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
-                                if let duration = movie.durationSec { Text("\(duration / 60) Min.") }
+                                if let duration = mediaDurationText(seconds: movie.durationSec) { Text(duration) }
                             }
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -127,6 +235,8 @@ struct MovieDetailView: View {
                     }
                     .padding()
                 }
+                .frame(maxWidth: .infinity, minHeight: PlatformLayout.heroHeight, maxHeight: PlatformLayout.heroHeight, alignment: .bottomLeading)
+                .clipped()
                 HStack(spacing: 12) {
                     Button { play() } label: {
                         Label("Abspielen", systemImage: "play.fill")
@@ -135,8 +245,18 @@ struct MovieDetailView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(accent.primary)
                     .foregroundStyle(.black)
-                    Button(movie.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(movie: movie) }
+                    #if os(tvOS)
+                    .prefersDefaultFocus(in: defaultFocus)
+                    #endif
+                    #if os(tvOS)
+                    Button { store.toggleFavorite(movie: currentMovie) } label: {
+                        Label(currentMovie.favorite ? "Favorit entfernen" : "Favorit", systemImage: currentMovie.favorite ? "heart.slash" : "heart")
+                    }
+                    .buttonStyle(TVRowButtonStyle())
+                    #else
+                    Button(currentMovie.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(movie: currentMovie) }
                         .buttonStyle(.bordered)
+                    #endif
                 }
                 .padding(.horizontal)
                 if let progress = store.progress[PlaybackProgress.movieKey(movie.id)], progress.fraction > 0.02 {
@@ -160,20 +280,17 @@ struct MovieDetailView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(tvOS)
+        .focusScope(defaultFocus)
+        #endif
         .task { await store.enrichMovie(movie) }
     }
 
     private func play() {
         let key = PlaybackProgress.movieKey(movie.id)
-        player.play(PlaybackItem(
-            id: movie.id,
-            title: movie.name,
-            subtitle: movie.year,
-            streamURL: movie.streamURL,
-            accountID: movie.accountID,
-            contentKey: key,
-            startPosition: store.progress[key]?.position ?? 0
-        ))
+        var item = store.playbackItem(for: movie)
+        item.startPosition = store.progress[key]?.position ?? 0
+        player.play(item)
     }
 }
 
@@ -183,11 +300,21 @@ struct SeriesView: View {
     @State private var searchText = ""
     @State private var favoritesOnly = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    private let columns = [GridItem(.adaptive(minimum: 120), spacing: 14)]
+    @State private var showSearch = false
+    @State private var selectedSeries: Series?
+    @FocusState private var searchFieldFocused: Bool
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth), spacing: PlatformLayout.posterWidth > 150 ? 28 : 14)] }
+    private var useSplitNavigation: Bool {
+        #if os(tvOS)
+        false
+        #else
+        horizontalSizeClass == .regular
+        #endif
+    }
 
     var body: some View {
         Group {
-            if horizontalSizeClass == .regular {
+            if useSplitNavigation {
                 NavigationSplitView {
                     List(selection: $selectedCategoryID) {
                         Toggle("Favoriten", isOn: $favoritesOnly)
@@ -200,10 +327,19 @@ struct SeriesView: View {
                     seriesGrid
                 }
             } else {
+                #if os(tvOS)
+                HStack(alignment: .top, spacing: 24) {
+                    TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
+                        .frame(width: 285)
+                    seriesGrid
+                }
+                .padding(.horizontal, 42)
+                #else
                 VStack(spacing: 0) {
                     CategoryChips(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
                     seriesGrid
                 }
+                #endif
             }
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
@@ -213,8 +349,14 @@ struct SeriesView: View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(filtered) { show in
+                    #if os(tvOS)
+                    Button { selectedSeries = show } label: { SeriesCard(series: show) }
+                        .buttonStyle(GuevenCardButtonStyle())
+                        .contentShape(Rectangle())
+                    #else
                     NavigationLink { SeriesDetailView(series: show) } label: { SeriesCard(series: show) }
                         .buttonStyle(GuevenCardButtonStyle())
+                    #endif
                 }
             }
             .padding()
@@ -223,7 +365,40 @@ struct SeriesView: View {
             guard store.settings.preloadImages else { return }
             await ImageCache.shared.prefetch(filtered.prefix(24).compactMap(\.posterURL), maxPixelSize: 500)
         }
+        #if os(tvOS)
+        .navigationDestination(item: $selectedSeries) { series in SeriesDetailView(series: series) }
+        #endif
+        #if os(tvOS)
+        .safeAreaInset(edge: .top) {
+            if showSearch {
+                TextField("Serien suchen", text: $searchText)
+                    .compatibleRoundedTextField()
+                    .focused($searchFieldFocused)
+                    .padding(.horizontal, 80)
+                    .padding(.top, 8)
+            } else {
+                Button {
+                    showSearch = true
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        searchFieldFocused = true
+                    }
+                } label: {
+                    Label("Serien suchen", systemImage: "magnifyingglass")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Brand.yellow, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 80)
+                .padding(.top, 8)
+            }
+        }
+        #else
         .searchable(text: $searchText, prompt: "Serien suchen")
+        #endif
         .navigationTitle(selectedCategoryName)
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "tv.inset.filled", title: "Keine Serien", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
@@ -253,11 +428,16 @@ struct SeriesCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             PosterImage(urlString: series.posterURL)
-            Text(series.name).font(.caption.weight(.semibold)).lineLimit(2)
-            HStack {
-                if let year = series.year { Text(year).font(.caption2).foregroundStyle(.secondary) }
-                if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").font(.caption2).foregroundStyle(.yellow) }
+            Text(series.name)
+                .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                if let year = series.year { Text(year).foregroundStyle(.secondary) }
+                if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
             }
+            .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+            .lineLimit(1)
             BadgeRow(badges: series.badges)
         }
     }
@@ -268,10 +448,16 @@ struct SeriesDetailView: View {
     @Environment(\.accentPalette) private var accent
     @EnvironmentObject private var player: PlaybackManager
     let series: Series
+    private var currentSeries: Series {
+        store.series.first(where: { $0.id == series.id }) ?? series
+    }
     @State private var episodes: [Episode] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var selectedSeason: Int?
+    #if os(tvOS)
+    @Namespace private var defaultFocus
+    #endif
 
     var body: some View {
         ScrollView {
@@ -286,9 +472,19 @@ struct SeriesDetailView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(accent.primary)
                         .foregroundStyle(.black)
+                        #if os(tvOS)
+                        .prefersDefaultFocus(in: defaultFocus)
+                        #endif
                     }
-                    Button(series.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(series: series) }
+                    #if os(tvOS)
+                    Button { store.toggleFavorite(series: currentSeries) } label: {
+                        Label(currentSeries.favorite ? "Favorit entfernen" : "Favorit", systemImage: currentSeries.favorite ? "heart.slash" : "heart")
+                    }
+                    .buttonStyle(TVRowButtonStyle())
+                    #else
+                    Button(currentSeries.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(series: currentSeries) }
                         .buttonStyle(.bordered)
+                    #endif
                 }
                 .padding(.horizontal)
                 if let plot = series.plot, !plot.isEmpty {
@@ -306,6 +502,9 @@ struct SeriesDetailView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(tvOS)
+        .focusScope(defaultFocus)
+        #endif
         .task {
             async let enrichment: () = store.enrichSeries(series)
             async let episodesLoad: () = load()
@@ -315,10 +514,13 @@ struct SeriesDetailView: View {
 
     private var header: some View {
         ZStack(alignment: .bottomLeading) {
-            PosterImage(urlString: series.backdropURL ?? series.posterURL, aspect: 16/9, corner: 0).opacity(0.8)
+            PosterImage(urlString: series.backdropURL ?? series.posterURL, aspect: 16/9, corner: 0)
+                .frame(maxWidth: .infinity, maxHeight: PlatformLayout.heroHeight)
+                .clipped()
+                .opacity(0.8)
             LinearGradient(colors: [.clear, Brand.background], startPoint: .top, endPoint: .bottom)
             HStack(alignment: .bottom, spacing: 18) {
-                PosterImage(urlString: series.posterURL).frame(width: 132)
+                PosterImage(urlString: series.posterURL).frame(width: PlatformLayout.posterWidth * 0.78)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(series.name).font(.largeTitle.weight(.bold)).lineLimit(2)
                     HStack {
@@ -331,6 +533,8 @@ struct SeriesDetailView: View {
             }
             .padding()
         }
+        .frame(maxWidth: .infinity, minHeight: PlatformLayout.heroHeight, maxHeight: PlatformLayout.heroHeight, alignment: .bottomLeading)
+        .clipped()
     }
 
     private var seasons: [Int] {
@@ -415,8 +619,8 @@ struct EpisodeRow: View {
                     if let plot = episode.plot {
                         Text(plot).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     }
-                    if let duration = episode.durationSec {
-                        Text("\(duration / 60) Minuten").font(.caption2).foregroundStyle(.secondary)
+                    if let duration = episode.durationSec, duration > 0 {
+                        Text(mediaDurationText(seconds: duration) ?? "\(duration / 60) Minuten").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()

@@ -218,8 +218,8 @@ struct AccountDetailView: View {
                 Button("EPG jetzt laden") {
                     Task {
                         do {
-                            if !current.customEpgURL.isEmpty { try await store.importEPG(urlString: current.customEpgURL, shiftHours: current.epgShiftHours) }
-                            else { try await store.importEPGFromActiveXtream() }
+                            if !current.customEpgURL.isEmpty { try await store.importEPG(urlString: current.customEpgURL, shiftHours: current.epgShiftHours, accountID: current.id) }
+                            else { try await store.importEPG(account: current) }
                         } catch { store.lastError = error.localizedDescription }
                     }
                 }

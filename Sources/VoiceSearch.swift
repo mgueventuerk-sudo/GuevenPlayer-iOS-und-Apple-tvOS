@@ -41,6 +41,7 @@ final class SpeechSearchController: NSObject, ObservableObject {
     private func beginRecording() async throws {
         guard let recognizer, recognizer.isAvailable else {
             errorMessage = "Spracherkennung ist auf diesem Gerät nicht verfügbar"
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             return
         }
         let micGranted = await withCheckedContinuation { continuation in
@@ -61,6 +62,8 @@ final class SpeechSearchController: NSObject, ObservableObject {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             errorMessage = "Audioeingang ist nicht verfügbar"
+            self.request = nil
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             return
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in

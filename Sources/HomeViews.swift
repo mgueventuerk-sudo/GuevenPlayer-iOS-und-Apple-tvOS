@@ -196,28 +196,16 @@ struct HomeView: View {
 
     private func playMovie(_ movie: Movie, position: TimeInterval? = nil) {
         let saved = store.progress[PlaybackProgress.movieKey(movie.id)]
-        player.play(PlaybackItem(
-            id: movie.id,
-            title: movie.name,
-            subtitle: movie.year,
-            streamURL: movie.streamURL,
-            accountID: movie.accountID,
-            contentKey: PlaybackProgress.movieKey(movie.id),
-            startPosition: position ?? saved?.position ?? 0
-        ))
+        var item = store.playbackItem(for: movie)
+        item.startPosition = position ?? saved?.position ?? 0
+        player.play(item)
     }
 
     private func playEpisode(_ episode: Episode, position: TimeInterval? = nil) {
         let saved = store.progress[PlaybackProgress.episodeKey(episode.id)]
-        player.play(PlaybackItem(
-            id: episode.id,
-            title: episode.title,
-            subtitle: episode.code,
-            streamURL: episode.streamURL,
-            accountID: episode.accountID,
-            contentKey: PlaybackProgress.episodeKey(episode.id),
-            startPosition: position ?? saved?.position ?? 0
-        ))
+        var item = store.playbackItem(for: episode)
+        item.startPosition = position ?? saved?.position ?? 0
+        player.play(item)
     }
 }
 

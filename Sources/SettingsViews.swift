@@ -319,11 +319,12 @@ struct DeviationsView: View {
                 deviation("WireGuard/per-App-VPN", "iOS erfordert eine Network-Extension, Apple-Entitlement und signierte Distribution; im unsignierten Build nicht enthalten.")
                 deviation("Externe Player", "iOS erlaubt keine frei installierbaren Player-Engines wie LibVLC/ExoPlayer im selben Integrationsgrad; AVPlayer ist der Systempfad.")
                 deviation("Aufnahmen im Hintergrund", "Dauerhafte Hintergrund-Streamaufzeichnung ist durch iOS stark eingeschränkt; diese Version kann best-effort im Vordergrund aufzeichnen, aber nicht zuverlässig im Hintergrund.")
-                deviation("Android-TV-Fokus", "Die TV-Fokussteuerung ist Android-spezifisch; die iOS-Version verwendet Touch-Navigation und ist nicht für tvOS optimiert.")
+                deviation("Android-TV-Fokus", "Android-spezifische Launcher-Fokusintegration wird durch die native tvOS Focus Engine und Siri-Remote-Navigation ersetzt; die iOS-Version verwendet Touch-Navigation.")
                 deviation("Watch Next / Launcher", "Android-TV-Startleistenintegration existiert auf iOS nicht.")
                 deviation("Screenshot-Schutz", "Vollständiger Screenshot-Schutz ist auf iOS nicht zuverlässig erzwingbar.")
-                deviation("Picture-in-Picture", "Der eigene Player nutzt eine zuverlässige benutzerdefinierte Steuerung; systemweites PiP ist in dieser unsignierten Version nicht enthalten.")
+                deviation("Picture-in-Picture", "Systemweites PiP ist auf iOS über AVPictureInPictureController integriert, sofern das Gerät und die signierte Installation es zulassen; auf tvOS steht diese iOS-Funktion nicht zur Verfügung.")
                 deviation("HTTP-Streams", "HTTP bleibt nur für ausdrücklich freigegebene Zugänge aktiviert. Wegen dynamischer IPTV-Server muss ATS global geöffnet werden; HTTPS ist weiterhin die sichere Empfehlung.")
+                deviation("Backups auf tvOS", "tvOS stellt keine iOS-Datei-/Teilen-Picker bereit; verschlüsselte Backups sind daher aktuell auf iPhone und iPad verfügbar und auf tvOS bewusst ausgeblendet.")
             }
             Section("Umgesetzte Kernfunktionen") {
                 implemented("Xtream- und M3U-Zugänge mit Schnellwechsel und Verbindungsanzeige")

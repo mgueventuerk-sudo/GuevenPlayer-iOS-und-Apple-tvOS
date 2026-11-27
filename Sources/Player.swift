@@ -50,6 +50,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var subtitleTracks: [TrackChoice] = []
     @Published var selectedAudioTrackID: String?
     @Published var selectedSubtitleTrackID: String?
+    @Published var didReachEnd = false
 
     private var nextItem: PlaybackItem?
     private var autoAdvanceFired = false
@@ -71,6 +72,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var lastObservedProgressAt = Date()
     private var interventionCount = 0
     private var interventionTimes: [Date] = []
+    private var wasPlayingBeforeInterruption = false
     let pipState = PictureInPictureState()
     weak var store: AppStore?
 
@@ -92,6 +94,19 @@ final class PlaybackManager: NSObject, ObservableObject {
                 }
             }
             .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)
+            .sink { [weak self] note in
+                Task { @MainActor in
+                    guard let self, (note.object as? AVPlayerItem) == self.player?.currentItem else { return }
+                    self.handlePlaybackEnded()
+                }
+            }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .sink { [weak self] note in
+                Task { @MainActor in self?.handleAudioInterruption(note) }
+            }
+            .store(in: &cancellables)
     }
 
     func play(_ item: PlaybackItem) {
@@ -106,6 +121,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         lastObservedProgressAt = Date()
         autoIntroSkippedKey = nil
         autoAdvanceFired = false
+        didReachEnd = false
         audioTracks = []
         subtitleTracks = []
         selectedAudioTrackID = nil
@@ -114,7 +130,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         subtitleOptions = [:]
         audioGroup = nil
         subtitleGroup = nil
-        if nextItem == nil { nextItem = store?.nextPlaybackItem(after: item) }
+        nextItem = store?.nextPlaybackItem(after: item)
         activateAudioSession()
         start(item)
     }
@@ -231,9 +247,13 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func configureTrackOptions(asset: AVURLAsset, item: PlaybackItem) {
-        func identifier(for option: AVMediaSelectionOption) -> String {
+        func identifier(for option: AVMediaSelectionOption, index: Int) -> String {
             let language = option.locale?.language.languageCode?.identifier ?? "und"
-            return language + "|" + option.displayName
+            return "\(index)|\(language)|\(option.displayName)"
+        }
+
+        func trackTitle(_ id: String) -> String {
+            id.components(separatedBy: "|").dropFirst(2).joined(separator: "|")
         }
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -242,8 +262,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             guard self.currentItem == item else { return }
             if let group = audioSelectionGroup {
                 self.audioGroup = group
-                self.audioOptions = Dictionary(uniqueKeysWithValues: group.options.map { (identifier(for: $0), $0) })
-                self.audioTracks = self.audioOptions.keys.sorted().map { TrackChoice(id: $0, title: $0.components(separatedBy: "|").dropFirst().joined(separator: "|")) }
+                self.audioOptions = Dictionary(uniqueKeysWithValues: group.options.enumerated().map { (identifier(for: $0.element, index: $0.offset), $0.element) })
+                self.audioTracks = self.audioOptions.keys.sorted().map { TrackChoice(id: $0, title: trackTitle($0).isEmpty ? $0 : trackTitle($0)) }
                 let key = item.contentKey + "|audio"
                 if let remembered = self.store?.settings.trackSelections[key], self.audioOptions[remembered] != nil {
                     self.selectAudioTrack(id: remembered, persist: false)
@@ -251,8 +271,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
             if let group = subtitleSelectionGroup {
                 self.subtitleGroup = group
-                self.subtitleOptions = Dictionary(uniqueKeysWithValues: group.options.map { (identifier(for: $0), $0) })
-                self.subtitleTracks = self.subtitleOptions.keys.sorted().map { TrackChoice(id: $0, title: $0.components(separatedBy: "|").dropFirst().joined(separator: "|")) }
+                self.subtitleOptions = Dictionary(uniqueKeysWithValues: group.options.enumerated().map { (identifier(for: $0.element, index: $0.offset), $0.element) })
+                self.subtitleTracks = self.subtitleOptions.keys.sorted().map { TrackChoice(id: $0, title: trackTitle($0).isEmpty ? $0 : trackTitle($0)) }
                 let key = item.contentKey + "|subtitle"
                 if let remembered = self.store?.settings.trackSelections[key] {
                     self.selectSubtitleTrack(id: remembered.isEmpty ? nil : remembered, persist: false)
@@ -287,11 +307,20 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func pause() {
+        playbackGeneration += 1
+        retryTask?.cancel()
+        retryTask = nil
         player?.pause()
         isPlaying = false
+        isBuffering = false
+        recoveryMessage = nil
     }
 
     func resume() {
+        if didReachEnd, currentItem?.isLive == false {
+            didReachEnd = false
+            seek(to: 0)
+        }
         player?.play()
         player?.rate = playbackRate
         isPlaying = true
@@ -373,8 +402,29 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func activateAudioSession() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.allowAirPlay])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.allowAirPlay])
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            store?.lastError = "Audioausgabe konnte nicht aktiviert werden: \(error.localizedDescription)"
+        }
+    }
+
+    private func handleAudioInterruption(_ note: Notification) {
+        guard let rawType = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+        switch type {
+        case .began:
+            wasPlayingBeforeInterruption = isPlaying
+            pause()
+        case .ended:
+            let rawOptions = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
+            if wasPlayingBeforeInterruption && options.contains(.shouldResume) { resume() }
+            wasPlayingBeforeInterruption = false
+        @unknown default:
+            break
+        }
     }
 
     private func tearDownPlayer() {
@@ -386,8 +436,16 @@ final class PlaybackManager: NSObject, ObservableObject {
         player = nil
     }
 
+    private func handlePlaybackEnded() {
+        guard let current = currentItem, !current.isLive else { return }
+        didReachEnd = true
+        isPlaying = false
+        isBuffering = false
+        store?.saveProgress(key: current.contentKey, position: max(duration, position), duration: duration, watched: true)
+    }
+
     private func handleStall() {
-        guard store?.settings.playbackSupervisor == true else { return }
+        guard isPlaying, store?.settings.playbackSupervisor == true else { return }
         recoveryMessage = "Stream stockt – Verbindung wird erneuert…"
         retryCurrent(reason: "stall")
     }
@@ -402,7 +460,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func retryCurrent(reason: String) {
-        guard let item = currentItem else { return }
+        guard let item = currentItem, isPlaying else { return }
         interventionTimes = interventionTimes.filter { Date().timeIntervalSince($0) < 60 }
         guard interventionCount < 6, interventionTimes.count < 3 else {
             errorMessage = "Der Stream bleibt trotz mehrerer automatischer Reparaturen instabil. Bitte später erneut versuchen oder eine andere Qualität wählen."
@@ -423,7 +481,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                guard let self, self.playbackGeneration == generation, self.currentItem == item else { return }
+                guard !Task.isCancelled, let self, self.playbackGeneration == generation, self.currentItem == item, self.isPlaying else { return }
                 self.tearDownPlayer()
                 self.currentItem = retryItem
                 self.start(retryItem)
@@ -505,6 +563,89 @@ struct SystemPlayerSurface: UIViewControllerRepresentable {
     }
 }
 
+enum PlayerControlFocus: Hashable {
+    case close, back15, playPause, forward15
+}
+
+
+#if os(tvOS)
+final class TVTransportControl: UIButton {
+    override var canBecomeFocused: Bool { true }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        coordinator.addCoordinatedAnimations({
+            self.backgroundColor = self.isFocused ? UIColor.white.withAlphaComponent(0.95) : UIColor.white.withAlphaComponent(0.14)
+            self.tintColor = self.isFocused ? .black : .white
+            self.transform = self.isFocused ? CGAffineTransform(scaleX: 1.08, y: 1.08) : .identity
+        }, completion: nil)
+    }
+}
+
+struct TVTransportButton: UIViewRepresentable {
+    final class Coordinator: NSObject {
+        var action: () -> Void = {}
+        @objc func performAction() { action() }
+    }
+
+    let systemImage: String
+    let label: String
+    let size: CGFloat
+    let action: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> TVTransportControl {
+        let button = TVTransportControl(type: .custom)
+        button.addTarget(context.coordinator, action: #selector(Coordinator.performAction), for: .primaryActionTriggered)
+        button.layer.cornerRadius = size / 2
+        button.clipsToBounds = true
+        button.backgroundColor = UIColor.white.withAlphaComponent(0.14)
+        button.tintColor = .white
+        button.accessibilityLabel = label
+        button.widthAnchor.constraint(equalToConstant: size).isActive = true
+        button.heightAnchor.constraint(equalToConstant: size).isActive = true
+        update(button)
+        return button
+    }
+
+    func updateUIView(_ uiView: TVTransportControl, context: Context) {
+        context.coordinator.action = action
+        uiView.accessibilityLabel = label
+        update(uiView)
+    }
+
+    private func update(_ button: TVTransportControl) {
+        let configuration = UIImage.SymbolConfiguration(pointSize: size * 0.43, weight: .bold)
+        button.setImage(UIImage(systemName: systemImage, withConfiguration: configuration), for: .normal)
+        button.setImage(UIImage(systemName: systemImage, withConfiguration: configuration), for: .focused)
+    }
+}
+#endif
+
+struct PlayerTransportButton: View {
+    let systemImage: String
+    let label: String
+    let size: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        #if os(tvOS)
+        TVTransportButton(systemImage: systemImage, label: label, size: size, action: action)
+            .frame(width: size, height: size)
+            .accessibilityLabel(label)
+        #else
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size * 0.58, weight: .bold))
+                .frame(width: size, height: size)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        #endif
+    }
+}
+
 struct PlayerView: View {
     @ObservedObject var manager: PlaybackManager
     @EnvironmentObject private var store: AppStore
@@ -514,6 +655,7 @@ struct PlayerView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var fillScreen = false
     @State private var showQuickZap = false
+    @FocusState private var transportFocus: PlayerControlFocus?
 
     private var useSystemPlayer: Bool {
         let isLive = manager.currentItem?.isLive == true
@@ -549,6 +691,7 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
                 Color.clear
                     .contentShape(Rectangle())
+                    .allowsHitTesting(!controlsVisible)
                     .onTapGesture { revealControls() }
                 if manager.isBuffering {
                     ProgressView()
@@ -559,6 +702,24 @@ struct PlayerView: View {
                     controls
                         .zIndex(10)
                         .allowsHitTesting(true)
+                } else {
+                    VStack {
+                        HStack {
+                            Button { manager.stop(); dismiss() } label: {
+                                Image(systemName: "xmark")
+                                    .font(.title2.weight(.semibold))
+                                    .padding(12)
+                                    .frame(width: 56, height: 56)
+                                    .background(.black.opacity(0.62), in: Circle())
+                                    .contentShape(Circle())
+                            }
+                            .accessibilityLabel("Schließen")
+                            Spacer()
+                        }
+                        .padding()
+                        Spacer()
+                    }
+                    .zIndex(11)
                 }
                 if showQuickZap {
                     QuickZapPanel(isPresented: $showQuickZap) { channel in
@@ -572,11 +733,21 @@ struct PlayerView: View {
         .statusBarHidden(true)
         #endif
         .onAppear { revealControls() }
+        .onChange(of: manager.didReachEnd) { _, ended in
+            if ended {
+                hideTask?.cancel()
+                controlsVisible = true
+            }
+        }
         #if os(tvOS)
         .onExitCommand {
             if showQuickZap { showQuickZap = false }
             else if controlsVisible { controlsVisible = false }
             else { manager.stop(); dismiss() }
+        }
+        .onPlayPauseCommand {
+            revealControls()
+            manager.toggle()
         }
         #endif
         .onDisappear { hideTask?.cancel() }
@@ -602,6 +773,7 @@ struct PlayerView: View {
                         .contentShape(Circle())
                 }
                 .accessibilityLabel("Schließen")
+                .focused($transportFocus, equals: .close)
                 VStack(alignment: .leading) {
                     Text(manager.currentItem?.title ?? "")
                         .font(.headline)
@@ -705,6 +877,7 @@ struct PlayerView: View {
             }
             .foregroundStyle(.white)
             .padding()
+            .tvFocusSection()
             Spacer()
             VStack(spacing: 14) {
                 if let recovery = manager.recoveryMessage {
@@ -714,7 +887,7 @@ struct PlayerView: View {
                         .padding(.vertical, 7)
                         .background(.orange.opacity(0.85), in: Capsule())
                 }
-                if store.settings.introSkipMode == "Button einblenden", manager.currentItem?.isLive == false, manager.duration > 0, manager.position < TimeInterval(90), manager.position < 10 {
+                if store.settings.introSkipMode == "Button einblenden", manager.currentItem?.isLive == false, manager.duration > TimeInterval(store.settings.introSkipSeconds + 30), manager.position < TimeInterval(90), manager.position < 10 {
                     Button { manager.skipIntro() } label: {
                         Label("Intro überspringen", systemImage: "forward.end.fill")
                             .font(.subheadline.weight(.bold))
@@ -725,25 +898,25 @@ struct PlayerView: View {
                     }
                 }
                 HStack(spacing: 24) {
-                    Button { manager.seek(by: -15) } label: {
-                        Image(systemName: "gobackward.15")
-                            .font(.title)
-                            .frame(width: 52, height: 52)
-                            .contentShape(Rectangle())
+                    PlayerTransportButton(systemImage: "gobackward.15", label: "15 Sekunden zurück", size: 52) {
+                        manager.seek(by: -15)
                     }
-                    Button { manager.toggle() } label: {
-                        Image(systemName: manager.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 42, weight: .bold))
-                            .frame(width: 64, height: 64)
-                            .contentShape(Rectangle())
+                    .focused($transportFocus, equals: .back15)
+                    if manager.isPlaying {
+                        PlayerTransportButton(systemImage: "pause.fill", label: "Wiedergabe pausieren", size: 64) {
+                            manager.pause()
+                        }
+                        .focused($transportFocus, equals: .playPause)
+                    } else {
+                        PlayerTransportButton(systemImage: "play.fill", label: "Wiedergabe fortsetzen", size: 64) {
+                            manager.resume()
+                        }
+                        .focused($transportFocus, equals: .playPause)
                     }
-                    .accessibilityLabel(manager.isPlaying ? "Wiedergabe pausieren" : "Wiedergabe fortsetzen")
-                    Button { manager.seek(by: 30) } label: {
-                        Image(systemName: "goforward.30")
-                            .font(.title)
-                            .frame(width: 52, height: 52)
-                            .contentShape(Rectangle())
+                    PlayerTransportButton(systemImage: "goforward.15", label: "15 Sekunden vor", size: 52) {
+                        manager.seek(by: 15)
                     }
+                    .focused($transportFocus, equals: .forward15)
                 }
                 .foregroundStyle(.white)
                 if let end = manager.sleepTimerEnd {
@@ -755,8 +928,14 @@ struct PlayerView: View {
                     HStack {
                         Text(manager.position.clockText)
                         #if os(tvOS)
-                        ProgressView(value: min(max(manager.position / max(manager.duration, 1), 0), 1))
-                            .tint(accent.primary)
+                        HStack(spacing: 12) {
+                            Button { manager.seek(by: -15) } label: { Image(systemName: "gobackward.15") }
+                                .accessibilityLabel("15 Sekunden zurück")
+                            ProgressView(value: min(max(manager.position / max(manager.duration, 1), 0), 1))
+                                .tint(accent.primary)
+                            Button { manager.seek(by: 15) } label: { Image(systemName: "goforward.15") }
+                                .accessibilityLabel("15 Sekunden vor")
+                        }
                         #else
                         Slider(value: Binding(get: { manager.position }, set: { manager.seek(to: $0) }), in: 0...max(manager.duration, 1))
                             .tint(accent.primary)
@@ -773,11 +952,15 @@ struct PlayerView: View {
             }
             .padding()
             .background(.linearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom))
+            .tvFocusSection()
         }
     }
 
     private func revealControls() {
         controlsVisible = true
+        #if os(tvOS)
+        if transportFocus == nil { transportFocus = .playPause }
+        #endif
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)

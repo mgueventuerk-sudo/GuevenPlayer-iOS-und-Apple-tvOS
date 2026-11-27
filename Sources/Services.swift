@@ -207,7 +207,7 @@ final class XtreamService: @unchecked Sendable {
                     categoryID: "\(account.id.uuidString):live.\(category)",
                     epgKey: stringValue(row["epg_channel_id"]),
                     catchupDays: intValue(row["tv_archive_duration"]) ?? 0,
-                    groupKey: name.normalizedMatchKey,
+                    groupKey: name.normalizedChannelGroupKey,
                     quality: name.qualityBadges.first,
                     listPosition: index
                 )
@@ -343,10 +343,12 @@ final class XtreamService: @unchecked Sendable {
         guard placeholder.hasPrefix("xt://") else { return placeholder }
         let trimmed = placeholder.replacingOccurrences(of: "xt://", with: "")
         let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 3, parts[0] == account.id.uuidString else { return nil }
-        let kind = parts[1]
-        let file = parts[2]
-        return "\(account.serverURL)/\(kind)/\(account.username.urlPathEncoded)/\(password.urlPathEncoded)/\(file)"
+        guard !parts.isEmpty, parts[0] == account.id.uuidString else { return nil }
+        if parts.count == 5, parts[1] == "timeshift" {
+            return "\(account.serverURL)/timeshift/\(account.username.urlPathEncoded)/\(password.urlPathEncoded)/\(parts[2])/\(parts[3])/\(parts[4])"
+        }
+        guard parts.count == 3 else { return nil }
+        return "\(account.serverURL)/\(parts[1])/\(account.username.urlPathEncoded)/\(password.urlPathEncoded)/\(parts[2])"
     }
 
     private func playerAPI(account: PlaylistAccount, password: String, action: String? = nil, extra: [String: String] = [:]) -> String {
@@ -612,7 +614,13 @@ final class TMDBService: @unchecked Sendable {
 }
 
 final class SportService: @unchecked Sendable {
-    private let session = URLSession(configuration: .ephemeral)
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 10
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }()
 
     func fetchEvents() async -> [SportEvent] {
         var all: [SportEvent] = []

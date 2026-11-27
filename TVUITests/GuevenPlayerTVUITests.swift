@@ -13,7 +13,7 @@ final class GuevenPlayerTVUITests: XCTestCase {
     func testHomeShowsLibraryAndFocusableTabs() {
         let app = launchApp()
         XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["2 Sender"].exists)
+        XCTAssertTrue(app.staticTexts["1 Sender"].exists)
         XCTAssertTrue(app.staticTexts["1 Film"].exists)
         XCTAssertTrue(app.staticTexts["Weiterschauen"].exists)
         XCTAssertTrue(app.buttons["Live-TV"].exists || app.tabBars.buttons["Live-TV"].exists)
@@ -25,7 +25,7 @@ final class GuevenPlayerTVUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
         XCUIRemote.shared.press(.right)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Demo Sender HD"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Demo Sender UHD"].waitForExistence(timeout: 8))
 
         app.terminate()
         app.launch()
@@ -34,6 +34,29 @@ final class GuevenPlayerTVUITests: XCTestCase {
         XCUIRemote.shared.press(.right)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.staticTexts["TV-Guide"].waitForExistence(timeout: 8))
+    }
+
+
+    @MainActor
+    func testLiveEntryDoesNotOpenSearchKeyboard() {
+        let app = launchApp()
+        XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
+        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Demo Sender UHD"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.textFields["Sender suchen"].exists)
+    }
+
+    @MainActor
+    func testGuideDayButtonsAreReadable() {
+        let app = launchApp()
+        XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
+        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["TV-Guide"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Vorheriger Tag"].exists)
+        XCTAssertTrue(app.buttons["Nächster Tag"].exists)
     }
 
     @MainActor

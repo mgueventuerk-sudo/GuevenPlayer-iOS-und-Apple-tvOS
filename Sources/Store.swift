@@ -6,9 +6,28 @@ import UserNotifications
 import AVFoundation
 
 enum PersistedSection: Hashable, Sendable {
-    case accounts, settings, categories, channels, movies, series, episodes, epg, recordings, reminders, progress, favorites
+    case accounts, settings, categories, channels, movies, series, episodes, epg, recordings, reminders, progress, favorites, watchCounts
 
-    static let all: [PersistedSection] = [.accounts, .settings, .categories, .channels, .movies, .series, .episodes, .epg, .recordings, .reminders, .progress, .favorites]
+    static let all: [PersistedSection] = [.accounts, .settings, .categories, .channels, .movies, .series, .episodes, .epg, .recordings, .reminders, .progress, .favorites, .watchCounts]
+}
+
+final class TimeoutResumeBox<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T?, Never>?
+
+    func setContinuation(_ continuation: CheckedContinuation<T?, Never>) {
+        lock.lock()
+        self.continuation = continuation
+        lock.unlock()
+    }
+
+    func resume(_ value: T?) {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume(returning: value)
+    }
 }
 
 @MainActor
@@ -29,6 +48,7 @@ final class AppStore: ObservableObject {
     @Published var recordings: [RecordingItem] = []
     @Published var reminders: [ReminderItem] = []
     @Published var progress: [String: PlaybackProgress] = [:]
+    @Published var watchCounts: [String: Int] = [:]
     @Published var favoriteKeys: Set<String> = []
     @Published var isImporting = false
     @Published var importMessage = ""
@@ -52,6 +72,7 @@ final class AppStore: ObservableObject {
     private var visibleChannelsCache: [Channel]?
     private var visibleMoviesCache: [Movie]?
     private var visibleSeriesCache: [Series]?
+    private var normalizedTextCache: [String: String] = [:]
 
     private func invalidateDerivedCaches() {
         visibleChannelsCache = nil
@@ -132,7 +153,7 @@ final class AppStore: ObservableObject {
             }
         var bestByGroup: [String: Channel] = [:]
         for channel in filtered {
-            let key = channel.groupKey.isEmpty ? channel.id : channel.categoryID + "|" + channel.groupKey
+            let key = channel.categoryID + "|" + channel.name.normalizedChannelGroupKey
             if let existing = bestByGroup[key] {
                 if qualityRank(channel.name) > qualityRank(existing.name) || (qualityRank(channel.name) == qualityRank(existing.name) && channel.listPosition < existing.listPosition) {
                     bestByGroup[key] = channel
@@ -141,7 +162,14 @@ final class AppStore: ObservableObject {
                 bestByGroup[key] = channel
             }
         }
-        let result = bestByGroup.values.sorted { lhs, rhs in
+        let result = bestByGroup.values.map { representative -> Channel in
+            var copy = representative
+            let key = representative.name.normalizedChannelGroupKey
+            let siblings = filtered.filter { $0.categoryID == representative.categoryID && $0.name.normalizedChannelGroupKey == key }
+            copy.favorite = siblings.contains { $0.favorite || favoriteKeys.contains($0.id) }
+            copy.lastWatchedAt = siblings.compactMap(\.lastWatchedAt).max()
+            return copy
+        }.sorted { lhs, rhs in
             if lhs.listPosition >= 0 && rhs.listPosition >= 0 { return lhs.listPosition < rhs.listPosition }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
@@ -262,6 +290,7 @@ final class AppStore: ObservableObject {
         movies.removeAll { $0.accountID == account.id }
         series.removeAll { $0.accountID == account.id }
         episodes.removeAll { $0.accountID == account.id }
+        epgPrograms.removeAll { $0.accountID == account.id }
         KeychainStore.delete(account.credentialKey)
         if settings.activePlaylistID == account.id { settings.activePlaylistID = accounts.first?.id }
         save()
@@ -323,7 +352,7 @@ final class AppStore: ObservableObject {
             }
             if !result.warnings.isEmpty { lastError = result.warnings.joined(separator: "\n") }
             if !account.customEpgURL.isEmpty {
-                try await importEPG(urlString: account.customEpgURL, shiftHours: account.epgShiftHours)
+                try await importEPG(urlString: account.customEpgURL, shiftHours: account.epgShiftHours, accountID: account.id)
             }
         } else {
             try await importM3U(account: account)
@@ -411,7 +440,7 @@ final class AppStore: ObservableObject {
                     catchupType: entry.catchupType,
                     catchupSource: entry.catchupSource,
                     headers: entry.headers,
-                    groupKey: entry.name.normalizedMatchKey,
+                    groupKey: entry.name.normalizedChannelGroupKey,
                     quality: entry.name.qualityBadges.first,
                     listPosition: index
                 ))
@@ -430,7 +459,8 @@ final class AppStore: ObservableObject {
                     durationSec: nil,
                     remoteID: "",
                     categoryID: categoryID(for: .movie, group: entry.group),
-                    badges: entry.name.qualityBadges
+                    badges: entry.name.qualityBadges,
+                    headers: entry.headers
                 ))
             case .series:
                 let info = M3uClassifier.seriesInfo(entry.name) ?? M3uSeriesInfo(seriesName: entry.name, season: 1, episode: episodeRows.count + 1)
@@ -463,7 +493,8 @@ final class AppStore: ObservableObject {
                     imageURL: entry.logo,
                     plot: nil,
                     durationSec: nil,
-                    containerExtension: M3uClassifier.fileExtension(entry.url)
+                    containerExtension: M3uClassifier.fileExtension(entry.url),
+                    headers: entry.headers
                 ))
             }
         }
@@ -474,12 +505,15 @@ final class AppStore: ObservableObject {
         }
         let epgURL = headerEPG?.isEmpty == false ? headerEPG : (account.customEpgURL.isEmpty ? nil : account.customEpgURL)
         if let epgURL {
-            try await importEPG(urlString: epgURL, shiftHours: account.epgShiftHours)
+            try await importEPG(urlString: epgURL, shiftHours: account.epgShiftHours, accountID: account.id)
         }
     }
 
-    func importEPG(urlString: String, shiftHours: Int = 0) async throws {
+    func importEPG(urlString: String, shiftHours: Int = 0, accountID: UUID? = nil) async throws {
         guard let url = URL(string: urlString) else { return }
+        if let accountID, let account = accounts.first(where: { $0.id == accountID }), url.isInsecureHTTP && !account.allowInsecureHTTP {
+            throw AppError.network("HTTP ist für diesen Zugang gesperrt")
+        }
         var request = URLRequest(url: url)
         request.timeoutInterval = 60
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -491,7 +525,15 @@ final class AppStore: ObservableObject {
         let result = await Task.detached(priority: .userInitiated) {
             XMLTVParser().parse(data: xmlData)
         }.value
-        epgPrograms = shift(result.programs, hours: shiftHours)
+        var imported = shift(result.programs, hours: shiftHours)
+        if let accountID {
+            imported = imported.map { var row = $0; row.accountID = accountID; return row }
+            epgPrograms.removeAll { $0.accountID == accountID }
+            epgPrograms.append(contentsOf: imported)
+        } else {
+            epgPrograms.removeAll { $0.accountID == nil }
+            epgPrograms.append(contentsOf: imported)
+        }
         save([.epg])
     }
 
@@ -506,15 +548,38 @@ final class AppStore: ObservableObject {
         }
     }
 
-    func importEPGFromActiveXtream() async throws {
-        guard let account = activeAccount, account.type == .xtream, let password = KeychainStore.get(account.credentialKey) else { return }
+    func importEPG(account: PlaylistAccount) async throws {
+        guard account.type == .xtream, let password = KeychainStore.get(account.credentialKey) else { return }
         let data = try await xtream.downloadXMLTV(account: account, password: password)
         let xmlData = try GzipDecoder.decompress(data)
         let result = await Task.detached(priority: .userInitiated) {
             XMLTVParser().parse(data: xmlData)
         }.value
-        epgPrograms = shift(result.programs, hours: account.epgShiftHours)
+        let imported = shift(result.programs, hours: account.epgShiftHours).map { row -> EpgProgram in
+            var copy = row
+            copy.accountID = account.id
+            return copy
+        }
+        epgPrograms.removeAll { $0.accountID == account.id }
+        epgPrograms.append(contentsOf: imported)
         save([.epg])
+    }
+
+    func importEPGFromActiveXtream() async throws {
+        guard let account = activeAccount else { return }
+        try await importEPG(account: account)
+    }
+
+    func importEPGForVisibleAccounts() async throws {
+        if settings.showAllAccounts {
+            var firstError: Error?
+            for account in accounts where account.type == .xtream {
+                do { try await importEPG(account: account) } catch { firstError = firstError ?? error }
+            }
+            if let firstError { throw firstError }
+        } else {
+            try await importEPGFromActiveXtream()
+        }
     }
 
     func enrichMovie(_ movie: Movie) async {
@@ -591,8 +656,22 @@ final class AppStore: ObservableObject {
             accountID: channel.accountID,
             contentKey: PlaybackProgress.channelKey(channel.id),
             isLive: true,
-            headers: channel.headers,
+            headers: preferred.headers,
             fallbackStreamURLs: fallbackStreamURLs(for: preferred)
+        )
+    }
+
+    func playbackItem(for movie: Movie) -> PlaybackItem {
+        let key = PlaybackProgress.movieKey(movie.id)
+        return PlaybackItem(
+            id: movie.id,
+            title: movie.name,
+            subtitle: movie.year,
+            streamURL: movie.streamURL,
+            accountID: movie.accountID,
+            contentKey: key,
+            startPosition: progress[key]?.position ?? 0,
+            headers: movie.headers
         )
     }
 
@@ -607,6 +686,7 @@ final class AppStore: ObservableObject {
             accountID: episode.accountID,
             contentKey: key,
             startPosition: progress[key]?.position ?? 0,
+            headers: episode.headers,
             seriesID: episode.seriesID,
             season: episode.season,
             episode: episode.episode
@@ -621,7 +701,8 @@ final class AppStore: ObservableObject {
     }
 
     func variants(for channel: Channel) -> [Channel] {
-        channels.filter { $0.accountID == channel.accountID && $0.categoryID == channel.categoryID && ($0.groupKey == channel.groupKey || $0.id == channel.id) }
+        let key = channel.name.normalizedChannelGroupKey
+        return channels.filter { $0.accountID == channel.accountID && $0.categoryID == channel.categoryID && ($0.name.normalizedChannelGroupKey == key || $0.id == channel.id) }
             .sorted { qualityRank($0.name) > qualityRank($1.name) }
     }
 
@@ -663,38 +744,51 @@ final class AppStore: ObservableObject {
             guard let account = accounts.first(where: { $0.id == accountID }),
                   let password = KeychainStore.get(account.credentialKey),
                   let resolved = xtreamResolve(account: account, password: password, placeholder: streamURL),
-                  let url = URL(string: resolved) else { return nil }
+                  let url = URL(string: resolved),
+                  !url.isInsecureHTTP || account.allowInsecureHTTP else { return nil }
             return (url, [:])
         }
         guard let account = accounts.first(where: { $0.id == accountID }) else { return nil }
         let password = KeychainStore.get(account.credentialKey) ?? ""
         let revealed = revealCredentials(in: streamURL, username: account.username, password: password)
         guard let url = URL(string: revealed) else { return nil }
+        guard !url.isInsecureHTTP || account.allowInsecureHTTP else { return nil }
         let channel = channels.first { $0.streamURL == streamURL && $0.accountID == accountID }
         return (url, channel?.headers ?? [:])
     }
 
     private func xtreamResolve(account: PlaylistAccount, password: String, placeholder: String) -> String? {
-        guard placeholder.hasPrefix("xt://") else { return placeholder }
-        let trimmed = placeholder.replacingOccurrences(of: "xt://", with: "")
-        let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard parts[0] == account.id.uuidString else { return nil }
-        if parts.count == 5, parts[1] == "timeshift" {
-            return "\(account.serverURL)/timeshift/\(account.username.urlPathEncoded)/\(password.urlPathEncoded)/\(parts[2])/\(parts[3])/\(parts[4])"
-        }
-        guard parts.count == 3 else { return nil }
-        return "\(account.serverURL)/\(parts[1])/\(account.username.urlPathEncoded)/\(password.urlPathEncoded)/\(parts[2])"
+        xtream.resolveStreamURL(account: account, password: password, placeholder: placeholder)
+    }
+
+    private func epgStorageKey(accountID: UUID?, channelKey: String) -> String {
+        (accountID?.uuidString ?? "legacy") + "|" + channelKey
     }
 
     private func rebuildEPGIndex() {
-        epgIndex = Dictionary(grouping: epgPrograms, by: \.channelKey).mapValues { $0.sorted { $0.start < $1.start } }
-        epgNormalizedKeys = Dictionary(epgIndex.keys.map { ($0.normalizedMatchKey, $0) }, uniquingKeysWith: { first, _ in first })
+        epgIndex = Dictionary(grouping: epgPrograms, by: { epgStorageKey(accountID: $0.accountID, channelKey: $0.channelKey) }).mapValues { $0.sorted { $0.start < $1.start } }
+        epgNormalizedKeys = Dictionary(
+            epgPrograms.map { row in
+                let normalizedStorageKey = epgStorageKey(accountID: row.accountID, channelKey: row.channelKey.normalizedMatchKey)
+                let originalStorageKey = epgStorageKey(accountID: row.accountID, channelKey: row.channelKey)
+                return (normalizedStorageKey, originalStorageKey)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     private func epgRows(for channel: Channel) -> [EpgProgram] {
-        if let rows = epgIndex[channel.epgKey] { return rows }
-        guard let key = epgNormalizedKeys[channel.epgKey.normalizedMatchKey] else { return [] }
-        return epgIndex[key] ?? []
+        if let rows = epgIndex[epgStorageKey(accountID: channel.accountID, channelKey: channel.epgKey)] { return rows }
+        if let rows = epgIndex[epgStorageKey(accountID: nil, channelKey: channel.epgKey)] { return rows }
+        let normalizedKey = epgStorageKey(accountID: channel.accountID, channelKey: channel.epgKey.normalizedMatchKey)
+        if let storageKey = epgNormalizedKeys[normalizedKey], let rows = epgIndex[storageKey] { return rows }
+        let legacyNormalizedKey = epgStorageKey(accountID: nil, channelKey: channel.epgKey.normalizedMatchKey)
+        if let storageKey = epgNormalizedKeys[legacyNormalizedKey], let rows = epgIndex[storageKey] { return rows }
+        return []
+    }
+
+    func programs(for channel: Channel) -> [EpgProgram] {
+        epgRows(for: channel)
     }
 
     func nowNext(for channel: Channel) -> (now: EpgProgram?, next: EpgProgram?) {
@@ -704,22 +798,32 @@ final class AppStore: ObservableObject {
     }
 
     func guideRows(for date: Date = Date()) -> [(channel: Channel, programs: [EpgProgram])] {
-        visibleChannels.map { channel in
-            (channel, epgRows(for: channel).filter { $0.end > date.addingTimeInterval(-3600) && $0.start < date.addingTimeInterval(6 * 3600) })
+        let dayStart = Calendar.current.startOfDay(for: date)
+        let dayEnd = Calendar.current.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        return visibleChannels.map { channel in
+            (channel, epgRows(for: channel).filter { $0.end > dayStart && $0.start < dayEnd })
         }
+    }
+
+    private func cachedNormalized(_ value: String) -> String {
+        if let cached = normalizedTextCache[value] { return cached }
+        let normalized = value.normalizedSearchText
+        if normalizedTextCache.count > 20_000 { normalizedTextCache.removeAll(keepingCapacity: true) }
+        normalizedTextCache[value] = normalized
+        return normalized
     }
 
     func search(_ query: String) -> [SearchHit] {
         let q = query.normalizedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 2 else { return [] }
         var hits: [SearchHit] = []
-        for channel in visibleChannels where channel.name.normalizedSearchText.contains(q) {
+        for channel in visibleChannels where cachedNormalized(channel.name).contains(q) {
             hits.append(SearchHit(id: channel.id, type: .live, title: channel.name, imageURL: channel.logoURL, subtitle: accountName(channel.accountID), badges: channel.name.qualityBadges, rating: nil, accountID: channel.accountID, source: accountName(channel.accountID)))
         }
-        for movie in visibleMovies where movie.name.normalizedSearchText.contains(q) {
+        for movie in visibleMovies where cachedNormalized(movie.name).contains(q) {
             hits.append(SearchHit(id: movie.id, type: .movie, title: movie.name, imageURL: movie.posterURL, subtitle: [movie.year, accountName(movie.accountID)].compactMap { $0 }.joined(separator: " · "), badges: movie.badges, rating: movie.rating, accountID: movie.accountID, source: accountName(movie.accountID)))
         }
-        for show in visibleSeries where show.name.normalizedSearchText.contains(q) {
+        for show in visibleSeries where cachedNormalized(show.name).contains(q) {
             hits.append(SearchHit(id: show.id, type: .series, title: show.name, imageURL: show.posterURL, subtitle: [show.year, accountName(show.accountID)].compactMap { $0 }.joined(separator: " · "), badges: show.badges, rating: show.rating, accountID: show.accountID, source: accountName(show.accountID)))
         }
         return hits.sorted { lhs, rhs in
@@ -748,24 +852,29 @@ final class AppStore: ObservableObject {
     }
 
     func toggleFavorite(channel: Channel) {
-        guard let index = channels.firstIndex(where: { $0.id == channel.id }) else { return }
-        channels[index].favorite.toggle()
-        if channels[index].favorite { favoriteKeys.insert(channel.id) } else { favoriteKeys.remove(channel.id) }
-        save([.channels, .favorites])
+        let groupKey = channel.name.normalizedChannelGroupKey
+        let siblings = channels.filter { $0.accountID == channel.accountID && $0.categoryID == channel.categoryID && $0.name.normalizedChannelGroupKey == groupKey }
+        let currentlyFavorite = siblings.contains { $0.favorite || favoriteKeys.contains($0.id) }
+        for sibling in siblings {
+            guard let index = channels.firstIndex(where: { $0.id == sibling.id }) else { continue }
+            channels[index].favorite = !currentlyFavorite && sibling.id == channel.id
+            if channels[index].favorite { favoriteKeys.insert(sibling.id) } else { favoriteKeys.remove(sibling.id) }
+        }
+        save([.favorites])
     }
 
     func toggleFavorite(movie: Movie) {
         guard let index = movies.firstIndex(where: { $0.id == movie.id }) else { return }
         movies[index].favorite.toggle()
         if movies[index].favorite { favoriteKeys.insert(movie.id) } else { favoriteKeys.remove(movie.id) }
-        save([.movies, .favorites])
+        save([.favorites])
     }
 
     func toggleFavorite(series: Series) {
         guard let index = self.series.firstIndex(where: { $0.id == series.id }) else { return }
         self.series[index].favorite.toggle()
         if self.series[index].favorite { favoriteKeys.insert(series.id) } else { favoriteKeys.remove(series.id) }
-        save([.series, .favorites])
+        save([.favorites])
     }
 
     func markChannelWatched(_ channel: Channel) {
@@ -775,7 +884,8 @@ final class AppStore: ObservableObject {
         if let index = channels.firstIndex(where: { $0.id == channel.id }) {
             channels[index].lastWatchedAt = Date()
         }
-        save([.channels, .settings])
+        watchCounts[channel.id, default: 0] += 1
+        save([.settings, .channels, .watchCounts])
     }
 
     func saveProgress(key: String, position: TimeInterval, duration: TimeInterval, watched: Bool = false) {
@@ -836,6 +946,7 @@ final class AppStore: ObservableObject {
     func processDueRecordings() {
         let now = Date()
         for recording in recordings where recording.state == "Geplant" && recording.scheduledStart <= now && recording.scheduledEnd > now {
+            guard recordingTasks[recording.id] == nil else { continue }
             guard let index = recordings.firstIndex(where: { $0.id == recording.id }) else { continue }
             recordings[index].state = "Läuft"
             save([.recordings])
@@ -844,14 +955,14 @@ final class AppStore: ObservableObject {
                 defer { self.recordingTasks[recording.id] = nil }
                 guard let accountID = recording.accountID,
                       let source = self.playbackURL(for: recording.sourceURL, accountID: accountID) else {
-                    self.finishRecording(recording, path: nil, state: "Fehlgeschlagen")
+                    self.finishRecording(recording, path: nil, state: "Fehlgeschlagen", errorMessage: "Stream-Adresse konnte nicht aufgelöst werden")
                     return
                 }
                 let result = await RecordingEngine.shared.record(url: source.url, headers: source.headers, title: recording.title, end: recording.scheduledEnd)
                 if Task.isCancelled {
-                    self.finishRecording(recording, path: nil, state: "Abgebrochen")
+                    self.finishRecording(recording, path: nil, state: "Abgebrochen", errorMessage: nil)
                 } else {
-                    self.finishRecording(recording, path: result.path, state: result.state)
+                    self.finishRecording(recording, path: result.path, state: result.state, errorMessage: result.error)
                 }
             }
             recordingTasks[recording.id] = task
@@ -883,11 +994,23 @@ final class AppStore: ObservableObject {
         save([.reminders])
     }
 
-    private func finishRecording(_ recording: RecordingItem, path: String?, state: String) {
+    private func finishRecording(_ recording: RecordingItem, path: String?, state: String, errorMessage: String?) {
         guard let index = recordings.firstIndex(where: { $0.id == recording.id }) else { return }
         recordings[index].localPath = path
         recordings[index].state = state
+        recordings[index].errorMessage = errorMessage
         save([.recordings])
+    }
+
+    func processDueReminders() {
+        #if os(tvOS)
+        let now = Date()
+        let due = reminders.filter { $0.fireDate <= now }.sorted { $0.fireDate < $1.fireDate }
+        guard let first = due.first else { return }
+        reminders.removeAll { $0.id == first.id }
+        lastError = "Erinnerung: \(first.title)"
+        save([.reminders])
+        #endif
     }
 
     func refreshConnectionStatuses() async {
@@ -906,10 +1029,27 @@ final class AppStore: ObservableObject {
     func refreshSportIfNeeded(force: Bool = false) async {
         guard settings.onlineExtras && settings.sportGuide else { return }
         guard force || sportEvents.isEmpty else { return }
+        guard !isLoadingSport else { return }
         isLoadingSport = true
         defer { isLoadingSport = false }
-        let rows = await sport.fetchEvents()
+        let service = sport
+        let rows = await withTimeout(seconds: 12) { await service.fetchEvents() } ?? []
         sportEvents = rows.filter { settings.sportLeagues.contains(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
+    }
+
+    nonisolated private func withTimeout<T: Sendable>(seconds: UInt64, operation: @escaping @Sendable () async -> T) async -> T? {
+        let box = TimeoutResumeBox<T>()
+        return await withCheckedContinuation { continuation in
+            box.setContinuation(continuation)
+            Task.detached {
+                let value = await operation()
+                box.resume(value)
+            }
+            Task.detached {
+                try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+                box.resume(nil)
+            }
+        }
     }
 
     func matchingChannels(for event: SportEvent) -> [Channel] {
@@ -918,7 +1058,7 @@ final class AppStore: ObservableObject {
         let tokens = hint.components(separatedBy: separators)
             .flatMap { $0.components(separatedBy: .whitespaces) }
             .map { $0.trimmingCharacters(in: .punctuationCharacters).lowercased() }
-            .filter { $0.count >= 4 && !["hd", "uhd", "live"].contains($0) }
+            .filter { $0.count >= 3 && !["hd", "uhd", "live"].contains($0) }
         guard !tokens.isEmpty else { return [] }
         return visibleChannels.filter { channel in
             let name = channel.name.lowercased()
@@ -1011,6 +1151,7 @@ final class AppStore: ObservableObject {
             if sections.contains(.recordings) { try writeJSON(recordings, name: "recordings.json") }
             if sections.contains(.reminders) { try writeJSON(reminders, name: "reminders.json") }
             if sections.contains(.progress) { try writeJSON(progress, name: "progress.json") }
+            if sections.contains(.watchCounts) { try writeJSON(watchCounts, name: "watchCounts.json") }
             if sections.contains(.favorites) { try writeJSON(Array(favoriteKeys), name: "favorites.json") }
         } catch {
             dirtySections.formUnion(sections)
@@ -1031,26 +1172,54 @@ final class AppStore: ObservableObject {
         recordings = readJSON([RecordingItem].self, name: "recordings.json") ?? []
         reminders = readJSON([ReminderItem].self, name: "reminders.json") ?? []
         progress = readJSON([String: PlaybackProgress].self, name: "progress.json") ?? [:]
+        watchCounts = readJSON([String: Int].self, name: "watchCounts.json") ?? [:]
         favoriteKeys = Set(readJSON([String].self, name: "favorites.json") ?? [])
+        channels = channels.map { var row = $0; row.favorite = favoriteKeys.contains(row.id); return row }
+        movies = movies.map { var row = $0; row.favorite = favoriteKeys.contains(row.id); return row }
+        series = series.map { var row = $0; row.favorite = favoriteKeys.contains(row.id); return row }
         categoryIndex = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         rebuildEPGIndex()
     }
 
+    private func storageFolder() -> URL {
+        #if os(tvOS)
+        let base = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fileManager.temporaryDirectory
+        return base.appendingPathComponent("GuevenPlayer", isDirectory: true)
+        #else
+        return fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fileManager.temporaryDirectory
+        #endif
+    }
+
+    private func legacyStorageFolder() -> URL? {
+        fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    }
+
     private func storeURL(_ name: String) -> URL {
-        guard let folder = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-            return fileManager.temporaryDirectory.appendingPathComponent(name)
-        }
-        try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appendingPathComponent(name)
+        storageFolder().appendingPathComponent(name)
     }
 
     private func writeJSON<T: Encodable>(_ value: T, name: String) throws {
+        let folder = storageFolder()
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: nil)
         let data = try JSONEncoder.gueven.encode(value)
-        try data.write(to: storeURL(name), options: .atomic)
+        let url = folder.appendingPathComponent(name)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            try data.write(to: url, options: [])
+        }
     }
 
     private func readJSON<T: Decodable>(_ type: T.Type, name: String) -> T? {
-        guard let data = try? Data(contentsOf: storeURL(name)) else { return nil }
-        return try? JSONDecoder.gueven.decode(T.self, from: data)
+        if let data = try? Data(contentsOf: storeURL(name)) {
+            return try? JSONDecoder.gueven.decode(T.self, from: data)
+        }
+        #if os(tvOS)
+        if let legacy = legacyStorageFolder()?.appendingPathComponent(name),
+           let data = try? Data(contentsOf: legacy) {
+            return try? JSONDecoder.gueven.decode(T.self, from: data)
+        }
+        #endif
+        return nil
     }
 }

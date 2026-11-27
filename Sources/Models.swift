@@ -93,7 +93,45 @@ struct Movie: Identifiable, Codable, Hashable, Sendable {
     var remoteID: String
     var categoryID: String
     var badges: [String] = []
+    var headers: [String: String] = [:]
     var favorite: Bool = false
+
+    init(id: String, accountID: UUID, name: String, posterURL: String?, backdropURL: String?, rating: Double?, year: String?, streamURL: String, plot: String?, durationSec: Int?, remoteID: String, categoryID: String, badges: [String] = [], headers: [String: String] = [:], favorite: Bool = false) {
+        self.id = id
+        self.accountID = accountID
+        self.name = name
+        self.posterURL = posterURL
+        self.backdropURL = backdropURL
+        self.rating = rating
+        self.year = year
+        self.streamURL = streamURL
+        self.plot = plot
+        self.durationSec = durationSec
+        self.remoteID = remoteID
+        self.categoryID = categoryID
+        self.badges = badges
+        self.headers = headers
+        self.favorite = favorite
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        accountID = try container.decode(UUID.self, forKey: .accountID)
+        name = try container.decode(String.self, forKey: .name)
+        posterURL = try container.decodeIfPresent(String.self, forKey: .posterURL)
+        backdropURL = try container.decodeIfPresent(String.self, forKey: .backdropURL)
+        rating = try container.decodeIfPresent(Double.self, forKey: .rating)
+        year = try container.decodeIfPresent(String.self, forKey: .year)
+        streamURL = try container.decode(String.self, forKey: .streamURL)
+        plot = try container.decodeIfPresent(String.self, forKey: .plot)
+        durationSec = try container.decodeIfPresent(Int.self, forKey: .durationSec)
+        remoteID = try container.decode(String.self, forKey: .remoteID)
+        categoryID = try container.decode(String.self, forKey: .categoryID)
+        badges = try container.decodeIfPresent([String].self, forKey: .badges) ?? []
+        headers = try container.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
+        favorite = try container.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+    }
 }
 
 struct Series: Identifiable, Codable, Hashable, Sendable {
@@ -123,12 +161,45 @@ struct Episode: Identifiable, Codable, Hashable, Sendable {
     var plot: String?
     var durationSec: Int?
     var containerExtension: String = "mp4"
+    var headers: [String: String] = [:]
 
     var code: String { String(format: "S%02dE%02d", season, episode) }
+
+    init(id: String, accountID: UUID, seriesID: String, season: Int, episode: Int, title: String, streamURL: String, imageURL: String?, plot: String?, durationSec: Int?, containerExtension: String = "mp4", headers: [String: String] = [:]) {
+        self.id = id
+        self.accountID = accountID
+        self.seriesID = seriesID
+        self.season = season
+        self.episode = episode
+        self.title = title
+        self.streamURL = streamURL
+        self.imageURL = imageURL
+        self.plot = plot
+        self.durationSec = durationSec
+        self.containerExtension = containerExtension
+        self.headers = headers
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        accountID = try container.decode(UUID.self, forKey: .accountID)
+        seriesID = try container.decode(String.self, forKey: .seriesID)
+        season = try container.decode(Int.self, forKey: .season)
+        episode = try container.decode(Int.self, forKey: .episode)
+        title = try container.decode(String.self, forKey: .title)
+        streamURL = try container.decode(String.self, forKey: .streamURL)
+        imageURL = try container.decodeIfPresent(String.self, forKey: .imageURL)
+        plot = try container.decodeIfPresent(String.self, forKey: .plot)
+        durationSec = try container.decodeIfPresent(Int.self, forKey: .durationSec)
+        containerExtension = try container.decodeIfPresent(String.self, forKey: .containerExtension) ?? "mp4"
+        headers = try container.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
+    }
 }
 
 struct EpgProgram: Identifiable, Codable, Hashable, Sendable {
     var id: String
+    var accountID: UUID? = nil
     var channelKey: String
     var title: String
     var description: String?
@@ -212,6 +283,7 @@ struct RecordingItem: Identifiable, Codable, Hashable, Sendable {
     var scheduledEnd: Date
     var createdAt: Date = Date()
     var state: String = "Geplant"
+    var errorMessage: String? = nil
 }
 
 struct ReminderItem: Identifiable, Codable, Hashable, Sendable {
