@@ -833,6 +833,12 @@ final class SportService: @unchecked Sendable {
         return all.sorted { $0.start < $1.start }
     }
 
+    /// „…/sports/soccer/ger.1/scoreboard“ → „espn:soccer/ger.1“.
+    static func espnKey(_ urlString: String) -> String? {
+        guard let from = urlString.range(of: "/sports/"), let to = urlString.range(of: "/scoreboard") else { return nil }
+        return "espn:" + String(urlString[from.upperBound..<to.lowerBound])
+    }
+
     private func fetchScoreboard(_ urlString: String) async -> [SportEvent] {
         guard let url = URL(string: urlString), let data = try? await session.data(from: url).0,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -865,7 +871,8 @@ final class SportService: @unchecked Sendable {
                 status: status,
                 channelHint: broadcast,
                 homeScore: home?["score"] as? String,
-                awayScore: away?["score"] as? String
+                awayScore: away?["score"] as? String,
+                leagueKey: Self.espnKey(urlString)
             )
         }
     }

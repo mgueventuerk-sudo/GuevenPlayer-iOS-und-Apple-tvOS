@@ -1302,11 +1302,17 @@ final class AppStore: ObservableObject {
     /// Sicherste Zuordnung zuerst (Port von ChannelEventMatcher): Sendername der Quelle (85), EPG ±45 min mit beiden Teams (80).
     /// Im Zweifel keine Zuordnung – ein falscher Sender ist schlimmer als keiner.
     func matchingChannels(for event: SportEvent) -> [Channel] {
-        let channels = visibleChannels
+        scoredChannels(for: event).map(\.channel)
+    }
+
+    /// Kanäle mit Herkunft der Zuordnung, sicherste zuerst; Funde unter der Anzeigegrenze fehlen.
+    func scoredChannels(for event: SportEvent) -> [(channel: Channel, source: MatchSource)] {
         let from = event.start.addingTimeInterval(-SportMatching.window)
         let to = event.start.addingTimeInterval(SportMatching.window)
         let nearby = epgPrograms.filter { $0.start >= from && $0.start <= to }
-        return SportMatching.match(event: event, channels: channels, programs: nearby).map(\.channel)
+        return SportMatching.match(event: event, channels: visibleChannels, programs: nearby)
+            .filter { $0.score >= MatchSource.displayMin }
+            .map { ($0.channel, MatchSource.of(score: $0.score)) }
     }
 
     func unlock(with pin: String) -> Bool {

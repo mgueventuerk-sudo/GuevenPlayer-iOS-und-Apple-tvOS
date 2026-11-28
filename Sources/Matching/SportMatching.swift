@@ -217,6 +217,15 @@ enum SportMatching {
                 }
             }
         }
-        return best.values.sorted { $0.score != $1.score ? $0.score > $1.score : $0.channel.listPosition < $1.channel.listPosition }
+        let checked = best.values.map { (channel: $0.channel, score: rightsChecked(event, $0.channel, $0.score)) }
+        return checked.sorted { $0.score != $1.score ? $0.score > $1.score : $0.channel.listPosition < $1.channel.listPosition }
+    }
+
+    /// Rechte-Tabelle: Überträgt die Senderfamilie den Wettbewerb in diesem Land laut Tabelle nicht, bleibt der Sender
+    /// sichtbar, aber als „widerspricht den Senderechten“. Handzuordnungen bleiben unangetastet.
+    static func rightsChecked(_ event: SportEvent, _ channel: Channel, _ score: Int) -> Int {
+        if score >= 105 || score == SportScore.manual || score < MatchSource.displayMin { return score }
+        let verdict = SportRights.verdict(event: event, channelName: channel.name, country: GuideNames.countryOfName(channel.name))
+        return verdict == .conflict ? MatchSource.rightsConflict : score
     }
 }

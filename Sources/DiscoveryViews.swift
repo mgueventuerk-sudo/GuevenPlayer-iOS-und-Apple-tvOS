@@ -213,7 +213,8 @@ struct SportEventRow: View {
     @EnvironmentObject private var player: PlaybackManager
     let event: SportEvent
 
-    private var matches: [Channel] { store.matchingChannels(for: event) }
+    private var scored: [(channel: Channel, source: MatchSource)] { store.scoredChannels(for: event) }
+    private var matches: [Channel] { scored.map(\.channel) }
 
     var body: some View {
         Button {
@@ -253,7 +254,12 @@ struct SportEventRow: View {
             if matches.isEmpty {
                 Text("Kein passender Sender im Zugang").font(.caption2).foregroundStyle(.secondary).padding(4)
             } else {
-                Label(matches.first?.name ?? "Sender", systemImage: "play.fill").font(.caption2.weight(.bold)).foregroundStyle(.green).padding(4)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Label(scored.first?.channel.name ?? "Sender", systemImage: "play.fill").font(.caption2.weight(.bold))
+                        .foregroundStyle(scored.first?.source.guessed == true ? .orange : .green)
+                    if let source = scored.first?.source { Text(source.label).font(.caption2).foregroundStyle(.secondary) }
+                }
+                .padding(4)
             }
         }
     }
