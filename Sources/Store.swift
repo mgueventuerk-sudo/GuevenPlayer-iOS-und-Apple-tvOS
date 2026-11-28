@@ -270,9 +270,12 @@ final class AppStore: ObservableObject {
     @Published var categories: [MediaCategory] = [] {
         didSet {
             categoryIndex = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            categoriesRevision &+= 1
             invalidateDerivedCaches()
         }
     }
+    /// Zählt jede Änderung der Gruppenliste (Ansichten, die daraus etwas ableiten, starten damit neu).
+    private(set) var categoriesRevision = 0
     @Published var channels: [Channel] = [] { didSet { invalidateDerivedCaches() } }
     @Published var movies: [Movie] = [] { didSet { invalidateDerivedCaches() } }
     @Published var series: [Series] = [] { didSet { invalidateDerivedCaches() } }
@@ -688,7 +691,11 @@ final class AppStore: ObservableObject {
         if settings.activePlaylistID == nil { settings.activePlaylistID = account.id }
         save([.accounts, .settings])
         if importNow {
-            try await refresh(account: account)
+            do { try await refresh(account: account) } catch {
+                // Kein halber Zugang: sonst legt „Speichern" beim zweiten Versuch einen Doppelgänger an.
+                deleteAccount(account)
+                throw error
+            }
         } else if type == .xtream {
             // Erst nur die Gruppen laden; der volle Import folgt nach der Länderwahl.
             categories.removeAll { $0.accountID == account.id }
@@ -876,7 +883,9 @@ final class AppStore: ObservableObject {
             var newMovies = result.movies
             var newSeries = result.series
             for type in result.failed {
-                newCategories += categories.filter { $0.accountID == account.id && $0.type == type }
+                // Nur Gruppen ergänzen, die der Import nicht schon geliefert hat (sonst erscheinen sie doppelt und vermehren sich).
+                let delivered = Set(newCategories.map(\.id))
+                newCategories += categories.filter { $0.accountID == account.id && $0.type == type && !delivered.contains($0.id) }
                 switch type {
                 case .live: newChannels = channels.filter { $0.accountID == account.id }
                 case .movie: newMovies = movies.filter { $0.accountID == account.id }
@@ -920,6 +929,7 @@ final class AppStore: ObservableObject {
         let oldCategories = categories, oldChannels = channels, oldMovies = movies, oldSeries = series, oldEpisodes = episodes
         let favorites = favoriteKeys
         let hidden = settings.dropHiddenCountriesOnImport ? Set(settings.hiddenCountries) : []
+        let accountExisted = accounts.contains { $0.id == accountID }
         let merged = await Task.detached(priority: .userInitiated) { () -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], episodes: [Episode]) in
             let oldFavoriteChannels = Set(oldChannels.lazy.filter(\.favorite).map(\.id))
             let oldFavoriteMovies = Set(oldMovies.lazy.filter(\.favorite).map(\.id))
@@ -960,11 +970,14 @@ final class AppStore: ObservableObject {
             for var s in newSeries { s.favorite = oldFavoriteSeries.contains(s.id) || favorites.contains(s.id); series.append(s) }
             return (oldCategories.filter { $0.accountID != accountID } + keptCategories, channels, movies, series, oldEpisodes.filter { $0.accountID != accountID } + newEpisodes)
         }.value
-        categories = merged.categories
-        channels = merged.channels
-        movies = merged.movies
-        series = merged.series
-        episodes = merged.episodes
+        // Während des Zusammenführens kann der Zugang gelöscht oder ein anderer Zugang geändert worden sein:
+        // nur die Zeilen dieses Zugangs übernehmen, den Rest aus dem aktuellen Stand behalten.
+        if accountExisted && !accounts.contains(where: { $0.id == accountID }) { return }
+        categories = categories.filter { $0.accountID != accountID } + merged.categories.filter { $0.accountID == accountID }
+        channels = channels.filter { $0.accountID != accountID } + merged.channels.filter { $0.accountID == accountID }
+        movies = movies.filter { $0.accountID != accountID } + merged.movies.filter { $0.accountID == accountID }
+        series = series.filter { $0.accountID != accountID } + merged.series.filter { $0.accountID == accountID }
+        episodes = episodes.filter { $0.accountID != accountID } + merged.episodes.filter { $0.accountID == accountID }
     }
 
     private func importM3U(account: PlaylistAccount) async throws {
@@ -977,7 +990,7 @@ final class AppStore: ObservableObject {
         if url.pathExtension.lowercased() == "gz" {
             var request = URLRequest(url: url)
             request.timeoutInterval = 90
-            let (downloadedURL, response) = try await URLSession.shared.download(for: request)
+            let (downloadedURL, response) = try await URLSession.shared.download(for: request, delegate: NoDowngradeRedirect.shared)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 throw AppError.network("Server antwortet mit HTTP \(http.statusCode)")
             }
@@ -1017,7 +1030,7 @@ final class AppStore: ObservableObject {
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 60
-        let (downloadedURL, response) = try await URLSession.shared.download(for: request)
+        let (downloadedURL, response) = try await URLSession.shared.download(for: request, delegate: NoDowngradeRedirect.shared)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw AppError.network("EPG-Server antwortet mit HTTP \(http.statusCode)")
         }
@@ -1085,7 +1098,7 @@ final class AppStore: ObservableObject {
         do {
             var request = URLRequest(url: url)
             request.timeoutInterval = 90
-            let (downloaded, response) = try await URLSession.shared.download(for: request)
+            let (downloaded, response) = try await URLSession.shared.download(for: request, delegate: NoDowngradeRedirect.shared)
             let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".xmltv-fallback")
             try FileManager.default.moveItem(at: downloaded, to: local)
             defer { try? FileManager.default.removeItem(at: local) }
@@ -1396,8 +1409,12 @@ final class AppStore: ObservableObject {
         makeEPGStorageKey(accountID: accountID, channelKey: channelKey)
     }
 
+    private var epgIndexGeneration = 0
+
     private func rebuildEPGIndex() {
         let programs = epgPrograms
+        epgIndexGeneration &+= 1
+        let generation = epgIndexGeneration
         guard programs.count >= 1_000 else {
             let built = buildEPGIndexes(programs)
             epgIndex = built.index
@@ -1408,7 +1425,7 @@ final class AppStore: ObservableObject {
         epgIndexTask = Task.detached(priority: .utility) { [weak self] in
             let built = buildEPGIndexes(programs)
             await MainActor.run {
-                guard let self, self.epgPrograms.count == programs.count else { return }
+                guard let self, self.epgIndexGeneration == generation else { return }
                 self.epgIndex = built.index
                 self.epgNormalizedKeys = built.normalizedKeys
             }
@@ -1934,7 +1951,10 @@ final class AppStore: ObservableObject {
         episodes.removeAll { !keep.contains($0.accountID) }
         epgPrograms.removeAll { $0.accountID.map { !keep.contains($0) } ?? false }
         accounts = payload.accounts
+        // Eine Wiederherstellung darf eine bestehende PIN nicht ersetzen oder abschalten (sonst umgeht man damit den Jugendschutz).
+        let existingPIN = settings.parentalPinHash, existingAppLock = settings.appLock
         settings = payload.settings
+        if existingPIN != nil { settings.parentalPinHash = existingPIN; settings.appLock = existingAppLock }
         if let active = settings.activePlaylistID, !keep.contains(active) { settings.activePlaylistID = accounts.first?.id }
         migrateSensitiveSettings()
         favoriteKeys = Set(payload.favorites)
@@ -2044,9 +2064,11 @@ final class AppStore: ObservableObject {
         progress = readJSON([String: PlaybackProgress].self, name: "progress.json") ?? [:]
         watchCounts = readJSON([String: Int].self, name: "watchCounts.json") ?? [:]
         favoriteKeys = Set(readJSON([String].self, name: "favorites.json") ?? [])
+        lastWatchedDates = readJSON([String: Date].self, name: "lastWatched.json") ?? [:]
         channels = channels.map { row in
             var copy = row
             copy.favorite = favoriteKeys.contains(copy.id)
+            if let date = lastWatchedDates[copy.id], date > (copy.lastWatchedAt ?? .distantPast) { copy.lastWatchedAt = date }
             if copy.groupKey.isEmpty { copy.groupKey = copy.name.normalizedChannelGroupKey }
             return copy
         }

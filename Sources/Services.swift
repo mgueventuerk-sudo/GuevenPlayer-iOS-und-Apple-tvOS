@@ -325,7 +325,7 @@ enum M3UImportWorker {
     static func stream(url: URL, accountID: UUID, username: String, password: String) async throws -> M3UImportSnapshot {
         var request = URLRequest(url: url)
         request.timeoutInterval = 90
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await URLSession.shared.bytes(for: request, delegate: NoDowngradeRedirect.shared)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw AppError.network("Server antwortet mit HTTP \(http.statusCode)")
         }
@@ -353,7 +353,7 @@ final class XtreamService: @unchecked Sendable {
         config.timeoutIntervalForRequest = 25
         config.timeoutIntervalForResource = 120
         config.waitsForConnectivity = true
-        session = URLSession(configuration: config)
+        session = URLSession(configuration: config, delegate: NoDowngradeRedirect.shared, delegateQueue: nil)
     }
 
     func verify(account: PlaylistAccount, password: String) async throws -> (active: Int?, max: Int?, expires: Date?) {
