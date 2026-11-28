@@ -584,7 +584,7 @@ struct CountryFilterView: View {
         #if os(tvOS)
         .navigationBarHidden(true)
         #endif
-        .task(id: store.categories.count) {
+        .task(id: store.categoriesRevision) {
             let names = store.categories.map(\.name)
             groupCounts = await Task.detached(priority: .userInitiated) {
                 var counts: [String: Int] = [:]
