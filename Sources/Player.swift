@@ -1071,7 +1071,7 @@ struct PlayerView: View {
     private var useSystemPlayer: Bool {
         if manager.vlcEngine != nil { return false }
         #if os(tvOS)
-        true
+        return true
         #else
         let isLive = manager.currentItem?.isLive == true
         return (isLive ? store.settings.liveEngine : store.settings.vodEngine) == .system
