@@ -6,9 +6,9 @@ import UserNotifications
 import AVFoundation
 
 enum PersistedSection: Hashable, Sendable {
-    case accounts, settings, categories, channels, movies, series, episodes, epg, recordings, reminders, progress, favorites, watchCounts
+    case accounts, settings, categories, channels, movies, series, episodes, epg, recordings, reminders, progress, favorites, watchCounts, lastWatched
 
-    static let all: [PersistedSection] = [.accounts, .settings, .categories, .channels, .movies, .series, .episodes, .epg, .recordings, .reminders, .progress, .favorites, .watchCounts]
+    static let all: [PersistedSection] = [.accounts, .settings, .categories, .channels, .movies, .series, .episodes, .epg, .recordings, .reminders, .progress, .favorites, .watchCounts, .lastWatched]
 }
 
 private struct StoredLibrarySnapshot: Sendable {
@@ -24,6 +24,7 @@ private struct StoredLibrarySnapshot: Sendable {
     var reminders: [ReminderItem]
     var progress: [String: PlaybackProgress]
     var watchCounts: [String: Int]
+    var lastWatched: [String: Date]
     var favoriteKeys: Set<String>
 
     static func load() -> StoredLibrarySnapshot {
@@ -40,12 +41,13 @@ private struct StoredLibrarySnapshot: Sendable {
             reminders: readPersistedArray(ReminderItem.self, name: "reminders.json") ?? [],
             progress: readPersistedJSON([String: PlaybackProgress].self, name: "progress.json") ?? [:],
             watchCounts: readPersistedJSON([String: Int].self, name: "watchCounts.json") ?? [:],
+            lastWatched: readPersistedJSON([String: Date].self, name: "lastWatched.json") ?? [:],
             favoriteKeys: Set(readPersistedJSON([String].self, name: "favorites.json") ?? [])
         )
     }
 
     static func persistedLibraryByteSize() -> Int {
-        let names = ["accounts.json", "settings.json", "categories.json", "channels.json", "movies.json", "series.json", "episodes.json", "epg.json", "recordings.json", "reminders.json", "progress.json", "watchCounts.json", "favorites.json"]
+        let names = ["accounts.json", "settings.json", "categories.json", "channels.json", "movies.json", "series.json", "episodes.json", "epg.json", "recordings.json", "reminders.json", "progress.json", "watchCounts.json", "lastWatched.json", "favorites.json"]
         var total = 0
         for name in names {
             let url = guevenPersistedStorageFolder().appendingPathComponent(name)
@@ -284,6 +286,8 @@ final class AppStore: ObservableObject {
         if !on { objectWillChange.send() }
     }
     @Published var watchCounts: [String: Int] = [:]
+    /// Zuletzt gesehen je Sender in eigener kleiner Datei – ein Umschalten schreibt so nicht mehr die komplette Senderliste (channels.json) neu.
+    private var lastWatchedDates: [String: Date] = [:]
     @Published var favoriteKeys: Set<String> = []
     @Published var isLibraryLoaded = false
     @Published var isImporting = false
@@ -1513,7 +1517,12 @@ final class AppStore: ObservableObject {
             visibleChannelsCache = cached
         }
         watchCounts[channel.id, default: 0] += 1
-        save([.settings, .channels, .watchCounts])
+        lastWatchedDates[channel.id] = now
+        if lastWatchedDates.count > 500 {
+            let keep = lastWatchedDates.sorted { $0.value > $1.value }.prefix(300)
+            lastWatchedDates = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        save([.settings, .lastWatched, .watchCounts])
     }
 
     func saveProgress(key: String, position: TimeInterval, duration: TimeInterval, watched: Bool = false) {
@@ -1879,6 +1888,7 @@ final class AppStore: ObservableObject {
             reminders: reminders,
             progress: progress,
             watchCounts: watchCounts,
+            lastWatched: lastWatchedDates,
             favoriteKeys: favoriteKeys
         )
         let previousWrite = persistenceWriteTask
@@ -1898,6 +1908,7 @@ final class AppStore: ObservableObject {
                 if sections.contains(.reminders) { try writeJSONArrayFile(snapshot.reminders, url: folder.appendingPathComponent("reminders.json")) }
                 if sections.contains(.progress) { try writeJSONFile(snapshot.progress, url: folder.appendingPathComponent("progress.json")) }
                 if sections.contains(.watchCounts) { try writeJSONFile(snapshot.watchCounts, url: folder.appendingPathComponent("watchCounts.json")) }
+                if sections.contains(.lastWatched) { try writeJSONFile(snapshot.lastWatched, url: folder.appendingPathComponent("lastWatched.json")) }
                 if sections.contains(.favorites) { try writeJSONArrayFile(Array(snapshot.favoriteKeys), url: folder.appendingPathComponent("favorites.json")) }
             } catch {
                 await MainActor.run {
@@ -1918,6 +1929,7 @@ final class AppStore: ObservableObject {
             var copy = row
             copy.favorite = favoriteKeys.contains(copy.id)
             if copy.groupKey.isEmpty { copy.groupKey = copy.name.normalizedChannelGroupKey }
+            if let date = snapshot.lastWatched[copy.id], date > (copy.lastWatchedAt ?? .distantPast) { copy.lastWatchedAt = date }
             return copy
         }
         movies = snapshot.movies.map { var row = $0; row.favorite = favoriteKeys.contains(row.id); return row }
@@ -1927,6 +1939,7 @@ final class AppStore: ObservableObject {
         reminders = snapshot.reminders
         progress = snapshot.progress
         watchCounts = snapshot.watchCounts
+        lastWatchedDates = snapshot.lastWatched
         epgPrograms = snapshot.epgPrograms
     }
 

@@ -630,7 +630,9 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     private func updateBuffered(_ item: AVPlayerItem) {
         guard item == player?.currentItem, let range = item.loadedTimeRanges.first?.timeRangeValue else { return }
-        buffered = CMTimeGetSeconds(range.start) + CMTimeGetSeconds(range.duration)
+        let end = CMTimeGetSeconds(range.start) + CMTimeGetSeconds(range.duration)
+        // @Published meldet auch bei gleichem Wert: nur bei spürbarer Änderung veröffentlichen.
+        if abs(end - buffered) >= 0.5 { buffered = end }
     }
 
     private func tick(_ time: CMTime) {
@@ -638,8 +640,10 @@ final class PlaybackManager: NSObject, ObservableObject {
         if abs(newPosition - position) >= 0.25 { position = newPosition }
         if let item = player?.currentItem {
             let itemDuration = item.duration.seconds
-            duration = itemDuration.isFinite && !itemDuration.isNaN ? max(0, itemDuration) : 0
-            isBuffering = item.isPlaybackBufferEmpty && item.status == .readyToPlay
+            let newDuration = itemDuration.isFinite && !itemDuration.isNaN ? max(0, itemDuration) : 0
+            if abs(newDuration - duration) >= 0.5 { duration = newDuration }
+            let nowBuffering = item.isPlaybackBufferEmpty && item.status == .readyToPlay
+            if nowBuffering != isBuffering { isBuffering = nowBuffering }
         }
         if let current = currentItem,
            !current.isLive,

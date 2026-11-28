@@ -384,3 +384,24 @@ final class CountryDetectPerfTests: XCTestCase {
         XCTAssertEqual(hits, 90_000)
     }
 }
+
+@MainActor
+final class EmptyListActionTests: XCTestCase {
+    func testOffersCountryFilterResetBeforeRefresh() {
+        let store = AppStore()
+        store.settings.hiddenCountries = ["TR"]
+        XCTAssertEqual(store.emptyListAction?.title, "Länderfilter zurücksetzen")
+        store.emptyListAction?.run()
+        XCTAssertTrue(store.settings.hiddenCountries.isEmpty)
+    }
+
+    func testNoActionWithoutAccountAndOfferRefreshWithAccount() {
+        let store = AppStore()
+        store.settings.hiddenCountries = []
+        XCTAssertNil(store.emptyListAction)
+        let acc = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
+        store.accounts = [acc]
+        store.settings.activePlaylistID = acc.id
+        XCTAssertEqual(store.emptyListAction?.title, "Zugang aktualisieren")
+    }
+}

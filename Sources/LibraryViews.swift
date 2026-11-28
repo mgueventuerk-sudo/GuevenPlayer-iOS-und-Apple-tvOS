@@ -120,7 +120,7 @@ struct MoviesView: View {
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
         .overlay {
-            if filtered.isEmpty { EmptyState(icon: "film", title: "Keine Filme", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
+            if filtered.isEmpty { EmptyState(icon: "film", title: "Keine Filme", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
         }
         .onChange(of: selectedCategoryID) { _, _ in
             visibleLimit = 120
@@ -559,7 +559,7 @@ struct SeriesView: View {
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
         .overlay {
-            if filtered.isEmpty { EmptyState(icon: "tv.inset.filled", title: "Keine Serien", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
+            if filtered.isEmpty { EmptyState(icon: "tv.inset.filled", title: "Keine Serien", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
         }
         .onChange(of: selectedCategoryID) { _, _ in
             visibleLimit = 120
