@@ -154,8 +154,6 @@ struct RootView: View {
                 .environment(\.rootBack, selection == .home ? nil : { selection = .home })
                 #if os(tvOS)
                 .toggleStyle(GuevenToggleStyle())
-                // Studio: Sekundärtext hell genug (≥ 4,5:1 auf #0A0C12), statt des dunklen Systemgrau.
-                .foregroundStyle(.primary, Color.white.opacity(0.72))
                 #endif
                 .onChange(of: selection) { _, newValue in
                     if newValue != .live, playback.isPreviewing { playback.stop() }
@@ -202,6 +200,10 @@ struct RootView: View {
     @ViewBuilder
     private func tab<Content: View>(_ item: AppTab, @ViewBuilder content: () -> Content) -> some View {
         content()
+            #if os(tvOS)
+            // Studio: Sekundärtext hell genug (≥ 4,5:1 auf #0A0C12). Nur im Inhalt – am TabView färbt es die Tab-Symbole um.
+            .foregroundStyle(.primary, Color.white.opacity(0.72))
+            #endif
             .tabItem { Label(item.rawValue, systemImage: icon(item)) }
             .tag(item)
     }
