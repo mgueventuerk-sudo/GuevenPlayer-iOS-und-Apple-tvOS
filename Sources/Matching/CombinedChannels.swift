@@ -6,6 +6,18 @@ enum CombinedChannels {
     /// Kataloge sind teuer zu laden und ändern sich nicht – einmal pro Prozess.
     private static let catalog = ChannelCatalog.loadBundled()
 
+    /// Zuletzt berechnete Ausweichquellen (Eintrags-ID → Kanäle anderer Zugänge); vom Player beim Start gelesen.
+    private final class Store: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: [String: [Channel]] = [:]
+        func set(_ v: [String: [Channel]]) { lock.lock(); value = v; lock.unlock() }
+        func get(_ id: String) -> [Channel] { lock.lock(); defer { lock.unlock() }; return value[id] ?? [] }
+    }
+    private static let lastAlternates = Store()
+
+    /// Quellen anderer Zugänge für denselben Sender, beste Qualität zuerst; leer, wenn nichts zusammengeführt wurde.
+    static func alternates(for id: String) -> [Channel] { lastAlternates.get(id) }
+
     struct Result: Sendable {
         var channels: [Channel]
         /// Eintrags-ID → übrige Quellen (beste Qualität zuerst), z. B. als Ausweichquellen beim Abspielen.
@@ -13,7 +25,10 @@ enum CombinedChannels {
     }
 
     static func merge(_ channels: [Channel]) -> Result {
-        guard Set(channels.map(\.accountID)).count > 1 else { return Result(channels: channels, alternates: [:]) }
+        guard Set(channels.map(\.accountID)).count > 1 else {
+            lastAlternates.set([:])
+            return Result(channels: channels, alternates: [:])
+        }
         var order: [UUID: Int] = [:]
         for c in channels where order[c.accountID] == nil { order[c.accountID] = order.count }
 
@@ -46,6 +61,7 @@ enum CombinedChannels {
             if lhs.listPosition >= 0 && rhs.listPosition >= 0 { return lhs.listPosition < rhs.listPosition }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
+        lastAlternates.set(alternates)
         return Result(channels: merged, alternates: alternates)
     }
 }

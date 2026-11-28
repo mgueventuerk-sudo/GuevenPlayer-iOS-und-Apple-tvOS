@@ -204,7 +204,7 @@ enum DerivedLibraryComputer {
         if let account = settings.showAllAccounts ? nil : activeAccount {
             return movies.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
         }
-        return movies.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
+        return CombinedVod.mergeMovies(movies.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) })
     }
 
     static func visibleSeries(series: [Series], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>) -> [Series] {
@@ -212,7 +212,7 @@ enum DerivedLibraryComputer {
         if let account = settings.showAllAccounts ? nil : activeAccount {
             return series.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
         }
-        return series.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
+        return CombinedVod.mergeSeries(series.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) })
     }
 
     static func categories(_ categories: [MediaCategory], type: ContentType, settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>, accountCount: Int) -> [MediaCategory] {
@@ -872,7 +872,7 @@ final class AppStore: ObservableObject {
             contentKey: PlaybackProgress.channelKey(channel.id),
             isLive: true,
             headers: preferred.headers,
-            fallbackStreamURLs: fallbackStreamURLs(for: preferred)
+            fallbackStreamURLs: fallbackStreamURLs(for: preferred).appendingMissing(CombinedChannels.alternates(for: channel.id).map(\.streamURL).filter { $0 != preferred.streamURL })
         )
     }
 
@@ -886,7 +886,8 @@ final class AppStore: ObservableObject {
             accountID: movie.accountID,
             contentKey: key,
             startPosition: progress[key]?.position ?? 0,
-            headers: movie.headers
+            headers: movie.headers,
+            fallbackStreamURLs: [].appendingMissing(CombinedVod.alternates(forMovie: movie.id).map(\.streamURL).filter { $0 != movie.streamURL })
         )
     }
 
@@ -926,7 +927,12 @@ final class AppStore: ObservableObject {
     }
 
     func fallbackStreamURLs(for channel: Channel) -> [String] {
-        variants(for: channel).filter { $0.streamURL != channel.streamURL }.map(\.streamURL)
+        var urls = variants(for: channel).filter { $0.streamURL != channel.streamURL }.map(\.streamURL)
+        // Gleicher Sender in anderen Zugängen („Alle Zugänge“) als weitere Ausweichquellen.
+        for other in CombinedChannels.alternates(for: channel.id) where other.streamURL != channel.streamURL && !urls.contains(other.streamURL) {
+            urls.append(other.streamURL)
+        }
+        return urls
     }
 
     private func preferredVariant(for channel: Channel) -> Channel {
@@ -1534,5 +1540,14 @@ private func writeJSONFile<T: Encodable>(_ value: T, url: URL) throws {
         try data.write(to: url, options: .atomic)
     } catch {
         try data.write(to: url, options: [])
+    }
+}
+
+
+extension Array where Element: Hashable {
+    /// Hängt Elemente an, die noch nicht enthalten sind (Reihenfolge bleibt).
+    func appendingMissing(_ other: [Element]) -> [Element] {
+        var seen = Set(self)
+        return self + other.filter { seen.insert($0).inserted }
     }
 }

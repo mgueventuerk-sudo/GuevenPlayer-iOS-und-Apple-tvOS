@@ -290,3 +290,26 @@ final class MatchingTests: XCTestCase {
         XCTAssertEqual(result.alternates["1"]?.map(\.id), ["2"])
     }
 }
+
+final class CombinedVodTests: XCTestCase {
+    private func movie(_ id: String, _ acc: UUID, _ name: String, year: String? = nil, url: String) -> Movie {
+        Movie(id: id, accountID: acc, name: name, posterURL: nil, backdropURL: nil, rating: nil, year: year, streamURL: url, plot: nil, durationSec: nil, remoteID: id, categoryID: "c")
+    }
+
+    func testSameMovieAcrossAccountsMergesAndKeepsAlternate() {
+        let a = UUID(), b = UUID()
+        let merged = CombinedVod.mergeMovies([
+            movie("1", a, "DE: Inception (2010)", year: "2010", url: "http://a/1"),
+            movie("2", b, "Inception (2010)", year: "2010", url: "http://b/2"),
+            movie("3", b, "Interstellar (2014)", year: "2014", url: "http://b/3"),
+        ])
+        XCTAssertEqual(merged.map(\.id), ["1", "3"])
+        XCTAssertEqual(CombinedVod.alternates(forMovie: "1").map(\.id), ["2"])
+    }
+
+    func testSingleAccountIsUntouched() {
+        let a = UUID()
+        let list = [movie("1", a, "Inception (2010)", year: "2010", url: "u1"), movie("2", a, "Inception (2010)", year: "2010", url: "u2")]
+        XCTAssertEqual(CombinedVod.mergeMovies(list).count, 2)
+    }
+}
