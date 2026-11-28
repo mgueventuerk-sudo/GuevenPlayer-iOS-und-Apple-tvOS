@@ -386,13 +386,15 @@ struct AppSettings: Codable, Hashable, Sendable {
     var mobileQuality: String = "Aus"
     var recentSearches: [String] = []
     var hiddenCountries: [String] = []
+    /// Spart Speicher: Inhalte ausgeblendeter Länder werden beim Import gar nicht erst übernommen (Anzeige erst nach erneutem Aktualisieren wieder möglich).
+    var dropHiddenCountriesOnImport: Bool = false
     var showAllAccounts: Bool = false
     var workingStreamURLs: [String: Date] = [:]
     var trackSelections: [String: String] = [:]
     var httpWarningAccepted: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, mobileQuality, recentSearches, hiddenCountries, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, mobileQuality, recentSearches, hiddenCountries, dropHiddenCountriesOnImport, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
     }
 
     init() {}
@@ -431,6 +433,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         mobileQuality = try container.decodeIfPresent(String.self, forKey: .mobileQuality) ?? "Aus"
         recentSearches = try container.decodeIfPresent([String].self, forKey: .recentSearches) ?? []
         hiddenCountries = try container.decodeIfPresent([String].self, forKey: .hiddenCountries) ?? []
+        dropHiddenCountriesOnImport = try container.decodeIfPresent(Bool.self, forKey: .dropHiddenCountriesOnImport) ?? false
         showAllAccounts = try container.decodeIfPresent(Bool.self, forKey: .showAllAccounts) ?? false
         workingStreamURLs = try container.decodeIfPresent([String: Date].self, forKey: .workingStreamURLs) ?? [:]
         trackSelections = try container.decodeIfPresent([String: String].self, forKey: .trackSelections) ?? [:]
@@ -470,6 +473,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(mobileQuality, forKey: .mobileQuality)
         try container.encode(recentSearches, forKey: .recentSearches)
         try container.encode(hiddenCountries, forKey: .hiddenCountries)
+        try container.encode(dropHiddenCountriesOnImport, forKey: .dropHiddenCountriesOnImport)
         try container.encode(showAllAccounts, forKey: .showAllAccounts)
         try container.encode(workingStreamURLs, forKey: .workingStreamURLs)
         try container.encode(trackSelections, forKey: .trackSelections)
