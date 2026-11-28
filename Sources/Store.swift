@@ -1753,7 +1753,7 @@ final class AppStore: ObservableObject {
         movies.removeAll { !keep.contains($0.accountID) }
         series.removeAll { !keep.contains($0.accountID) }
         episodes.removeAll { !keep.contains($0.accountID) }
-        epgPrograms.removeAll { !keep.contains($0.accountID) }
+        epgPrograms.removeAll { $0.accountID.map { !keep.contains($0) } ?? false }
         accounts = payload.accounts
         settings = payload.settings
         if let active = settings.activePlaylistID, !keep.contains(active) { settings.activePlaylistID = accounts.first?.id }

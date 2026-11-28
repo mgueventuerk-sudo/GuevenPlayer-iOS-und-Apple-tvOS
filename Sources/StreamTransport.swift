@@ -85,7 +85,7 @@ final class LocalHLSProxy: @unchecked Sendable {
                 if let port = self.port { cont.resume(returning: port); return }
                 self.listenerWaiters.append(cont)
                 guard self.listener == nil else { return } // Start läuft bereits
-                func finish(_ port: UInt16?) {
+                @Sendable func finish(_ port: UInt16?) {
                     let waiters = self.listenerWaiters
                     self.listenerWaiters.removeAll()
                     for w in waiters { w.resume(returning: port) }
