@@ -656,13 +656,24 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
     private var inDescription = false
 
     private var maxPrograms = 250_000
+    /// Nur Programme dieser Sender (Schlüssel roh oder normalisiert) und innerhalb des Zeitfensters behalten:
+    /// Anbieter-EPGs mit Zehntausenden Sendern und Millionen Sendungen sprengen sonst den Speicher.
+    fileprivate var wantedChannels: Set<String>?
+    private var windowStart: Date?
+    private var windowEnd: Date?
+    fileprivate var wantedCache: [String: Bool] = [:]
+    static let maxDescriptionLength = 400
 
     func parse(data: Data, maxPrograms: Int = 250_000) -> (programs: [EpgProgram], channels: [String: String]) {
         parse(stream: InputStream(data: data), maxPrograms: maxPrograms)
     }
 
-    func parse(stream: InputStream, maxPrograms: Int = 250_000) -> (programs: [EpgProgram], channels: [String: String]) {
+    func parse(stream: InputStream, maxPrograms: Int = 250_000, wantedChannels: Set<String>? = nil, window: ClosedRange<Date>? = nil) -> (programs: [EpgProgram], channels: [String: String]) {
         self.maxPrograms = maxPrograms
+        self.wantedChannels = wantedChannels
+        windowStart = window?.lowerBound
+        windowEnd = window?.upperBound
+        wantedCache.removeAll()
         programs.removeAll()
         channelMap.removeAll()
         let parser = XMLParser(stream: stream)
@@ -709,13 +720,14 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
         case "title": inTitle = false
         case "desc": inDescription = false
         case "programme":
-            if programs.count >= maxPrograms { parser.abortParsing(); return }
-            if let channel = currentProgramChannel, let start = currentStart, let end = currentEnd, !currentTitle.isEmpty {
+            if let channel = currentProgramChannel, let start = currentStart, let end = currentEnd, !currentTitle.isEmpty,
+               isWanted(channel), (windowStart.map { end >= $0 } ?? true), (windowEnd.map { start <= $0 } ?? true) {
+                if programs.count >= maxPrograms { parser.abortParsing(); return }
                 programs.append(EpgProgram(
                     id: stableHash(channel, String(start.timeIntervalSince1970), currentTitle),
                     channelKey: channel,
                     title: currentTitle.trimmingCharacters(in: .whitespacesAndNewlines),
-                    description: currentDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : currentDescription.trimmingCharacters(in: .whitespacesAndNewlines),
+                    description: Self.shortDescription(currentDescription),
                     start: start,
                     end: end
                 ))
@@ -729,6 +741,22 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
     }
 }
 
+
+extension XMLTVParser {
+    fileprivate func isWanted(_ channel: String) -> Bool {
+        guard let wanted = wantedChannels else { return true }
+        if let cached = wantedCache[channel] { return cached }
+        let result = wanted.contains(channel) || wanted.contains(channel.normalizedMatchKey)
+        wantedCache[channel] = result
+        return result
+    }
+
+    fileprivate static func shortDescription(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.count > maxDescriptionLength ? String(trimmed.prefix(maxDescriptionLength)) + "…" : trimmed
+    }
+}
 
 struct CastMember: Identifiable, Hashable, Sendable {
     var name: String

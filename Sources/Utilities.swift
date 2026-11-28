@@ -543,3 +543,13 @@ struct PINThrottle {
         defaults.removeObject(forKey: Self.lockKey)
     }
 }
+
+extension Array {
+    /// Sortiert nach Namen ohne pro Vergleich ICU aufzurufen: Schlüssel (Groß-/Kleinschreibung und Akzente gefaltet) einmal berechnen.
+    /// Bei 100 000+ Einträgen ist das um ein Vielfaches schneller als `localizedCaseInsensitiveCompare` im Komparator.
+    func sortedByFoldedName(_ name: (Element) -> String) -> [Element] {
+        var keyed = map { (key: name($0).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil), row: $0) }
+        keyed.sort { $0.key < $1.key }
+        return keyed.map(\.row)
+    }
+}
