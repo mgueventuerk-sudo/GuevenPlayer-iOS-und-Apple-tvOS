@@ -285,19 +285,22 @@ struct PosterImage: View {
     @State private var loadedImage: UIImage?
 
     var body: some View {
-        Group {
-            if let loadedImage {
-                Image(uiImage: loadedImage).resizable().scaledToFill()
-            } else {
-                placeholder
+        // Größe kommt allein von der Zelle (Color.clear + Seitenverhältnis); das Bild füllt nur per Overlay.
+        // Sonst fließt die Pixelgröße des geladenen Bildes in die Layouthöhe und Kacheln im Raster überlappen.
+        Color.clear
+            .aspectRatio(aspect, contentMode: .fit)
+            .overlay {
+                if let loadedImage {
+                    Image(uiImage: loadedImage).resizable().scaledToFill()
+                } else {
+                    placeholder
+                }
             }
-        }
-        .task(id: urlString) {
-            loadedImage = await ImageCache.shared.image(for: urlString, maxPixelSize: 700)
-        }
-        .aspectRatio(aspect, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+            .task(id: urlString) {
+                loadedImage = await ImageCache.shared.image(for: urlString, maxPixelSize: 700)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
     private var placeholder: some View {

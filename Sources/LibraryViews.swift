@@ -14,7 +14,7 @@ struct MoviesView: View {
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
 
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth), spacing: PlatformLayout.posterWidth > 150 ? 28 : 14)] }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth, maximum: PlatformLayout.posterWidth + 60), spacing: PlatformLayout.posterWidth > 150 ? 36 : 14, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
         false
@@ -65,7 +65,7 @@ struct MoviesView: View {
 
     private var movieGrid: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 16) {
+            LazyVGrid(columns: columns, spacing: PlatformLayout.posterWidth > 150 ? 44 : 16) {
                 ForEach(Array(displayedMovies.enumerated()), id: \.element.id) { index, movie in
                     #if os(tvOS)
                     Button { selectedMovie = movie } label: { MovieCard(movie: movie) }
@@ -427,7 +427,7 @@ struct SeriesView: View {
     @State private var filteredState: [Series] = []
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth), spacing: PlatformLayout.posterWidth > 150 ? 28 : 14)] }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth, maximum: PlatformLayout.posterWidth + 60), spacing: PlatformLayout.posterWidth > 150 ? 36 : 14, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
         false
@@ -477,7 +477,7 @@ struct SeriesView: View {
 
     private var seriesGrid: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 16) {
+            LazyVGrid(columns: columns, spacing: PlatformLayout.posterWidth > 150 ? 44 : 16) {
                 ForEach(Array(displayedSeries.enumerated()), id: \.element.id) { index, show in
                     #if os(tvOS)
                     Button { selectedSeries = show } label: { SeriesCard(series: show) }
