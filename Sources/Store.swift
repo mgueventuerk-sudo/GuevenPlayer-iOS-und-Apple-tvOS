@@ -1579,7 +1579,7 @@ final class AppStore: ObservableObject {
         }
         // Kontrolle vor Anstoß: Was meldet das Programm des Senders zur Anstoßzeit?
         let window = epgPrograms.filter { $0.start <= event.start.addingTimeInterval(20 * 60) && $0.end > event.start }
-        scored = scored.map { entry in
+        scored = scored.map { (entry: (channel: Channel, score: Int)) -> (channel: Channel, score: Int) in
             guard entry.score >= MatchSource.displayMin, entry.score < KickoffCheck.confirmed,
                   entry.score != MatchSource.rightsConflict, entry.score != SportScore.manual else { return entry }
             let own = window.filter { $0.accountID == entry.channel.accountID && $0.channelKey == entry.channel.epgKey }
