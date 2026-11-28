@@ -97,3 +97,32 @@ jobs:
           files: |
             GuevenPlayer-tvOS-VLC-unsigned.ipa
             GuevenPlayer-tvOS-VLC-unsigned.ipa.sha256
+
+  screenshots:
+    # Bildschirmfotos der tvOS-Oberfläche im Simulator (Demo-Daten). Nicht blockierend.
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Neueste Xcode-Version wählen
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$latest" ] && sudo xcode-select -s "$latest"
+      - name: XcodeGen
+        run: brew install xcodegen && xcodegen generate
+      - name: Screenshot-Tests (tvOS-Simulator)
+        run: |
+          rm -rf /tmp/guevenshots Shots.xcresult
+          xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
+            -sdk appletvsimulator -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
+            -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVScreenshots -resultBundlePath Shots.xcresult \
+            test CODE_SIGNING_ALLOWED=NO | tail -40 || true
+          mkdir -p screenshots && cp /tmp/guevenshots/*.png screenshots/ 2>/dev/null || true
+          xcrun xcresulttool export attachments --path Shots.xcresult --output-path screenshots/attachments 2>/dev/null || true
+          ls -R screenshots | head -40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tvos-screenshots
+          path: |
+            screenshots
+            Shots.xcresult
