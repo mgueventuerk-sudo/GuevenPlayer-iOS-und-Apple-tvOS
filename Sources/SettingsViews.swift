@@ -499,6 +499,10 @@ struct SportLeagueSelectionView: View {
 }
 
 struct CountryFilterView: View {
+    /// Im Einrichtungsschritt liefert der Aufrufer die Überschrift selbst.
+    var showsHeader = true
+
+    init(showsHeader: Bool = true) { self.showsHeader = showsHeader }
     @EnvironmentObject private var store: AppStore
     /// Nur Länder, die in den geladenen Gruppen wirklich vorkommen (wie Android), plus bereits ausgeblendete; ohne Daten alle bekannten.
     private var countries: [CountryOption] {
@@ -511,7 +515,7 @@ struct CountryFilterView: View {
         let codes = counts.isEmpty ? CountryDetector.countryList.map(\.0) : counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
         var options = codes.map { CountryOption(code: $0, name: CountryDetector.info($0).label, flag: Self.flag($0)) }
         // Immer am Ende: alles, was keinem Land zugeordnet werden kann.
-        options.append(CountryOption(code: CountryFilter.other, name: "Sonstige Länder (nicht erkannt)", flag: "🌐"))
+        options.append(CountryOption(code: CountryFilter.other, name: "Sonstige Länder", flag: "🌐"))
         return options
     }
 
@@ -527,12 +531,14 @@ struct CountryFilterView: View {
         #if os(tvOS)
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Länderfilter")
-                        .font(.largeTitle.weight(.bold))
-                    Text("Wähle groß und übersichtlich aus, welche Länder in Live-TV, Guide, Filmen und Serien angezeigt werden.")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
+                if showsHeader {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Länderfilter")
+                            .font(.largeTitle.weight(.bold))
+                        Text("Wähle groß und übersichtlich aus, welche Länder in Live-TV, Guide, Filmen und Serien angezeigt werden.")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Toggle("Ausgeblendete Länder beim Aktualisieren gar nicht laden (spart Speicher)", isOn: $store.settings.dropHiddenCountriesOnImport)
                     .onChange(of: store.settings.dropHiddenCountriesOnImport) { _, _ in store.save([.settings]) }
@@ -612,9 +618,10 @@ private struct CountryCard: View {
             VStack(spacing: 4) {
                 Text(country.name)
                     .font(.title3.weight(.bold))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.75)
-                Text(country.code)
+                Text(country.code == CountryFilter.other ? "nicht erkannt" : country.code)
                     .font(.headline)
                     .foregroundStyle(.secondary)
             }

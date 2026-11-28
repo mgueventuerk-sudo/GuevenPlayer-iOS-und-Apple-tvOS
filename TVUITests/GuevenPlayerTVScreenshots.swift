@@ -88,7 +88,6 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
             _ = app.wait(for: .runningForeground, timeout: 10)
             let remote = XCUIRemote.shared
             remote.press(.down)
-            for _ in 0..<3 { remote.press(.right) }
             remote.press(.select)
             _ = app.staticTexts["Einstellungen"].waitForExistence(timeout: 5)
             shot("12-Einstellungen-\(index + 1)-\(page)")
@@ -103,6 +102,7 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
             _ = app.wait(for: .runningForeground, timeout: 10)
             let remote = XCUIRemote.shared
             remote.press(.down)
+            for _ in 0..<4 { remote.press(.left) }
             for _ in 0..<rights { remote.press(.right) }
             remote.press(.select)
             Thread.sleep(forTimeInterval: 1)
