@@ -266,3 +266,82 @@ final class CountryImportDropTests: XCTestCase {
         XCTAssertEqual(store.categories.map(\.id), ["de"])
     }
 }
+
+final class TrailerTests: XCTestCase {
+    private func key(_ videos: String) -> String? {
+        TMDBService.pickTrailerKey(from: Data("{\"results\":[\(videos)]}".utf8))
+    }
+
+    func testTeaserIsNoTrailer() {
+        XCTAssertNil(key(#"{"site":"YouTube","type":"Teaser","key":"teaser123","iso_639_1":"de"}"#))
+    }
+
+    func testPrefersGermanThenAnyTrailer() {
+        XCTAssertEqual(key(#"{"site":"YouTube","type":"Trailer","key":"en-trailer","iso_639_1":"en"},{"site":"YouTube","type":"Trailer","key":"de-trailer","iso_639_1":"de"}"#), "de-trailer")
+        XCTAssertEqual(key(#"{"site":"YouTube","type":"Trailer","key":"en-trailer","iso_639_1":"en"}"#), "en-trailer")
+    }
+
+    func testNonYouTubeAndMalformedKeysAreIgnored() {
+        XCTAssertNil(key(#"{"site":"Vimeo","type":"Trailer","key":"vimeo123","iso_639_1":"de"}"#))
+        XCTAssertNil(key(#"{"site":"YouTube","type":"Trailer","key":"../../etc","iso_639_1":"de"}"#))
+    }
+
+    func testInstanceMustBeHTTPS() {
+        XCTAssertNil(TrailerResolver.normalizedInstance("http://inv.example"))
+        XCTAssertNil(TrailerResolver.normalizedInstance("javascript:alert(1)"))
+        XCTAssertEqual(TrailerResolver.normalizedInstance(" https://inv.example/some/path/ ")?.absoluteString, "https://inv.example")
+    }
+
+    func testPicksBestMuxedMP4AndRejectsInsecureURLs() {
+        let json = #"{"formatStreams":[{"url":"https://i/360","container":"mp4","resolution":"360p"},{"url":"https://i/720","container":"mp4","resolution":"720p"},{"url":"https://i/webm","container":"webm","resolution":"1080p"},{"url":"http://i/1080","container":"mp4","resolution":"1080p"}]}"#
+        XCTAssertEqual(TrailerResolver.pickStream(from: Data(json.utf8))?.absoluteString, "https://i/720")
+        XCTAssertNil(TrailerResolver.pickStream(from: Data("{}".utf8)))
+    }
+}
+
+final class FastXMLTVDateTests: XCTestCase {
+    func testMatchesDateFormatterForCommonForms() {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+        let samples: [(String, String)] = [
+            ("20260315203000 +0100", "yyyyMMddHHmmss Z"),
+            ("20260315203000 -0530", "yyyyMMddHHmmss Z"),
+            ("20240229235959 +0000", "yyyyMMddHHmmss Z"),
+            ("19991231000000 +0200", "yyyyMMddHHmmss Z"),
+        ]
+        for (text, format) in samples {
+            f.dateFormat = format
+            XCTAssertEqual(Date.fastXMLTV(text), f.date(from: text), text)
+        }
+        XCTAssertEqual(Date.fastXMLTV("20260315203000")?.timeIntervalSince1970, 1_773_606_600)
+        XCTAssertEqual(Date.fastXMLTV("2026-03-15T20:30:00Z")?.timeIntervalSince1970, 1_773_606_600)
+        XCTAssertNil(Date.fastXMLTV("kaputt"))
+        XCTAssertNil(Date.fastXMLTV("20261315203000 +0100"))
+    }
+}
+
+final class MemoryFootprintTests: XCTestCase {
+    private func residentBytes() -> UInt64 {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count) }
+        }
+        return result == KERN_SUCCESS ? UInt64(info.resident_size) : 0
+    }
+
+    /// Echter Speicherbedarf von 180 000 Sendern (3 Playlists = Faktor 3) – Messwert fürs CI-Log.
+    func testChannelArrayFootprint() {
+        let account = UUID()
+        let before = residentBytes()
+        var rows: [Channel] = []
+        rows.reserveCapacity(180_000)
+        for i in 0..<180_000 {
+            rows.append(Channel(id: "ch\(i)", accountID: account, name: "Kanal \(i) HD", originalName: "DE | Kanal \(i) HD",
+                                streamURL: "http://example.invalid/live/user/pass/\(i).ts", categoryID: "cat\(i % 40)", epgKey: "kanal\(i)"))
+        }
+        let after = residentBytes()
+        let mb = Double(after &- before) / 1_048_576
+        print("STRESS mem channels180k=\(Int(mb)) MB (Zähler \(rows.count))")
+        XCTAssertEqual(rows.count, 180_000)
+    }
+}

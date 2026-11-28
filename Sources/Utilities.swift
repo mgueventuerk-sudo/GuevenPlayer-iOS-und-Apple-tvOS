@@ -226,7 +226,50 @@ extension Date {
         return formatter.string(from: self)
     }
 
+    /// Schneller Pfad ohne DateFormatter: "yyyyMMddHHmmss[ ±HHMM|Z|UTC|GMT]" und "yyyy-MM-dd'T'HH:mm:ss'Z'".
+    /// Bei großen EPG-Dateien ist DateFormatter der Hauptkostenfaktor (Millionen Aufrufe).
+    static func fastXMLTV(_ value: String) -> Date? {
+        var digits = [Int](); digits.reserveCapacity(14)
+        var index = value.utf8.startIndex
+        let end = value.utf8.endIndex
+        while index < end, digits.count < 14 {
+            let c = value.utf8[index]
+            if c >= 48 && c <= 57 { digits.append(Int(c - 48)) }
+            else if c == 45 || c == 58 || c == 84 || c == 32 { if digits.count < 8 && c != 45 { return nil } }
+            else { break }
+            index = value.utf8.index(after: index)
+            if digits.count == 14 { break }
+        }
+        guard digits.count == 14 else { return nil }
+        func num(_ a: Int, _ b: Int) -> Int { digits[a..<b].reduce(0) { $0 * 10 + $1 } }
+        let year = num(0, 4), month = num(4, 6), day = num(6, 8), hour = num(8, 10), minute = num(10, 12), second = num(12, 14)
+        guard (1...12).contains(month), (1...31).contains(day), hour < 24, minute < 60, second < 61 else { return nil }
+        // Zeitzonenrest
+        var offset = 0
+        var tail = [UInt8]()
+        while index < end { let c = value.utf8[index]; if c != 32 { tail.append(c) }; index = value.utf8.index(after: index) }
+        if !tail.isEmpty {
+            if tail[0] == 43 || tail[0] == 45 {
+                let t = tail.dropFirst().filter { $0 >= 48 && $0 <= 57 }.map { Int($0 - 48) }
+                guard t.count == 4 || t.count == 2 else { return nil }
+                let h = t[0] * 10 + t[1], m = t.count == 4 ? t[2] * 10 + t[3] : 0
+                offset = (h * 3600 + m * 60) * (tail[0] == 45 ? -1 : 1)
+            } else if tail == Array("Z".utf8) || tail == Array("UTC".utf8) || tail == Array("GMT".utf8) {
+                offset = 0
+            } else { return nil }
+        }
+        // Tage seit 1970 (Howard Hinnant, days_from_civil)
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146_097 + doe - 719_468
+        return Date(timeIntervalSince1970: TimeInterval(days * 86_400 + hour * 3600 + minute * 60 + second - offset))
+    }
+
     static func fromXMLTV(_ value: String) -> Date? {
+        if let fast = fastXMLTV(value) { return fast }
         let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
         for formatter in XMLTVDateFormatterCache.formatters {
             if let date = formatter.date(from: cleaned) { return date }

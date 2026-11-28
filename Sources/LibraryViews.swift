@@ -363,6 +363,7 @@ struct MovieDetailView: View {
                     Button(currentMovie.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(movie: currentMovie) }
                         .buttonStyle(.bordered)
                     #endif
+                    TrailerButton(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false)
                     Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
                         .focused($focus, equals: .rematch)
                         #if os(tvOS)
@@ -677,6 +678,7 @@ struct SeriesDetailView: View {
                     Button(currentSeries.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(series: currentSeries) }
                         .buttonStyle(.bordered)
                     #endif
+                    TrailerButton(title: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year, isSeries: true)
                     Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
                         .focused($focus, equals: .rematch)
                         #if os(tvOS)
