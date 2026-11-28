@@ -135,9 +135,9 @@ struct SetupView: View {
                     if isSaving { ProgressView() } else { Text("Speichern") }
                 }
                 .font(.title3.weight(.bold))
-                .foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.07))
+                .foregroundStyle(isSaving || !valid ? Color.white.opacity(0.55) : Color(red: 0.07, green: 0.07, blue: 0.07))
                 .padding(.horizontal, 34).padding(.vertical, 12)
-                .background(Brand.yellow.opacity(isSaving || !valid ? 0.35 : 1), in: Capsule())
+                .background(isSaving || !valid ? Brand.panelLight : Brand.yellow, in: Capsule())
             }
             .buttonStyle(GuevenCardButtonStyle())
             .disabled(isSaving || !valid)
