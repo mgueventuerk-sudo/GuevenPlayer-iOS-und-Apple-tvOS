@@ -185,12 +185,15 @@ enum DerivedLibraryComputer {
                 grouped[key] = GroupAggregate(representative: channel, favorite: favorite, lastWatchedAt: channel.lastWatchedAt)
             }
         }
-        return grouped.values.map { aggregate -> Channel in
+        let result = grouped.values.map { aggregate -> Channel in
             var copy = aggregate.representative
             copy.favorite = aggregate.favorite
             copy.lastWatchedAt = aggregate.lastWatchedAt
             return copy
-        }.sorted { lhs, rhs in
+        }
+        // „Alle Zugänge“: gleiche Sender verschiedener Zugänge zu einem Eintrag zusammenführen (Android-Clusterer).
+        let combined = scopedAccount == nil ? CombinedChannels.merge(result).channels : result
+        return combined.sorted { lhs, rhs in
             if lhs.listPosition >= 0 && rhs.listPosition >= 0 { return lhs.listPosition < rhs.listPosition }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }

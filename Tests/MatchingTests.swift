@@ -277,4 +277,16 @@ final class MatchingTests: XCTestCase {
         XCTAssertNotNil(zdf)
         XCTAssertNotEqual(zdf, neo)
     }
+
+    func testCombinedChannelsMergeAcrossAccounts() {
+        let a = UUID(), b = UUID()
+        func c(_ acc: UUID, _ id: String, _ name: String, fav: Bool = false) -> Channel {
+            Channel(id: id, accountID: acc, name: name, originalName: name, logoURL: nil, streamURL: "http://x/\(id)",
+                    categoryID: "cat", epgKey: "", favorite: fav)
+        }
+        let result = CombinedChannels.merge([c(a, "1", "DE: ZDF HD"), c(b, "2", "|DE| ZDF FHD", fav: true), c(a, "3", "DE: ZDFneo")])
+        XCTAssertEqual(result.channels.count, 2)
+        XCTAssertTrue(result.channels.first { $0.id == "1" }?.favorite ?? false)
+        XCTAssertEqual(result.alternates["1"]?.map(\.id), ["2"])
+    }
 }
