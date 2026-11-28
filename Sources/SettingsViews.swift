@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var showPhoneBackup = false
     @State private var showPhoneRestore = false
     @State private var showRestore = false
+    @State private var checkProgress: String?
+    @State private var checkResult: String?
 
     var body: some View {
         Form {
@@ -101,6 +103,14 @@ struct SettingsView: View {
             }
             #endif
 
+            Section("Favoriten") {
+                Button(checkProgress ?? "Favoriten prüfen") { runFavoriteCheck() }
+                    .disabled(checkProgress != nil || store.activeAccount == nil)
+                Text("Öffnet nacheinander kurz jeden Favoriten-Sender des aktiven Zugangs und prüft, ob der Anbieter Daten liefert. Nichts wird gelöscht.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Länder & Kategorien") {
                 NavigationLink("Länderfilter") { CountryFilterView() }
                 NavigationLink("Kategorien verwalten") { CategoryManagementView() }
@@ -127,6 +137,9 @@ struct SettingsView: View {
         #endif
         .onChange(of: store.settings) { _, _ in store.save([.settings]) }
         .sheet(isPresented: $showPINSetup) { PINSetupView() }
+        .alert("Favoriten prüfen", isPresented: Binding(get: { checkResult != nil }, set: { if !$0 { checkResult = nil } })) {
+            Button("OK") { checkResult = nil }
+        } message: { Text(checkResult ?? "") }
         #if os(tvOS)
         .sheet(isPresented: $showPhoneBackup) { PhoneBackupView() }
         .sheet(isPresented: $showPhoneRestore) { PhoneRestoreView() }
@@ -135,6 +148,18 @@ struct SettingsView: View {
         .sheet(isPresented: $showBackup) { BackupExportView() }
         .sheet(isPresented: $showRestore) { BackupImportView() }
         #endif
+    }
+
+    private func runFavoriteCheck() {
+        guard let account = store.activeAccount else { return }
+        checkProgress = "startet …"
+        Task {
+            let report = await store.checkFavorites(accountID: account.id) { done, total in
+                Task { @MainActor in checkProgress = "\(done)/\(total)" }
+            }
+            checkProgress = nil
+            checkResult = report.summary()
+        }
     }
 
     private var settingsHasPIN: Bool { store.settings.parentalPinHash != nil }

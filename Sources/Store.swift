@@ -668,6 +668,22 @@ final class AppStore: ObservableObject {
         return Array(rows.prefix(12))
     }
 
+    /// „Favoriten prüfen“ für einen Zugang: nacheinander je eine Verbindung, nie bei belegtem Zugang.
+    func checkFavorites(accountID: UUID, progress: @escaping @Sendable (Int, Int) -> Void) async -> CheckReport {
+        let targets = visibleChannels.filter { $0.favorite && $0.accountID == accountID }
+        let account = accounts.first { $0.id == accountID }
+        let free: Bool? = account.flatMap { ConnectionStatus(account: $0) }.map { !($0.inUse) }
+        // Auflösen auf dem Main-Actor vorab; die Prüfung selbst läuft außerhalb.
+        var urls: [String: URL] = [:]
+        for channel in targets { if let url = playbackURL(for: channel.streamURL, accountID: channel.accountID)?.url { urls[channel.id] = url } }
+        let check = ChannelCheck(
+            resolve: { urls[$0.id] },
+            probe: { await HTTPStreamProbe.probe($0) },
+            accountFree: { free }
+        )
+        return await check.run(targets: targets, progress: progress)
+    }
+
     func performStartupMaintenance() async {
         await performEpgMaintenance()
         for account in accounts where account.autoRefreshDays > 0 {
