@@ -5,6 +5,7 @@ struct GuevenPlayerApp: App {
     @StateObject private var store = AppStore()
     @StateObject private var playback = PlaybackManager()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var uiTestShowCountries = false
 
     init() { AppLog.shared.installCrashHandler() }
 
@@ -20,6 +21,19 @@ struct GuevenPlayerApp: App {
                 .appSheet(isPresented: $store.showSetup) {
                     SetupView().environmentObject(store)
                 }
+                #if os(tvOS) && DEBUG
+                // Nur für die Screenshot-Tests: Dialog direkt öffnen (UITEST_OPEN=setup|countries).
+                .appSheet(isPresented: $uiTestShowCountries) {
+                    CountryOnboardingView().environmentObject(store)
+                }
+                .onAppear {
+                    switch ProcessInfo.processInfo.environment["UITEST_OPEN"] {
+                    case "setup": store.showSetup = true
+                    case "countries": uiTestShowCountries = true
+                    default: break
+                    }
+                }
+                #endif
                 .fullScreenCover(item: playbackItemBinding) { _ in
                     PlayerView(manager: playback)
                         .environmentObject(store)

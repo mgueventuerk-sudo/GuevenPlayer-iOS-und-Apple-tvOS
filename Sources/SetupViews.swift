@@ -90,6 +90,10 @@ struct SetupView: View {
                 if !shown && accountSaved { Task { await finishSetup() } }
             }
             .navigationTitle("Zugang einrichten")
+            #if os(tvOS)
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top) { tvHeader }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if !store.accounts.isEmpty { Button("Abbrechen") { dismiss() } }
@@ -103,8 +107,46 @@ struct SetupView: View {
                     .disabled(isSaving || !valid)
                 }
             }
+            #endif
         }
     }
+
+    #if os(tvOS)
+    /// Eigene Kopfzeile: die System-Toolbar rendert im Vollbild-Dialog unlesbare Glaskapseln.
+    private var tvHeader: some View {
+        HStack {
+            if !store.accounts.isEmpty {
+                Button { dismiss() } label: {
+                    Text("Abbrechen")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 28).padding(.vertical, 12)
+                        .background(Brand.panelLight, in: Capsule())
+                }
+                .buttonStyle(GuevenCardButtonStyle())
+            }
+            Spacer()
+            Text("Zugang einrichten")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(.white)
+            Spacer()
+            Button { Task { await save() } } label: {
+                Group {
+                    if isSaving { ProgressView() } else { Text("Speichern") }
+                }
+                .font(.title3.weight(.bold))
+                .foregroundStyle(isSaving || !valid ? Color.white.opacity(0.55) : Color(red: 0.07, green: 0.07, blue: 0.07))
+                .padding(.horizontal, 34).padding(.vertical, 12)
+                .background(isSaving || !valid ? Brand.panelLight : Brand.yellow, in: Capsule())
+            }
+            .buttonStyle(GuevenCardButtonStyle())
+            .disabled(isSaving || !valid)
+        }
+        .padding(.horizontal, 42)
+        .padding(.vertical, 14)
+        .background(Brand.background)
+    }
+    #endif
 
     /// Nach der Länderwahl: Inhalte laden (Xtream) bzw. bei „gar nicht laden“ ohne die ausgeblendeten Länder neu importieren.
     private func finishSetup() async {
@@ -179,12 +221,19 @@ struct CountryOnboardingView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Fertig") { finish() }
-                        .buttonStyle(.borderedProminent)
+                    Button { finish() } label: {
+                        Text("Fertig")
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.07))
+                            .padding(.horizontal, 34)
+                            .padding(.vertical, 14)
+                            .background(Brand.yellow, in: Capsule())
+                    }
+                    .buttonStyle(GuevenCardButtonStyle())
                 }
                 .padding(.horizontal, 42)
                 .padding(.top, 18)
-                CountryFilterView()
+                CountryFilterView(showsHeader: false)
             }
         }
     }

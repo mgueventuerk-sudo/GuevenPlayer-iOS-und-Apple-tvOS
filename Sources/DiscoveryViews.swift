@@ -192,9 +192,6 @@ struct SportView: View {
                     }
                 }
             }
-            if grouped.isEmpty && !store.isLoadingSport {
-                EmptyState(icon: "sportscourt", title: "Keine Spiele", message: "Für diesen Zeitraum wurden keine Sport-Events gefunden.")
-            }
         }
         .navigationTitle("Sport")
         .tvHideNavigationBar()
@@ -334,7 +331,8 @@ struct RecordingsView: View {
                     }
                 }
             }
-            Section("Geplante Aufnahmen") {
+            if !store.recordings.isEmpty {
+            Section {
                 ForEach(store.recordings) { recording in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -374,6 +372,9 @@ struct RecordingsView: View {
                 .onDelete { indexSet in
                     for index in indexSet { store.deleteRecording(store.recordings[index]) }
                 }
+            } header: {
+                Text("Geplante Aufnahmen").font(.headline).foregroundStyle(.primary)
+            }
             }
         }
         .navigationTitle("Aufnahmen")
@@ -391,9 +392,9 @@ struct RecordingsView: View {
                 VStack(spacing: 18) {
                     EmptyState(icon: "record.circle", title: "Keine Aufnahmen", message: "Plane Aufnahmen oder Erinnerungen aus der Senderliste.")
                     #if os(tvOS)
-                    Button { dismiss() } label: { Label("Zurück zu Mehr", systemImage: "chevron.left") }
+                    Button { dismiss() } label: { Label("Zurück zu Mehr", systemImage: "chevron.left").lineLimit(1) }
                         .buttonStyle(TVRowButtonStyle())
-                        .frame(width: 260)
+                        .frame(width: 380)
                     #endif
                 }
             }

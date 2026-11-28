@@ -61,4 +61,53 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
         shot("9-Mehr-Auswahl")
         more.terminate()
     }
+
+    @MainActor
+    func testDialogs() {
+        for (name, open) in [("10-Zugang-einrichten", "setup"), ("11-Laenderwahl", "countries")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoData"]
+            app.launchEnvironment["UITEST_OPEN"] = open
+            app.launch()
+            _ = app.wait(for: .runningForeground, timeout: 10)
+            let marker = open == "setup" ? "Zugang einrichten" : "Welche Länder möchtest du?"
+            _ = app.staticTexts[marker].waitForExistence(timeout: 10)
+            shot(name)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testSettingsPages() {
+        for (index, page) in ["accounts", "playback", "content", "sport", "security", "look", "system"].enumerated() {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoData"]
+            app.launchEnvironment["UITEST_INITIAL_TAB"] = "Mehr"
+            app.launchEnvironment["UITEST_SETTINGS_PAGE"] = page
+            app.launch()
+            _ = app.wait(for: .runningForeground, timeout: 10)
+            let remote = XCUIRemote.shared
+            remote.press(.down)
+            remote.press(.select)
+            _ = app.staticTexts["Einstellungen"].waitForExistence(timeout: 5)
+            shot("12-Einstellungen-\(index + 1)-\(page)")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testMoreSubpages() {
+        for (name, rights) in [("13-Suche", 0), ("14-Sport", 1), ("15-Aufnahmen", 2)] {
+            let app = launch(tab: "Mehr")
+            _ = app.wait(for: .runningForeground, timeout: 10)
+            let remote = XCUIRemote.shared
+            remote.press(.down)
+            for _ in 0..<4 { remote.press(.left) }
+            for _ in 0..<rights { remote.press(.right) }
+            remote.press(.select)
+            Thread.sleep(forTimeInterval: 1)
+            shot(name)
+            app.terminate()
+        }
+    }
 }
