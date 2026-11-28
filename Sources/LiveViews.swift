@@ -165,9 +165,9 @@ struct LiveView: View {
 
 #if os(tvOS)
     private var tvLiveLayout: some View {
-        HStack(alignment: .top, spacing: 24) {
+        HStack(alignment: .top, spacing: 28) {
             tvLiveSidebar
-                .frame(width: 320)
+                .frame(width: 440)
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("\(filteredChannels.count) Sender")
@@ -216,10 +216,10 @@ struct LiveView: View {
             }
             .frame(maxWidth: .infinity)
             tvLivePreview
-                .frame(width: 500)
+                .frame(width: 640)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 18)
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
         .onChange(of: focusedChannelID) { _, newValue in
             if let newValue { schedulePreview(channelID: newValue) }
         }
@@ -385,8 +385,8 @@ struct LiveView: View {
                 Text("\(number)")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
-                LogoImage(urlString: channel.logoURL, size: 52)
+                    .frame(width: 64, alignment: .trailing)
+                LogoImage(urlString: channel.logoURL, size: 68)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(channel.name).font(.headline).lineLimit(1)

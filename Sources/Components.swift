@@ -166,11 +166,16 @@ enum Brand {
 extension View {
     @ViewBuilder
     func largeTextIfEnabled(_ enabled: Bool) -> some View {
+        #if os(tvOS)
+        // Wohnzimmer-Abstand: auf dem Fernseher immer die große Schrift (Aus-Schalter gibt es nur auf iOS).
+        self.environment(\.dynamicTypeSize, .xxxLarge)
+        #else
         if enabled {
             self.environment(\.dynamicTypeSize, .xxxLarge)
         } else {
             self
         }
+        #endif
     }
 }
 
@@ -584,8 +589,8 @@ struct TVRowButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, alignment: .leading)
             .lineLimit(1)
             .minimumScaleFactor(0.72)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 16)
             .background(
                 isFocused ? Color.white.opacity(0.96) : (selected ? Color.white.opacity(0.16) : Color.white.opacity(0.065)),
                 in: RoundedRectangle(cornerRadius: 20, style: .continuous)
