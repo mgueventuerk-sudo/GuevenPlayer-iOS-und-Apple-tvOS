@@ -22,12 +22,12 @@ extension View {
 
 enum PlatformLayout {
     #if os(tvOS)
-    static let posterWidth: CGFloat = 170
-    static let episodeCardWidth: CGFloat = 300
-    static let channelCardWidth: CGFloat = 240
-    static let channelCardHeight: CGFloat = 178
-    static let heroHeight: CGFloat = 360
-    static let detailPosterWidth: CGFloat = 220
+    static let posterWidth: CGFloat = 250
+    static let episodeCardWidth: CGFloat = 380
+    static let channelCardWidth: CGFloat = 320
+    static let channelCardHeight: CGFloat = 230
+    static let heroHeight: CGFloat = 480
+    static let detailPosterWidth: CGFloat = 300
     static let primaryActionUsesWhite = true
     #else
     static let posterWidth: CGFloat = 120
@@ -352,9 +352,9 @@ struct BadgeRow: View {
             HStack(spacing: 4) {
                 ForEach(badges.prefix(4), id: \.self) { badge in
                     Text(badge)
-                        .font(.system(size: 9, weight: .bold))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
+                        .font(.system(size: PlatformLayout.posterWidth > 150 ? 20 : 9, weight: .bold))
+                        .padding(.horizontal, PlatformLayout.posterWidth > 150 ? 10 : 5)
+                        .padding(.vertical, PlatformLayout.posterWidth > 150 ? 4 : 2)
                         .background(accent.gradient, in: Capsule())
                         .foregroundStyle(.black)
                 }
