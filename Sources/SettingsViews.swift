@@ -518,6 +518,10 @@ struct CountryFilterView: View {
                         .font(.headline)
                         .foregroundStyle(.secondary)
                 }
+                Toggle("Ausgeblendete Länder beim Aktualisieren gar nicht laden (spart Speicher)", isOn: $store.settings.dropHiddenCountriesOnImport)
+                    .onChange(of: store.settings.dropHiddenCountriesOnImport) { _, _ in store.save([.settings]) }
+                Text("Eingeblendete Länder erscheinen nach einem Wechsel erst wieder, wenn du die Playlist aktualisierst.")
+                    .font(.callout).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 24)], spacing: 24) {
                     ForEach(countries) { country in
                         Button { toggle(country.code) } label: {
@@ -534,6 +538,9 @@ struct CountryFilterView: View {
         List {
             Section {
                 Text("Ausgeblendete Länder erscheinen weder in Live-TV, Guide, Filmen noch Serien.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Beim Aktualisieren gar nicht laden (spart Speicher)", isOn: $store.settings.dropHiddenCountriesOnImport)
+                Text("Eingeblendete Länder erscheinen nach einem Wechsel erst wieder, wenn du die Playlist aktualisierst.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             ForEach(countries) { country in

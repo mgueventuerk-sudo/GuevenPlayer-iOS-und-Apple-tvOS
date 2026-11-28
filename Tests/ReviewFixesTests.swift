@@ -240,3 +240,29 @@ final class ProgressGuardTests: XCTestCase {
         XCTAssertEqual(store.progress["m|y"]?.watched, true)
     }
 }
+
+@MainActor
+final class CountryImportDropTests: XCTestCase {
+    private func make() -> (AppStore, UUID, [MediaCategory], [Channel]) {
+        let store = AppStore()
+        let acc = UUID()
+        let cats = [MediaCategory(id: "de", name: "DE | Filme", type: .live, accountID: acc),
+                    MediaCategory(id: "tr", name: "TR | Filme", type: .live, accountID: acc)]
+        let chans = [Channel(id: "a", accountID: acc, name: "Das Erste", originalName: "Das Erste", streamURL: "https://x/1", categoryID: "de", epgKey: "a"),
+                     Channel(id: "b", accountID: acc, name: "TRT 1", originalName: "TRT 1", streamURL: "https://x/2", categoryID: "tr", epgKey: "b")]
+        return (store, acc, cats, chans)
+    }
+
+    func testHiddenCountryDroppedOnlyWhenOptionIsOn() async {
+        var (store, acc, cats, chans) = make()
+        store.settings.hiddenCountries = ["TR"]
+        await store.replaceContent(accountID: acc, categories: cats, channels: chans, movies: [], series: [])
+        XCTAssertEqual(store.channels.count, 2, "Standard: alles laden, Filter wirkt nur bei der Anzeige")
+        (store, acc, cats, chans) = make()
+        store.settings.hiddenCountries = ["TR"]
+        store.settings.dropHiddenCountriesOnImport = true
+        await store.replaceContent(accountID: acc, categories: cats, channels: chans, movies: [], series: [])
+        XCTAssertEqual(store.channels.map(\.id), ["a"])
+        XCTAssertEqual(store.categories.map(\.id), ["de"])
+    }
+}

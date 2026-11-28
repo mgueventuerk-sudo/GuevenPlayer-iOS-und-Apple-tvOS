@@ -821,9 +821,10 @@ final class AppStore: ObservableObject {
     }
 
     /// Zusammenführen von 100 000+ Zeilen passiert abseits des Hauptthreads; nur das Zuweisen läuft auf dem Main-Actor.
-    private func replaceContent(accountID: UUID, categories newCategories: [MediaCategory], channels newChannels: [Channel], movies newMovies: [Movie], series newSeries: [Series], episodes newEpisodes: [Episode] = []) async {
+    func replaceContent(accountID: UUID, categories newCategories: [MediaCategory], channels newChannels: [Channel], movies newMovies: [Movie], series newSeries: [Series], episodes newEpisodes: [Episode] = []) async {
         let oldCategories = categories, oldChannels = channels, oldMovies = movies, oldSeries = series, oldEpisodes = episodes
         let favorites = favoriteKeys
+        let hidden = settings.dropHiddenCountriesOnImport ? Set(settings.hiddenCountries) : []
         let merged = await Task.detached(priority: .userInitiated) { () -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], episodes: [Episode]) in
             let oldFavoriteChannels = Set(oldChannels.lazy.filter(\.favorite).map(\.id))
             let oldFavoriteMovies = Set(oldMovies.lazy.filter(\.favorite).map(\.id))
@@ -837,6 +838,22 @@ final class AppStore: ObservableObject {
                 copy.pinned = old.pinned
                 copy.hidden = old.hidden
                 return copy
+            }
+            // Optional: Inhalte ausgeblendeter Länder nicht übernehmen (Speicher bei mehreren 180k-Playlists).
+            var newChannels = newChannels, newMovies = newMovies, newSeries = newSeries, newEpisodes = newEpisodes
+            var carried = carried
+            if !hidden.isEmpty {
+                let names = Dictionary(carried.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+                func dropped(_ name: String, _ categoryID: String) -> Bool {
+                    guard let country = name.countryHint ?? names[categoryID]?.countryHint else { return false }
+                    return hidden.contains(country)
+                }
+                newChannels.removeAll { dropped($0.name, $0.categoryID) }
+                newMovies.removeAll { dropped($0.name, $0.categoryID) }
+                newSeries.removeAll { dropped($0.name, $0.categoryID) }
+                let keptSeries = Set(newSeries.map(\.id))
+                newEpisodes.removeAll { $0.accountID == accountID && !keptSeries.contains($0.seriesID) }
+                carried.removeAll { category in category.name.countryHint.map(hidden.contains) ?? false }
             }
             var channels = oldChannels.filter { $0.accountID != accountID }
             channels.reserveCapacity(channels.count + newChannels.count)
