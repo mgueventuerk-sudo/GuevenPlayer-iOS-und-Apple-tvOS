@@ -671,3 +671,88 @@ extension View {
         modifier(CategoryLockModifier(selectedCategoryID: selectedCategoryID))
     }
 }
+
+/// Besetzung eines Titels (TMDB), als fokussierbare Reihe wie bei Android (CastRow). Ohne TMDB-Schlüssel bleibt sie leer.
+struct CastRow: View {
+    @EnvironmentObject private var store: AppStore
+    let title: String
+    let year: String?
+    let isSeries: Bool
+    @State private var cast: [CastMember] = []
+
+    nonisolated(unsafe) private static var cache: [String: [CastMember]] = [:]
+
+    var body: some View {
+        Group {
+            if !cast.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Besetzung").font(.headline)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 18) {
+                            ForEach(cast) { member in
+                                Button {} label: {
+                                    VStack(spacing: 6) {
+                                        ZStack {
+                                            Circle().fill(Brand.panelLight)
+                                            if let photo = member.photoURL, let url = URL(string: photo) {
+                                                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+                                            } else {
+                                                Text(String(member.name.prefix(1))).font(.title2.weight(.bold)).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        .frame(width: 84, height: 84)
+                                        .clipShape(Circle())
+                                        Text(member.name).font(.caption.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                                        if let character = member.character {
+                                            Text(character).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
+                                    .frame(width: 130)
+                                    .padding(8)
+                                }
+                                .buttonStyle(GuevenCardButtonStyle())
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .tvFocusSection()
+                }
+            }
+        }
+        .task(id: "\(title)|\(isSeries)") { await load() }
+    }
+
+    private func load() async {
+        let key = "\(isSeries ? "s" : "m")|\(title)|\(year ?? "")"
+        if let hit = Self.cache[key] { cast = hit; return }
+        guard store.settings.tmdbEnabled, let apiKey = KeychainStore.get("settings.tmdb.apiKey"), !apiKey.isEmpty else { return }
+        let service = TMDBService()
+        let meta = isSeries
+            ? try? await service.searchSeries(title: title, year: year, apiKey: apiKey)
+            : try? await service.searchMovie(title: title, year: year, apiKey: apiKey)
+        guard let id = meta?.tmdbID else { return }
+        let result = await service.cast(series: isSeries, tmdbID: id, apiKey: apiKey)
+        Self.cache[key] = result
+        cast = result
+    }
+}
+
+
+extension View {
+    /// Rechtes Seitenpanel (Android: PanelFrame) statt Vollbild-Sheet; Menü/Zurück schließt es.
+    func sidePanel<Panel: View>(isPresented: Binding<Bool>, width: CGFloat = 640, @ViewBuilder content: @escaping () -> Panel) -> some View {
+        overlay(alignment: .trailing) {
+            if isPresented.wrappedValue {
+                content()
+                    .frame(width: width)
+                    .frame(maxHeight: .infinity)
+                    .background(Color.black.opacity(0.94))
+                    .transition(.move(edge: .trailing))
+                    #if os(tvOS)
+                    .onExitCommand { isPresented.wrappedValue = false }
+                    #endif
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: isPresented.wrappedValue)
+    }
+}
