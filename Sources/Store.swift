@@ -142,6 +142,8 @@ enum DerivedLibraryComputer {
         let categoryIndex: [String: MediaCategory]
         let unlockedCategoryIDs: Set<String>
         let favoriteKeys: Set<String>
+        /// Land je Gruppe einmal bestimmen (nicht je Sender).
+        let categoryCountries: [String: String]
 
         func categoryAccessible(_ categoryID: String) -> Bool {
             guard let category = categoryIndex[categoryID] else { return true }
@@ -151,9 +153,10 @@ enum DerivedLibraryComputer {
 
         func countryVisible(name: String, categoryID: String) -> Bool {
             guard !settings.hiddenCountries.isEmpty else { return true }
-            let categoryName = categoryIndex[categoryID]?.name ?? ""
-            let country = name.countryHint ?? categoryName.countryHint
-            return country == nil || !settings.hiddenCountries.contains(country!)
+            // Wie Android: zuerst die Gruppe, erst ohne Gruppen-Hinweis der Name.
+            let country = categoryCountries[categoryID] ?? name.countryHint
+            guard let country else { return true }
+            return !settings.hiddenCountries.contains(country)
         }
 
         func categoryCountryVisible(_ category: MediaCategory) -> Bool {
@@ -168,7 +171,8 @@ enum DerivedLibraryComputer {
             activeAccount: activeAccount,
             categoryIndex: Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
             unlockedCategoryIDs: unlockedCategoryIDs,
-            favoriteKeys: favoriteKeys
+            favoriteKeys: favoriteKeys,
+            categoryCountries: settings.hiddenCountries.isEmpty ? [:] : Dictionary(categories.compactMap { c in c.name.countryHint.map { (c.id, $0) } }, uniquingKeysWith: { first, _ in first })
         )
     }
 
@@ -467,7 +471,7 @@ final class AppStore: ObservableObject {
 
     private func isCountryVisible(name: String, categoryID: String) -> Bool {
         guard !settings.hiddenCountries.isEmpty else { return true }
-        let country = name.countryHint ?? categoryName(for: categoryID).countryHint
+        let country = categoryName(for: categoryID).countryHint ?? name.countryHint
         return country == nil || !settings.hiddenCountries.contains(country!)
     }
 
@@ -845,7 +849,7 @@ final class AppStore: ObservableObject {
             if !hidden.isEmpty {
                 let names = Dictionary(keptCategories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
                 func dropped(_ name: String, _ categoryID: String) -> Bool {
-                    guard let country = name.countryHint ?? names[categoryID]?.countryHint else { return false }
+                    guard let country = names[categoryID]?.countryHint ?? name.countryHint else { return false }
                     return hidden.contains(country)
                 }
                 newChannels.removeAll { dropped($0.name, $0.categoryID) }

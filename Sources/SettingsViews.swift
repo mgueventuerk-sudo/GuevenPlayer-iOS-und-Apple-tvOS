@@ -492,23 +492,21 @@ struct SportLeagueSelectionView: View {
 
 struct CountryFilterView: View {
     @EnvironmentObject private var store: AppStore
-    private let countries: [CountryOption] = [
-        CountryOption(code: "DE", name: "Deutschland", flag: "🇩🇪"),
-        CountryOption(code: "AT", name: "Österreich", flag: "🇦🇹"),
-        CountryOption(code: "CH", name: "Schweiz", flag: "🇨🇭"),
-        CountryOption(code: "TR", name: "Türkei", flag: "🇹🇷"),
-        CountryOption(code: "UK", name: "Großbritannien", flag: "🇬🇧"),
-        CountryOption(code: "US", name: "USA", flag: "🇺🇸"),
-        CountryOption(code: "FR", name: "Frankreich", flag: "🇫🇷"),
-        CountryOption(code: "IT", name: "Italien", flag: "🇮🇹"),
-        CountryOption(code: "ES", name: "Spanien", flag: "🇪🇸"),
-        CountryOption(code: "NL", name: "Niederlande", flag: "🇳🇱"),
-        CountryOption(code: "AR", name: "Arabische Länder", flag: "🌍"),
-        CountryOption(code: "PL", name: "Polen", flag: "🇵🇱"),
-        CountryOption(code: "GR", name: "Griechenland", flag: "🇬🇷"),
-        CountryOption(code: "PT", name: "Portugal", flag: "🇵🇹"),
-        CountryOption(code: "BE", name: "Belgien", flag: "🇧🇪")
-    ]
+    /// Nur Länder, die in den geladenen Gruppen wirklich vorkommen (wie Android), plus bereits ausgeblendete; ohne Daten alle bekannten.
+    private var countries: [CountryOption] {
+        var counts: [String: Int] = [:]
+        for category in store.categories { if let code = category.name.countryHint { counts[code, default: 0] += 1 } }
+        for code in store.settings.hiddenCountries where counts[code] == nil { counts[code] = 0 }
+        let codes = counts.isEmpty ? CountryDetector.countries.map(\.code) : counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+        return codes.map { CountryOption(code: $0, name: CountryDetector.label(for: $0), flag: Self.flag($0)) }
+    }
+
+    private static func flag(_ code: String) -> String {
+        let special = ["UK": "🇬🇧", "EN": "🇬🇧", "AR": "🌍", "KU": "🌍", "FA": "🇮🇷", "LATAM": "🌎", "BALKAN": "🌍", "NORDIC": "🌍", "AFRICA": "🌍", "ASIA": "🌏"]
+        if let flag = special[code] { return flag }
+        guard code.count == 2 else { return "🌍" }
+        return String(code.unicodeScalars.compactMap { Unicode.Scalar(127_397 + $0.value) }.map(Character.init))
+    }
 
     var body: some View {
         Group {
