@@ -3,10 +3,14 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlaybackManager
+    @Environment(\.accentPalette) private var accent
     @State private var query = ""
     @State private var debouncedQuery = ""
+    @State private var hits: [SearchHit] = []
     @State private var selectedType: ContentType?
+    @State private var selectedAccount: UUID?
     @State private var openedSeries: Series?
+    @State private var openedMovie: Movie?
     @State private var showPhoneTyping = false
 
     var body: some View {
@@ -37,18 +41,37 @@ struct SearchView: View {
                     }
                 }
                 Section {
-                    EmptyState(icon: "magnifyingglass", title: "Suche über alle Zugänge", message: "Sender, Filme und Serien werden gemeinsam durchsucht. Wortanfänge, Groß-/Kleinschreibung und Umlaute sind egal.")
+                    EmptyState(icon: "magnifyingglass", title: "Wonach suchst du?", message: store.accounts.count > 1
+                        ? "Mindestens zwei Zeichen eingeben – Sender, Filme und Serien aller Zugänge werden durchsucht. Danach zwischen „Alle“ und den einzelnen Zugängen wechseln."
+                        : "Mindestens zwei Zeichen eingeben – Sender, Filme und Serien werden zusammen durchsucht.")
                         .listRowBackground(Color.clear)
                 }
             } else {
                 Section {
-                    Picker("Bereich", selection: $selectedType) {
-                        Text("Alle").tag(ContentType?.none)
-                        ForEach(ContentType.allCases) { type in
-                            Text(type.title).tag(Optional(type))
+                    if store.accounts.count > 1 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                chip("Alle (\(hits.count))", selected: selectedAccount == nil) { selectedAccount = nil }
+                                ForEach(store.accounts) { account in
+                                    chip("\(account.name) (\(hits.filter { $0.accountID == account.id }.count))", selected: selectedAccount == account.id) { selectedAccount = account.id }
+                                }
+                            }
+                            .padding(.vertical, 4)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            chip("Alles", selected: selectedType == nil) { selectedType = nil }
+                            ForEach(ContentType.allCases) { type in
+                                chip(type.title, selected: selectedType == type) { selectedType = type }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                if filteredHits.isEmpty {
+                    EmptyState(icon: "magnifyingglass", title: "Nichts gefunden", message: "Für „\(debouncedQuery)“ gibt es hier keine Treffer.")
+                        .listRowBackground(Color.clear)
                 }
                 ForEach(filteredHits) { hit in
                     SearchHitRow(hit: hit) { open(hit) }
@@ -59,6 +82,9 @@ struct SearchView: View {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
             debouncedQuery = query
+        }
+        .task(id: debouncedQuery) {
+            hits = store.search(debouncedQuery)
         }
         .navigationTitle("Suche")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { VoiceSearchButton(query: $query) } }
@@ -71,12 +97,25 @@ struct SearchView: View {
         .sheet(item: $openedSeries) { series in
             NavigationStack { SeriesDetailView(series: series) }
         }
+        .sheet(item: $openedMovie) { movie in
+            NavigationStack { MovieDetailView(movie: movie) }
+        }
     }
 
-    private var hits: [SearchHit] { store.search(debouncedQuery) }
+    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .foregroundStyle(selected ? Color.black : Color.primary)
+                .background(selected ? accent.primary : Color.clear, in: Capsule())
+        }
+        .buttonStyle(TVRowButtonStyle())
+    }
+
     private var filteredHits: [SearchHit] {
-        guard let selectedType else { return hits }
-        return hits.filter { $0.type == selectedType }
+        hits.filter { (selectedType == nil || $0.type == selectedType) && (selectedAccount == nil || $0.accountID == selectedAccount) }
     }
 
     private func open(_ hit: SearchHit) {
@@ -87,9 +126,7 @@ struct SearchView: View {
                 player.play(store.playbackItem(for: channel))
             }
         case .movie:
-            if let movie = store.movies.first(where: { $0.id == hit.id }) {
-                player.play(store.playbackItem(for: movie))
-            }
+            openedMovie = store.movies.first(where: { $0.id == hit.id })
         case .series:
             openedSeries = store.series.first(where: { $0.id == hit.id })
         }

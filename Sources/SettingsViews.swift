@@ -14,15 +14,141 @@ struct SettingsView: View {
     @State private var checkResult: String?
 
     var body: some View {
+        Group {
+            #if os(tvOS)
+            HStack(alignment: .top, spacing: 40) {
+                sidebar
+                pageContent(page)
+            }
+            #else
+            List(Page.allCases) { item in
+                NavigationLink {
+                    pageContent(item).navigationTitle(item.label)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text(item.label)
+                            Text(status(item)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    } icon: { Image(systemName: item.icon) }
+                }
+            }
+            #endif
+        }
+        .navigationTitle("Einstellungen")
+        #if os(tvOS)
+        .navigationBarHidden(true)
+        .padding(.horizontal, 42)
+        .padding(.top, 8)
+        #endif
+        .onChange(of: store.settings) { _, _ in store.save([.settings]) }
+        .sheet(isPresented: $showPINSetup) { PINSetupView() }
+        .sheet(isPresented: $showLog) { ErrorLogView() }
+        .alert("Favoriten prüfen", isPresented: Binding(get: { checkResult != nil }, set: { if !$0 { checkResult = nil } })) {
+            Button("OK") { checkResult = nil }
+        } message: { Text(checkResult ?? "") }
+        #if os(tvOS)
+        .sheet(isPresented: $showPhoneBackup) { PhoneBackupView() }
+        .sheet(isPresented: $showPhoneRestore) { PhoneRestoreView() }
+        #endif
+        #if os(iOS)
+        .sheet(isPresented: $showBackup) { BackupExportView() }
+        .sheet(isPresented: $showRestore) { BackupImportView() }
+        #endif
+    }
+
+    // MARK: Bereiche (wie Android: SettingsPage)
+
+    private enum Page: String, CaseIterable, Identifiable {
+        case accounts, playback, content, sport, security, look, system
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .accounts: "Zugänge"
+            case .playback: "Wiedergabe"
+            case .content: "Inhalte"
+            case .sport: "Sport"
+            case .security: "Sicherheit"
+            case .look: "Darstellung"
+            case .system: "System"
+            }
+        }
+        var lead: String {
+            switch self {
+            case .accounts: "Playlists verwalten und aktualisieren"
+            case .playback: "Player, Serien, Bild und Ton"
+            case .content: "Kategorien, Favoriten und Länder"
+            case .sport: "Ligen und Sender für die Sport-Übersicht"
+            case .security: "Kindersicherung und Datenschutz"
+            case .look: "Farben, Schrift und Effekte"
+            case .system: "Sicherung, Protokoll, Hilfe"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .accounts: "person.2"
+            case .playback: "play.circle"
+            case .content: "square.grid.2x2"
+            case .sport: "sportscourt"
+            case .security: "lock.shield"
+            case .look: "paintpalette"
+            case .system: "externaldrive"
+            }
+        }
+    }
+
+    @State private var page: Page = .accounts
+
+    private func status(_ page: Page) -> String {
+        switch page {
+        case .accounts: "\(store.accounts.count) Zugang\(store.accounts.count == 1 ? "" : "e")"
+        case .playback: store.settings.playbackSupervisor ? "Wächter an" : "Wächter aus"
+        case .content: "\(store.favoriteKeys.count) Favoriten"
+        case .sport: store.settings.sportGuide ? "Aktiv" : "Aus"
+        case .security: settingsHasPIN ? "PIN gesetzt" : "Keine PIN"
+        case .look: store.settings.themeMode.label
+        case .system: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Einstellungen").font(.largeTitle.weight(.bold)).padding(.bottom, 8)
+            ForEach(Page.allCases) { item in
+                Button { page = item } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: item.icon).font(.title3).frame(width: 44, height: 44)
+                            .background(page == item ? Color.white.opacity(0.18) : Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.label).font(.headline).lineLimit(1)
+                            Text(status(item)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(TVRowButtonStyle())
+            }
+            Spacer()
+        }
+        .frame(width: 460)
+        .tvFocusSection()
+    }
+
+    @ViewBuilder
+    private func pageContent(_ page: Page) -> some View {
         Form {
-            Section("Zugänge") {
+            Section { Text(page.lead).font(.callout).foregroundStyle(.secondary) }
+            switch page {
+            case .accounts:
+Section("Zugänge") {
                 NavigationLink("Zugänge verwalten") { AccountManagementView() }
                 Button("Alle Zugänge aktualisieren") { Task { await store.refreshAllAccounts() } }
                     .disabled(store.isImporting)
                 if store.isImporting { HStack { ProgressView(); Text(store.importMessage) } }
             }
-
-            Section("Wiedergabe") {
+            case .playback:
+Section("Wiedergabe") {
                 Picker("Live-Player", selection: $store.settings.liveEngine) {
                     ForEach(PlayerEngineChoice.allCases) { Text($0.label).tag($0) }
                 }
@@ -49,8 +175,48 @@ struct SettingsView: View {
                 CompatibleStepper("Intro überspringen nach \(store.settings.introSkipSeconds) s", value: $store.settings.introSkipSeconds, in: 10...180, step: 5)
                 Toggle("Mit zuletzt gesehenem Sender starten", isOn: $store.settings.startWithLastChannel)
             }
+            case .content:
+Section("Länder & Kategorien") {
+                NavigationLink("Länderfilter") { CountryFilterView() }
+                NavigationLink("Favoriten ordnen") { FavoriteOrderView() }
+                NavigationLink("Favoriten reparieren") { FavoriteRepairView() }
+                NavigationLink("Kategorien verwalten") { CategoryManagementView() }
+            }
 
-            Section("Oberfläche") {
+Section("Favoriten") {
+                Button(checkProgress ?? "Favoriten prüfen") { runFavoriteCheck() }
+                    .disabled(checkProgress != nil || store.activeAccount == nil)
+                Text("Öffnet nacheinander kurz jeden Favoriten-Sender des aktiven Zugangs und prüft, ob der Anbieter Daten liefert. Nichts wird gelöscht.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            case .sport:
+Section("Sport & Online-Zusatzinfos") {
+                Toggle("Online-Zusatzinfos", isOn: $store.settings.onlineExtras)
+                Toggle("Sport-Programm aus dem Internet", isOn: $store.settings.sportGuide)
+                Toggle("TMDB-Infos", isOn: $store.settings.tmdbEnabled)
+                SecureField("TMDB API-Schlüssel", text: tmdbKeyBinding)
+                SecureField("Bzzoiro-Schlüssel (TV-Sender je Spiel)", text: keyBinding("settings.bzzoiro.apiKey"))
+                SecureField("Sportmonks-Schlüssel (Spiele)", text: keyBinding("settings.sportmonks.apiKey"))
+                TextField("Sportmonks-Liga-Kennungen (z. B. 82, 8)", text: $sportmonksLeagues)
+                NavigationLink("Ligen wählen") { SportLeagueSelectionView() }
+                Button("Sport jetzt aktualisieren") { Task { await store.refreshSportIfNeeded(force: true) } }
+                    .disabled(!store.settings.onlineExtras)
+            }
+            case .security:
+Section("Sicherheit & Datenschutz") {
+                Button(settingsHasPIN ? "PIN ändern" : "PIN einrichten") { showPINSetup = true }
+                if settingsHasPIN {
+                    Toggle("App-Sperre", isOn: $store.settings.appLock)
+                    Button("PIN entfernen", role: .destructive) { store.setPIN("") }
+                }
+                Toggle("Ohne Verlauf", isOn: $store.settings.noHistory)
+                Text("Gesperrte Kategorien und PIN wirken nur innerhalb dieser App.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            case .look:
+Section("Oberfläche") {
                 Picker("Erscheinungsbild", selection: $store.settings.themeMode) {
                     ForEach(ThemeMode.allCases) { Text($0.label).tag($0) }
                 }
@@ -63,32 +229,7 @@ struct SettingsView: View {
                 Toggle("Bilder vorladen", isOn: $store.settings.preloadImages)
                 Toggle("Alle Zugänge gemeinsam anzeigen", isOn: $store.settings.showAllAccounts)
             }
-
-            Section("Sport & Online-Zusatzinfos") {
-                Toggle("Online-Zusatzinfos", isOn: $store.settings.onlineExtras)
-                Toggle("Sport-Programm aus dem Internet", isOn: $store.settings.sportGuide)
-                Toggle("TMDB-Infos", isOn: $store.settings.tmdbEnabled)
-                SecureField("TMDB API-Schlüssel", text: tmdbKeyBinding)
-                SecureField("Bzzoiro-Schlüssel (TV-Sender je Spiel)", text: keyBinding("settings.bzzoiro.apiKey"))
-                SecureField("Sportmonks-Schlüssel (Spiele)", text: keyBinding("settings.sportmonks.apiKey"))
-                TextField("Sportmonks-Liga-Kennungen (z. B. 82, 8)", text: $sportmonksLeagues)
-                NavigationLink("Ligen wählen") { SportLeagueSelectionView() }
-                Button("Sport jetzt aktualisieren") { Task { await store.refreshSportIfNeeded(force: true) } }
-                    .disabled(!store.settings.onlineExtras)
-            }
-
-            Section("Sicherheit & Datenschutz") {
-                Button(settingsHasPIN ? "PIN ändern" : "PIN einrichten") { showPINSetup = true }
-                if settingsHasPIN {
-                    Toggle("App-Sperre", isOn: $store.settings.appLock)
-                    Button("PIN entfernen", role: .destructive) { store.setPIN("") }
-                }
-                Toggle("Ohne Verlauf", isOn: $store.settings.noHistory)
-                Text("Gesperrte Kategorien und PIN wirken nur innerhalb dieser iOS-App.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
+            case .system:
             #if os(tvOS)
             Section("Sicherung") {
                 Button("Sicherung aufs Handy laden") { showPhoneBackup = true }
@@ -108,31 +249,16 @@ struct SettingsView: View {
             }
             #endif
 
-            Section("Favoriten") {
-                Button(checkProgress ?? "Favoriten prüfen") { runFavoriteCheck() }
-                    .disabled(checkProgress != nil || store.activeAccount == nil)
-                Text("Öffnet nacheinander kurz jeden Favoriten-Sender des aktiven Zugangs und prüft, ob der Anbieter Daten liefert. Nichts wird gelöscht.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Fehlerprotokoll") {
+Section("Fehlerprotokoll") {
                 Button("Protokoll ansehen") { showLog = true }
                 Button("Protokoll löschen", role: .destructive) { AppLog.shared.clear() }
             }
 
-            Section("Länder & Kategorien") {
-                NavigationLink("Länderfilter") { CountryFilterView() }
-                NavigationLink("Favoriten ordnen") { FavoriteOrderView() }
-                NavigationLink("Favoriten reparieren") { FavoriteRepairView() }
-                NavigationLink("Kategorien verwalten") { CategoryManagementView() }
+Section("Plattform-Hinweise") {
+                NavigationLink("Dokumentierte Abweichungen (iOS/tvOS)") { DeviationsView() }
             }
 
-            Section("iOS-Abweichungen") {
-                NavigationLink("Dokumentierte Abweichungen") { DeviationsView() }
-            }
-
-            Section("App") {
+Section("App") {
                 HStack {
                     Text("Version")
                     Spacer()
@@ -140,27 +266,9 @@ struct SettingsView: View {
                 }
                 Button("EPG neu laden") { Task { do { try await store.importEPGFromActiveXtream() } catch { store.lastError = error.localizedDescription } } }
             }
+
+            }
         }
-        .navigationTitle("Einstellungen")
-        #if os(tvOS)
-        .navigationBarHidden(true)
-        .padding(.horizontal, 42)
-        .padding(.top, 8)
-        #endif
-        .onChange(of: store.settings) { _, _ in store.save([.settings]) }
-        .sheet(isPresented: $showPINSetup) { PINSetupView() }
-        .sheet(isPresented: $showLog) { ErrorLogView() }
-        .alert("Favoriten prüfen", isPresented: Binding(get: { checkResult != nil }, set: { if !$0 { checkResult = nil } })) {
-            Button("OK") { checkResult = nil }
-        } message: { Text(checkResult ?? "") }
-        #if os(tvOS)
-        .sheet(isPresented: $showPhoneBackup) { PhoneBackupView() }
-        .sheet(isPresented: $showPhoneRestore) { PhoneRestoreView() }
-        #endif
-        #if os(iOS)
-        .sheet(isPresented: $showBackup) { BackupExportView() }
-        .sheet(isPresented: $showRestore) { BackupImportView() }
-        #endif
     }
 
     private func runFavoriteCheck() {

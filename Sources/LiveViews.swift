@@ -1033,10 +1033,21 @@ struct MosaicChannelTile: View {
     let toggleAudio: () -> Void
     let openFullscreen: () -> Void
     @State private var tilePlayer: AVPlayer?
+    @State private var proxySession: String?
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            PlayerSurface(player: tilePlayer, gravity: .resizeAspectFill)
+            ZStack {
+                Color.black
+                if tilePlayer != nil {
+                    PlayerSurface(player: tilePlayer, gravity: .resizeAspectFill)
+                } else {
+                    VStack(spacing: 8) {
+                        LogoImage(urlString: channel.logoURL, size: 72)
+                        Text(isAudio ? "Lädt …" : "Ton wählen, um zu starten").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
                 .aspectRatio(16/9, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(isAudio ? Brand.yellow : .white.opacity(0.12), lineWidth: isAudio ? 3 : 1))
@@ -1069,24 +1080,36 @@ struct MosaicChannelTile: View {
             .padding(10)
             .foregroundStyle(.white)
         }
-        .task(id: channel.id) {
-            tilePlayer?.pause()
-            tilePlayer = nil
-            guard let source = store.playbackURL(for: channel.streamURL, accountID: channel.accountID) else { return }
+        .task(id: "\(channel.id)-\(isAudio)") {
+            // Wie Android: nur eine Verbindung zum Anbieter. Nur die Kachel mit Ton spielt, die anderen zeigen Logo und Programm.
+            closeTile()
+            guard isAudio, let source = store.playbackURL(for: channel.streamURL, accountID: channel.accountID) else { return }
             let headers = channel.headers.merging(source.headers) { current, _ in current }
-            let options = headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
-            let item = AVPlayerItem(asset: AVURLAsset(url: source.url, options: options))
+            var playURL: URL?
+            switch StreamPlan.candidates(for: source.url, isLive: true).first {
+            case .direct(let url)?: playURL = url
+            case .repackaged(let url)?:
+                if let opened = await LocalHLSProxy.shared.open(url: url, headers: headers) {
+                    proxySession = opened.id
+                    playURL = opened.playlist
+                }
+            case nil: break
+            }
+            guard let playURL, !Task.isCancelled else { closeTile(); return }
+            let options = (headers.isEmpty || proxySession != nil) ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
+            let item = AVPlayerItem(asset: AVURLAsset(url: playURL, options: options))
             item.preferredForwardBufferDuration = 2
             let avPlayer = AVPlayer(playerItem: item)
             avPlayer.automaticallyWaitsToMinimizeStalling = true
-            avPlayer.isMuted = !isAudio
             avPlayer.play()
             tilePlayer = avPlayer
         }
-        .onChange(of: isAudio) { _, value in tilePlayer?.isMuted = !value }
-        .onDisappear {
-            tilePlayer?.pause()
-            tilePlayer = nil
-        }
+        .onDisappear { closeTile() }
+    }
+
+    private func closeTile() {
+        tilePlayer?.pause()
+        tilePlayer = nil
+        if let id = proxySession { LocalHLSProxy.shared.close(id); proxySession = nil }
     }
 }
