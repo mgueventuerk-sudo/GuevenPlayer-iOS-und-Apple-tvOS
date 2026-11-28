@@ -79,7 +79,7 @@ struct SetupView: View {
             .onChange(of: serverURL) { _, _ in errorMessage = nil }
             .onChange(of: m3uURL) { _, _ in errorMessage = nil }
             .onChange(of: type) { _, _ in errorMessage = nil }
-            .sheet(isPresented: $showQRSetup) { QRSetupView() }
+            .appSheet(isPresented: $showQRSetup) { QRSetupView() }
             .navigationTitle("Zugang einrichten")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -189,7 +189,7 @@ struct AccountManagementView: View {
             }
             .accessibilityLabel("Zugang hinzufügen")
         }
-        .sheet(isPresented: $showSetup) { SetupView().environmentObject(store) }
+        .appSheet(isPresented: $showSetup) { SetupView().environmentObject(store) }
         .confirmationDialog("Zugangsaktion", isPresented: Binding(get: { accountActionTarget != nil }, set: { if !$0 { accountActionTarget = nil } })) {
             if let accountActionTarget {
                 Button("Aktualisieren") {

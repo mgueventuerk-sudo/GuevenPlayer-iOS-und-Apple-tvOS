@@ -47,8 +47,8 @@ struct SettingsView: View {
         .padding(.top, 8)
         #endif
         .onChange(of: store.settings) { _, _ in store.save([.settings]) }
-        .sheet(isPresented: $showPINSetup) { PINSetupView() }
-        .sheet(isPresented: $showLog) { ErrorLogView() }
+        .appSheet(isPresented: $showPINSetup) { PINSetupView() }
+        .appSheet(isPresented: $showLog) { ErrorLogView() }
         .confirmationDialog("PIN entfernen?", isPresented: $confirmRemovePIN, titleVisibility: .visible) {
             Button("Weiter", role: .destructive) { removePINInput = ""; removePINFailed = false; showRemovePINPrompt = true }
             Button("Abbrechen", role: .cancel) {}
@@ -72,12 +72,12 @@ struct SettingsView: View {
             Button("OK") { checkResult = nil }
         } message: { Text(checkResult ?? "") }
         #if os(tvOS)
-        .sheet(isPresented: $showPhoneBackup) { PhoneBackupView() }
-        .sheet(isPresented: $showPhoneRestore) { PhoneRestoreView() }
+        .appSheet(isPresented: $showPhoneBackup) { PhoneBackupView() }
+        .appSheet(isPresented: $showPhoneRestore) { PhoneRestoreView() }
         #endif
         #if os(iOS)
-        .sheet(isPresented: $showBackup) { BackupExportView() }
-        .sheet(isPresented: $showRestore) { BackupImportView() }
+        .appSheet(isPresented: $showBackup) { BackupExportView() }
+        .appSheet(isPresented: $showRestore) { BackupImportView() }
         #endif
     }
 
@@ -392,7 +392,7 @@ struct BackupExportView: View {
                     Button("Erstellen") { export() }.disabled(password.count < 10)
                 }
             }
-            .sheet(isPresented: $showShare) {
+            .appSheet(isPresented: $showShare) {
                 if let exportData { ShareSheet(data: exportData, filename: "GuevenPlayer.gpbackup") }
             }
         }

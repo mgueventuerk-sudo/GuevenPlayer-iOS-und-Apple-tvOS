@@ -692,7 +692,7 @@ struct CategoryLockModifier: ViewModifier {
                 selectedCategoryID = nil
                 lockedCategory = category
             }
-            .sheet(item: $lockedCategory) { category in
+            .appSheet(item: $lockedCategory) { category in
                 CategoryUnlockView(category: category) {
                     store.unlockedCategoryIDs.insert(category.id)
                     selectedCategoryID = category.id
@@ -899,4 +899,30 @@ private struct RootBackModifier: ViewModifier {
 extension View {
     /// Auf die Wurzel jedes Tabs setzen (innerhalb des NavigationStack), nie auf Detailansichten.
     func rootBack() -> some View { modifier(RootBackModifier()) }
+}
+
+// MARK: - Lesbare Sheets (tvOS: Vollbild, deckender Hintergrund)
+
+extension View {
+    /// tvOS stellt `.sheet` als schmale, durchscheinende Glaskarte dar: Text wird unlesbar,
+    /// Titel werden gekürzt ("Zugan…"). Auf tvOS deshalb Vollbild mit deckendem Hintergrund.
+    func appSheet<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        #if os(tvOS)
+        fullScreenCover(isPresented: isPresented) {
+            content().background(Brand.background.ignoresSafeArea())
+        }
+        #else
+        sheet(isPresented: isPresented, content: content)
+        #endif
+    }
+
+    func appSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
+        #if os(tvOS)
+        fullScreenCover(item: item) { value in
+            content(value).background(Brand.background.ignoresSafeArea())
+        }
+        #else
+        sheet(item: item, content: content)
+        #endif
+    }
 }

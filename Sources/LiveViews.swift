@@ -71,7 +71,7 @@ struct LiveView: View {
                 .environmentObject(store)
                 .environmentObject(player)
         }
-        .sheet(item: $recordingChannel) { channel in
+        .appSheet(item: $recordingChannel) { channel in
             RecordingScheduleView(channel: channel)
                 .environmentObject(store)
         }
