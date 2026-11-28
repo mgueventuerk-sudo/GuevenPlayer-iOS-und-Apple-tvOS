@@ -45,3 +45,9 @@ SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · EPG
 - Umgesetzt: Genre-Namen und Genre-Sortierung (`TmdbGenres`), Titelprüfung (`TmdbTitleMatcher`).
 - Nicht umgesetzt: TMDB-Kataloglisten („neueste“, „bestbewertet“) und Rematch-Oberfläche – benötigen eine neue Katalog-Oberfläche samt Rückabgleich mit der Bibliothek; nicht ohne Gerät prüfbar.
 - Nicht portierbar: Trailer. tvOS hat keine WebView und keinen YouTube-Player; ein Trailer-Link ließe sich nur extern öffnen, was auf tvOS nicht möglich ist.
+
+## Bewusst nicht umgesetzt: SQLite/FTS/Paging-Datenbank
+Android nutzt Room mit FTS und Paging. iOS hält die Bibliothek im Speicher (JSON, abgeleitete Caches). Ein Wechsel auf SQLite wäre ein Umbau des gesamten Store ohne Compiler und ohne Gerät – das Risiko, die App zu brechen, ist höher als der Nutzen. Messen zuerst: bei Zugängen mit >100.000 Sendern auf einem echten Apple TV (Speicher, Startzeit) entscheiden.
+
+## Fokus / Fehlermeldungen
+Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek und Player; Fehler laufen über `lastError` mit deutschem Text. Ein vollständiger Fokus-Durchgang aller Ansichten ist ohne Gerät nicht möglich und offen.
