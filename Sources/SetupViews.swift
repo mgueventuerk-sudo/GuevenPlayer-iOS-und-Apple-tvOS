@@ -14,6 +14,8 @@ struct SetupView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showQRSetup = false
+    @State private var showCountryStep = false
+    @State private var accountSaved = false
 
     var body: some View {
         NavigationStack {
@@ -80,6 +82,12 @@ struct SetupView: View {
             .onChange(of: m3uURL) { _, _ in errorMessage = nil }
             .onChange(of: type) { _, _ in errorMessage = nil }
             .appSheet(isPresented: $showQRSetup) { QRSetupView() }
+            .appSheet(isPresented: $showCountryStep) {
+                CountryOnboardingView().environmentObject(store)
+            }
+            .onChange(of: showCountryStep) { _, shown in
+                if !shown && accountSaved { dismiss() }
+            }
             .navigationTitle("Zugang einrichten")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -122,10 +130,52 @@ struct SetupView: View {
                 epgURL: epgURL,
                 allowHTTP: allowHTTP
             )
-            dismiss()
+            accountSaved = true
+            // Erst nach dem Laden der Gruppen fragen, welche Länder gewünscht sind (nur wenn Länder erkennbar sind).
+            if store.categories.contains(where: { $0.name.countryHint != nil }) {
+                showCountryStep = true
+            } else {
+                dismiss()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+/// Erster Schritt nach dem Hinzufügen eines Zugangs: Länder wählen, die angezeigt werden sollen.
+struct CountryOnboardingView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Welche Länder möchtest du?")
+                            .font(.title.weight(.bold))
+                        Text("Tippe ein Land an, um es ein- oder auszublenden. Ausgeblendete Länder erscheinen nirgends. Das lässt sich später unter Einstellungen → Länderfilter ändern.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Fertig") { finish() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(.horizontal, 42)
+                .padding(.top, 18)
+                CountryFilterView()
+            }
+        }
+    }
+
+    private func finish() {
+        // Sollen ausgeblendete Länder gar nicht geladen werden, die Daten jetzt neu importieren.
+        if store.settings.dropHiddenCountriesOnImport, !store.settings.hiddenCountries.isEmpty, let account = store.accounts.last {
+            Task { try? await store.refresh(account: account) }
+        }
+        dismiss()
     }
 }
 
