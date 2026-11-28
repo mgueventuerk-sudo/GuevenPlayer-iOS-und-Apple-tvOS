@@ -454,3 +454,17 @@ final class NameCleaningTests: XCTestCase {
         XCTAssertEqual(NameCleaning.clean("Tatort HD").original, "Tatort HD")
     }
 }
+
+final class SourceFailoverTests: XCTestCase {
+    func testNextIndexWalksListOnceWithoutWrap() {
+        XCTAssertEqual(SourceFailover.nextIndex(current: 0, count: 3), 1)
+        XCTAssertEqual(SourceFailover.nextIndex(current: 1, count: 3), 2)
+        XCTAssertNil(SourceFailover.nextIndex(current: 2, count: 3))
+        XCTAssertNil(SourceFailover.nextIndex(current: 0, count: 1))
+    }
+
+    func testVodGetsLongerTimeoutsThanLive() {
+        XCTAssertGreaterThan(SourceFailover.startTimeout(isLive: false), SourceFailover.startTimeout(isLive: true))
+        XCTAssertGreaterThan(SourceFailover.stallTimeout(isLive: false), SourceFailover.stallTimeout(isLive: true))
+    }
+}

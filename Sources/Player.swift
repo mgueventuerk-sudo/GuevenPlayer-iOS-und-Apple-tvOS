@@ -92,6 +92,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var variantIndex = 0 { didSet { if variantIndex != oldValue { activeVariant = variantIndex } } }
     @Published private(set) var activeVariant = 0
     private var hintClearTask: Task<Void, Never>?
+    // Quellen-Failover (Android LiveFailover): unabhängig vom Wächter-Schalter.
+    private var failoverStartedAt = Date()
+    private var failoverPlayedOnce = false
+    private var failoverStallSince: Date?
+    private var failoverRemember = true
     private let pathMonitor = NWPathMonitor()
     private var lastPathSignature = ""
     private var lastPathSatisfied = true
@@ -233,6 +238,50 @@ final class PlaybackManager: NSObject, ObservableObject {
         }
     }
 
+    private func resetFailoverClock() {
+        failoverStartedAt = Date()
+        failoverPlayedOnce = false
+        failoverStallSince = nil
+    }
+
+    /// Android `LiveFailover`: kein Bild nach der Startfrist oder Puffern über der Hängerfrist → nächste Quelle
+    /// (Reihenfolge der Quellenliste, ohne Wiederholung). Ohne Netz wird nicht umgeschaltet.
+    private func failoverTick() {
+        guard let item = currentItem, !item.fallbackStreamURLs.isEmpty, lastPathSatisfied, errorMessage == nil else { return }
+        let now = Date()
+        if !failoverPlayedOnce {
+            if now.timeIntervalSince(failoverStartedAt) > SourceFailover.startTimeout(isLive: item.isLive) {
+                _ = failOver(reason: "Start-Zeitüberschreitung", remember: true)
+            }
+            return
+        }
+        guard isBuffering, isPlaying else { failoverStallSince = nil; return }
+        let since = failoverStallSince ?? now
+        failoverStallSince = since
+        if now.timeIntervalSince(since) > SourceFailover.stallTimeout(isLive: item.isLive) {
+            _ = failOver(reason: "Hänger", remember: false)
+        }
+    }
+
+    /// Wechselt zur nächsten ungetesteten Quelle. false = keine weitere Quelle (normale Fehlerbehandlung folgt).
+    @discardableResult
+    private func failOver(reason: String, remember: Bool) -> Bool {
+        guard let item = currentItem, let next = SourceFailover.nextIndex(current: variantIndex, count: 1 + item.fallbackStreamURLs.count) else { return false }
+        AppLog.shared.log("Player", "Quellenwechsel \(variantIndex + 1) → \(next + 1) (\(reason))")
+        if !remember { failoverRemember = false }
+        variantIndex = next
+        reload(item, variant: next)
+        let label = sourceLabels.indices.contains(next) ? sourceLabels[next] : "Quelle \(next + 1)"
+        recoveryMessage = "Quelle nicht erreichbar – wechsle automatisch zu \(label) …"
+        hintClearTask?.cancel()
+        hintClearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { if self?.errorMessage == nil { self?.recoveryMessage = nil } }
+        }
+        return true
+    }
+
     private func reload(_ item: PlaybackItem, variant: Int) {
         var reloaded = item
         let variants = [item.streamURL] + item.fallbackStreamURLs
@@ -242,6 +291,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         readinessTask?.cancel()
         teardownEngineOnly()
         errorMessage = nil
+        resetFailoverClock()
         start(reloaded)
     }
 
@@ -414,6 +464,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         errorMessage = nil
         recoveryMessage = nil
         variantIndex = 0
+        failoverRemember = true
+        resetFailoverClock()
         autoIntroSkippedKey = nil
         autoAdvanceFired = false
         didReachEnd = false
@@ -435,6 +487,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard let self, !Task.isCancelled else { return }
                 if self.supervisorEnabled, self.currentItem != nil { self.supervisor?.onTick(self.healthSnapshot()) }
+                self.failoverTick()
             }
         }
         start(item)
@@ -584,7 +637,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             isPlaying = true
             errorMessage = nil
             recoveryMessage = nil
-            if var working = currentItem {
+            failoverPlayedOnce = true
+            if failoverRemember, var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
                 store?.recordWorkingStream(working)
@@ -618,7 +672,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .readyToPlay:
             errorMessage = nil
             recoveryMessage = nil
-            if var working = currentItem {
+            failoverPlayedOnce = true
+            if failoverRemember, var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
                 store?.recordWorkingStream(working)
@@ -915,6 +970,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             advanceTransport(item, headers: headers, generation: playbackGeneration, reason: message)
             return
         }
+        if lastPathSatisfied, failOver(reason: message, remember: true) { return }
         if supervisorEnabled {
             supervisor?.onEngineState(state)
             // Ohne eigene Meldung des Wächters (Maßnahme läuft) bleibt die Fehlermeldung leer; sie erscheint erst beim Aufgeben.
@@ -1569,6 +1625,17 @@ struct ZapBanner: View {
         .padding(.vertical, 28)
         .frame(maxWidth: .infinity)
         .background(.linearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+    }
+}
+
+enum SourceFailover {
+    /// Android: 3 s Live / 8 s Film. Auf dem Apple TV läuft vor dem Bild noch der lokale HLS-Umbau – daher etwas großzügiger.
+    static func startTimeout(isLive: Bool) -> TimeInterval { isLive ? 6 : 10 }
+    static func stallTimeout(isLive: Bool) -> TimeInterval { isLive ? 4 : 8 }
+
+    /// Nächste Quelle in Listenreihenfolge, ohne Umbruch (Android `nextSourceIndex`).
+    static func nextIndex(current: Int, count: Int) -> Int? {
+        current + 1 < count ? current + 1 : nil
     }
 }
 
