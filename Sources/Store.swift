@@ -1497,8 +1497,11 @@ final class AppStore: ObservableObject {
 
     func saveProgress(key: String, position: TimeInterval, duration: TimeInterval, watched: Bool = false) {
         guard !settings.noHistory else { return }
-        if position <= 0, duration <= 0, progress[key] != nil { return }
-        progress[key] = PlaybackProgress(contentKey: key, position: position, duration: duration, watched: watched, updatedAt: Date())
+        let old = progress[key]
+        // Ein Nullstand (Player noch nicht bereit) darf gespeicherten Fortschritt oder „gesehen“ nicht überschreiben.
+        if position <= 0, let old, old.position > 0 || old.watched || duration <= 0 { return }
+        progress[key] = PlaybackProgress(contentKey: key, position: position, duration: duration > 0 ? duration : (old?.duration ?? 0),
+                                         watched: watched || (old?.watched == true && position <= 0), updatedAt: Date())
         save([.progress])
     }
 

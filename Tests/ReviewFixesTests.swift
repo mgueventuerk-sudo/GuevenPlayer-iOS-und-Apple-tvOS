@@ -187,3 +187,56 @@ final class StressTests: XCTestCase {
         XCTAssertLessThan(decodeTime, 10)
     }
 }
+
+final class BigDataTests: XCTestCase {
+    /// 180 000 M3U-Einträge (Live, Film, Serie) streamen: Zeit und Speicherzuwachs ins CI-Log.
+    func testM3UParser180kEntries() throws {
+        var text = "#EXTM3U\n"
+        text.reserveCapacity(180_000 * 160)
+        for i in 0..<180_000 {
+            let group = i % 3 == 0 ? "Live" : (i % 3 == 1 ? "Filme" : "Serien")
+            text += "#EXTINF:-1 tvg-id=\"k\(i)\" tvg-name=\"Kanal \(i)\" group-title=\"\(group) \(i % 40)\",Kanal \(i)\nhttp://example.invalid/\(i % 3 == 1 ? "movie" : "live")/u/p/\(i).ts\n"
+        }
+        var count = 0
+        let t0 = Date()
+        try M3UParser.parse(data: Data(text.utf8)) { _ in count += 1 }
+        let time = Date().timeIntervalSince(t0)
+        print("STRESS m3u180k count=\(count) time=\(time)s")
+        XCTAssertEqual(count, 180_000)
+        XCTAssertLessThan(time, 60)
+    }
+
+    /// 150 000 Sendungen, davon ~1 % für eigene Sender: Filter muss Speicher begrenzen und schnell bleiben.
+    func testXMLTV150kProgrammesFiltered() {
+        let now = Date()
+        let f = DateFormatter(); f.dateFormat = "yyyyMMddHHmmss Z"; f.locale = Locale(identifier: "en_US_POSIX")
+        let start = f.string(from: now), stop = f.string(from: now.addingTimeInterval(3600))
+        var xml = "<tv>"
+        xml.reserveCapacity(150_000 * 190)
+        for i in 0..<150_000 {
+            xml += "<programme start=\"\(start)\" stop=\"\(stop)\" channel=\"c\(i % 1500)\"><title>Sendung \(i)</title><desc>Beschreibung</desc></programme>"
+        }
+        xml += "</tv>"
+        let wanted = Set((0..<15).map { "c\($0)" })
+        let t0 = Date()
+        let result = XMLTVParser().parse(stream: InputStream(data: Data(xml.utf8)), wantedChannels: wanted, window: now.addingTimeInterval(-86_400)...now.addingTimeInterval(3 * 86_400))
+        let time = Date().timeIntervalSince(t0)
+        print("STRESS xmltv150k kept=\(result.programs.count) time=\(time)s")
+        XCTAssertEqual(result.programs.count, 1500)
+        XCTAssertLessThan(time, 60)
+    }
+}
+
+@MainActor
+final class ProgressGuardTests: XCTestCase {
+    func testZeroPositionDoesNotOverwriteSavedProgressOrWatched() {
+        let store = AppStore()
+        store.settings.noHistory = false
+        store.saveProgress(key: "m|x", position: 120, duration: 600)
+        store.saveProgress(key: "m|x", position: 0, duration: 600)
+        XCTAssertEqual(store.progress["m|x"]?.position, 120)
+        store.saveProgress(key: "m|y", position: 590, duration: 600, watched: true)
+        store.saveProgress(key: "m|y", position: 0, duration: 0)
+        XCTAssertEqual(store.progress["m|y"]?.watched, true)
+    }
+}

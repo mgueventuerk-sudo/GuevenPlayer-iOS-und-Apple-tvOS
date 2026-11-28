@@ -44,7 +44,7 @@ jobs:
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
             -sdk appletvsimulator -destination "id=$UDID" \
             -only-testing:GuevenPlayerTVTests \
-            test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case .*failed|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
+            test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case .*failed|STRESS|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
       - name: Release-Build (unsigniert)
         run: |
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Release \
