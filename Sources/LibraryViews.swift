@@ -46,6 +46,7 @@ struct MoviesView: View {
                         movieGrid
                     }
                     .padding(.horizontal, 28)
+                    .rootBack()
                     #else
                     VStack(spacing: 0) {
                         CategoryChips(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)

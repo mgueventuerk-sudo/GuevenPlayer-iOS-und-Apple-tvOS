@@ -855,3 +855,33 @@ extension AppStore {
         return ("Zugang aktualisieren", { [self] in Task { await refreshActiveAccount() } })
     }
 }
+
+// MARK: - Zurück auf oberster Ebene (tvOS)
+
+private struct RootBackKey: EnvironmentKey {
+    static var defaultValue: (() -> Void)? { nil }
+}
+
+extension EnvironmentValues {
+    /// Gesetzt, solange nicht „Start“ gewählt ist: Menü-Taste springt dann nach Start statt die App zu verlassen.
+    var rootBack: (() -> Void)? {
+        get { self[RootBackKey.self] }
+        set { self[RootBackKey.self] = newValue }
+    }
+}
+
+private struct RootBackModifier: ViewModifier {
+    @Environment(\.rootBack) private var back
+    func body(content: Content) -> some View {
+        #if os(tvOS)
+        content.onExitCommand(perform: back)
+        #else
+        content
+        #endif
+    }
+}
+
+extension View {
+    /// Auf die Wurzel jedes Tabs setzen (innerhalb des NavigationStack), nie auf Detailansichten.
+    func rootBack() -> some View { modifier(RootBackModifier()) }
+}

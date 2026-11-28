@@ -133,17 +133,18 @@ struct RootView: View {
                 PinGate()
             } else {
                 TabView(selection: $selection) {
-                    tab(.home) { NavigationStack { HomeView() } }
+                    tab(.home) { NavigationStack { HomeView().rootBack() } }
                     tab(.live) { LiveView() }
                     if !store.settings.hideGuide {
-                        tab(.guide) { NavigationStack { GuideView() } }
+                        tab(.guide) { NavigationStack { GuideView().rootBack() } }
                     }
                     tab(.movies) { MoviesView() }
                     #if os(tvOS)
-                    tab(.series) { NavigationStack { SeriesView() } }
+                    tab(.series) { NavigationStack { SeriesView().rootBack() } }
                     #endif
-                    tab(.more) { NavigationStack { MoreView() } }
+                    tab(.more) { NavigationStack { MoreView().rootBack() } }
                 }
+                .environment(\.rootBack, selection == .home ? nil : { selection = .home })
                 .onChange(of: selection) { _, newValue in
                     if newValue != .live, playback.isPreviewing { playback.stop() }
                 }

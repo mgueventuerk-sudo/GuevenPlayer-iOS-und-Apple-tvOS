@@ -55,7 +55,7 @@ struct LiveView: View {
             } else {
                 NavigationStack {
                     #if os(tvOS)
-                    tvLiveLayout
+                    tvLiveLayout.rootBack()
                     #else
                     VStack(spacing: 0) {
                         CategoryChips(categories: store.liveCategories, selectedID: $selectedCategoryID, favoritesOnly: $showFavoritesOnly)
