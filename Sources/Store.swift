@@ -841,9 +841,9 @@ final class AppStore: ObservableObject {
             }
             // Optional: Inhalte ausgeblendeter Länder nicht übernehmen (Speicher bei mehreren 180k-Playlists).
             var newChannels = newChannels, newMovies = newMovies, newSeries = newSeries, newEpisodes = newEpisodes
-            var carried = carried
+            var keptCategories = carried
             if !hidden.isEmpty {
-                let names = Dictionary(carried.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+                let names = Dictionary(keptCategories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
                 func dropped(_ name: String, _ categoryID: String) -> Bool {
                     guard let country = name.countryHint ?? names[categoryID]?.countryHint else { return false }
                     return hidden.contains(country)
@@ -853,7 +853,7 @@ final class AppStore: ObservableObject {
                 newSeries.removeAll { dropped($0.name, $0.categoryID) }
                 let keptSeries = Set(newSeries.map(\.id))
                 newEpisodes.removeAll { $0.accountID == accountID && !keptSeries.contains($0.seriesID) }
-                carried.removeAll { category in category.name.countryHint.map(hidden.contains) ?? false }
+                keptCategories.removeAll { category in category.name.countryHint.map(hidden.contains) ?? false }
             }
             var channels = oldChannels.filter { $0.accountID != accountID }
             channels.reserveCapacity(channels.count + newChannels.count)
@@ -864,7 +864,7 @@ final class AppStore: ObservableObject {
             var series = oldSeries.filter { $0.accountID != accountID }
             series.reserveCapacity(series.count + newSeries.count)
             for var s in newSeries { s.favorite = oldFavoriteSeries.contains(s.id) || favorites.contains(s.id); series.append(s) }
-            return (oldCategories.filter { $0.accountID != accountID } + carried, channels, movies, series, oldEpisodes.filter { $0.accountID != accountID } + newEpisodes)
+            return (oldCategories.filter { $0.accountID != accountID } + keptCategories, channels, movies, series, oldEpisodes.filter { $0.accountID != accountID } + newEpisodes)
         }.value
         categories = merged.categories
         channels = merged.channels
