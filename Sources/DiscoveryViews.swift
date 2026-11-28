@@ -331,6 +331,7 @@ struct RecordingsView: View {
                     }
                 }
             }
+            if !store.recordings.isEmpty {
             Section {
                 ForEach(store.recordings) { recording in
                     VStack(alignment: .leading, spacing: 6) {
@@ -373,6 +374,7 @@ struct RecordingsView: View {
                 }
             } header: {
                 Text("Geplante Aufnahmen").font(.headline).foregroundStyle(.primary)
+            }
             }
         }
         .navigationTitle("Aufnahmen")
