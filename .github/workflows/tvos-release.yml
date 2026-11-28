@@ -121,7 +121,27 @@ jobs:
             test CODE_SIGNING_ALLOWED=NO | tail -40 || true
           mkdir -p screenshots && cp /tmp/guevenshots/*.png screenshots/ 2>/dev/null || true
           xcrun xcresulttool export attachments --path Shots.xcresult --output-path screenshots/attachments 2>/dev/null || true
-          ls -R screenshots | head -40
+          python3 - <<'PY'
+          import json, os, shutil
+          base = "screenshots/attachments"
+          out = "screenshots"
+          def walk(o):
+              if isinstance(o, dict):
+                  if "exportedFileName" in o:
+                      yield o
+                  for v in o.values():
+                      yield from walk(v)
+              elif isinstance(o, list):
+                  for v in o:
+                      yield from walk(v)
+          with open(os.path.join(base, "manifest.json")) as f:
+              for att in walk(json.load(f)):
+                  name = att.get("suggestedHumanReadableName", att["exportedFileName"]).split("_0_")[0]
+                  src = os.path.join(base, att["exportedFileName"])
+                  if src.lower().endswith(".png") and os.path.exists(src):
+                      shutil.copy(src, os.path.join(out, name + ".png"))
+          PY
+          ls screenshots | head -40
       - uses: actions/upload-artifact@v4
         with:
           name: tvos-screenshots
