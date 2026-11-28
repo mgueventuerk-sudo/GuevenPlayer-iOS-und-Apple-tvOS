@@ -626,7 +626,7 @@ struct SeriesDetailView: View {
                 HStack(spacing: 12) {
                     if let first = nextEpisode ?? episodes.first {
                         Button { play(first) } label: {
-                            Label(nextEpisode == nil ? "Abspielen" : "Weiterschauen", systemImage: "play.fill")
+                            Label(continueLabel(first), systemImage: "play.fill")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
@@ -658,9 +658,6 @@ struct SeriesDetailView: View {
                     }
                 }
                 .padding(.horizontal)
-                if let plot = currentSeries.plot, !plot.isEmpty {
-                    Text(plot).foregroundStyle(.secondary).padding(.horizontal)
-                }
                 if isLoading {
                     HStack { ProgressView(); Text("Folgen werden geladen…") }.padding(.horizontal)
                 }
@@ -668,6 +665,17 @@ struct SeriesDetailView: View {
                 seasonPicker
                 episodeList
             }
+        }
+        .background {
+            ZStack {
+                Brand.background
+                PosterImage(urlString: currentSeries.backdropURL ?? currentSeries.posterURL, aspect: 16 / 9, corner: 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .opacity(0.85)
+                LinearGradient(colors: [.black.opacity(0.1), Brand.background.opacity(0.94)], startPoint: .top, endPoint: .bottom)
+            }
+            .ignoresSafeArea()
         }
         .navigationTitle(series.name)
         #if os(iOS)
@@ -683,29 +691,24 @@ struct SeriesDetailView: View {
         }
     }
 
+    /// Wie Android (SeriesDetailScreen): Titel, Meta-Zeile und Beschreibung links über dem Backdrop.
     private var header: some View {
-        ZStack(alignment: .bottomLeading) {
-            PosterImage(urlString: currentSeries.backdropURL ?? currentSeries.posterURL, aspect: 16/9, corner: 0)
-                .frame(maxWidth: .infinity, maxHeight: PlatformLayout.heroHeight)
-                .clipped()
-                .opacity(0.8)
-            LinearGradient(colors: [.clear, Brand.background], startPoint: .top, endPoint: .bottom)
-            HStack(alignment: .bottom, spacing: 18) {
-                PosterImage(urlString: currentSeries.posterURL).frame(width: PlatformLayout.detailPosterWidth)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(series.name).font(.largeTitle.weight(.bold)).lineLimit(2)
-                    HStack {
-                        if let year = currentSeries.year { Text(year) }
-                        if let rating = currentSeries.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
-                    }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    BadgeRow(badges: series.badges)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            Color.clear.frame(height: PlatformLayout.posterWidth > 150 ? 150 : 60)
+            Text(series.name).font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 50 : 30, relativeTo: .largeTitle)).lineLimit(1)
+            HStack(spacing: 14) {
+                if let year = currentSeries.year { Text(year) }
+                if !seasons.isEmpty { Text("\(seasons.count) Staffel\(seasons.count == 1 ? "" : "n")") }
+                if let rating = currentSeries.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                BadgeRow(badges: series.badges)
             }
-            .padding()
+            .font(.subheadline).foregroundStyle(.secondary)
+            if let plot = currentSeries.plot, !plot.isEmpty {
+                Text(plot).font(.body).foregroundStyle(.secondary).lineLimit(6)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: PlatformLayout.heroHeight, maxHeight: PlatformLayout.heroHeight, alignment: .bottomLeading)
-        .clipped()
+        .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1000 : .infinity, alignment: .leading)
+        .padding(.horizontal)
     }
 
     private var seasons: [Int] {
@@ -736,7 +739,14 @@ struct SeriesDetailView: View {
                 EpisodeRow(episode: episode) { play(episode) }
             }
         }
+        .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1300 : .infinity, alignment: .leading)
         .padding(.horizontal)
+    }
+
+    private func continueLabel(_ episode: Episode) -> String {
+        let saved = store.progress[PlaybackProgress.episodeKey(episode.id)]
+        if let saved, !saved.watched, saved.position > 30 { return "Weiterschauen · \(episode.code) bei \(saved.position.clockText)" }
+        return nextEpisode == nil ? "Abspielen · \(episode.code)" : "Weiterschauen · \(episode.code)"
     }
 
     private var nextEpisode: Episode? {
@@ -775,27 +785,30 @@ struct EpisodeRow: View {
     @Environment(\.accentPalette) private var accent
     let episode: Episode
     let action: () -> Void
+    private var progress: PlaybackProgress? { store.progress[PlaybackProgress.episodeKey(episode.id)] }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 ZStack(alignment: .bottomLeading) {
-                    PosterImage(urlString: episode.imageURL, aspect: 16/9).frame(width: 140)
-                    if let progress = store.progress[PlaybackProgress.episodeKey(episode.id)], progress.fraction > 0 {
-                        ProgressBar(fraction: progress.fraction).padding(4)
+                    PosterImage(urlString: episode.imageURL, aspect: 16/9).frame(width: PlatformLayout.posterWidth > 150 ? 200 : 140)
+                    if let progress, progress.fraction > 0 {
+                        ProgressBar(fraction: progress.fraction).frame(height: 4).padding(6)
                     }
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("\(episode.code) · \(episode.title)").font(.headline).lineLimit(2)
-                    if let plot = episode.plot {
-                        Text(plot).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                    }
-                    if let duration = episode.durationSec, duration > 0 {
-                        Text(mediaDurationText(seconds: duration) ?? "\(duration / 60) Minuten").font(.caption2).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(episode.code).font(.caption.weight(.semibold)).foregroundStyle(accent.primary)
+                    Text(episode.title).font(.headline).lineLimit(1)
+                    if let plot = episode.plot, !plot.isEmpty {
+                        Text(plot).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
                 Spacer()
-                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(accent.primary)
+                if progress?.watched == true {
+                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.green).accessibilityLabel("Gesehen")
+                } else {
+                    Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(accent.primary)
+                }
             }
             .padding(8)
             .background(Brand.panel, in: RoundedRectangle(cornerRadius: 14))
