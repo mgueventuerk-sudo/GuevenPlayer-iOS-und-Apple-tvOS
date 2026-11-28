@@ -505,12 +505,10 @@ struct CountryFilterView: View {
     init(showsHeader: Bool = true) { self.showsHeader = showsHeader }
     @EnvironmentObject private var store: AppStore
     /// Nur Länder, die in den geladenen Gruppen wirklich vorkommen (wie Android), plus bereits ausgeblendete; ohne Daten alle bekannten.
+    /// Einmal je Gruppenliste berechnet (nicht je Neuzeichnung): die Erkennung läuft für tausende Gruppen.
+    @State private var groupCounts: [String: Int] = [:]
     private var countries: [CountryOption] {
-        var counts: [String: Int] = [:]
-        var unknown = 0
-        for category in store.categories {
-            if let code = category.name.countryHint { counts[code, default: 0] += 1 } else { unknown += 1 }
-        }
+        var counts = groupCounts
         for code in store.settings.hiddenCountries where code != CountryFilter.other && counts[code] == nil { counts[code] = 0 }
         let codes = counts.isEmpty ? CountryDetector.countryList.map(\.0) : counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
         var options = codes.map { CountryOption(code: $0, name: CountryDetector.info($0).label, flag: Self.flag($0)) }
@@ -586,6 +584,14 @@ struct CountryFilterView: View {
         #if os(tvOS)
         .navigationBarHidden(true)
         #endif
+        .task(id: store.categories.count) {
+            let names = store.categories.map(\.name)
+            groupCounts = await Task.detached(priority: .userInitiated) {
+                var counts: [String: Int] = [:]
+                for name in names { if let code = name.countryHint { counts[code, default: 0] += 1 } }
+                return counts
+            }.value
+        }
     }
 
     private func toggle(_ country: String) {

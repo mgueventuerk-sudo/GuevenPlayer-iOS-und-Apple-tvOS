@@ -101,6 +101,26 @@ enum CountryDetector {
 
     /// Liefert den Ländercode (z. B. "DE") oder nil, wenn der Name keinen Hinweis enthält.
     static func detect(_ raw: String) -> String? {
+        if let hit = detectCache.value(for: raw) { return hit.isEmpty ? nil : hit }
+        let result = detectUncached(raw)
+        detectCache.store(result ?? "", for: raw)
+        return result
+    }
+
+    /// Namen wiederholen sich (je Kanal, je Aktualisierung); die Erkennung ist teuer (Regex, Folding) und rein.
+    private final class DetectCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var map: [String: String] = [:]
+        func value(for key: String) -> String? { lock.lock(); defer { lock.unlock() }; return map[key] }
+        func store(_ value: String, for key: String) {
+            lock.lock(); defer { lock.unlock() }
+            if map.count > 60_000 { map.removeAll(keepingCapacity: true) }
+            map[key] = value
+        }
+    }
+    private static let detectCache = DetectCache()
+
+    private static func detectUncached(_ raw: String) -> String? {
         if let iso = flagCode(raw), let code = shortCodes[iso] ?? (countries[iso] != nil ? iso : nil) { return code }
         let name = TextFold.plain(raw)
         var upper = name.uppercased().replacingOccurrences(of: "İ", with: "I")
