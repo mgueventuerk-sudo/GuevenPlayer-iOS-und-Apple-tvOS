@@ -480,6 +480,14 @@ struct LiveView: View {
                 }
             }
         }
+        Menu("Programmdaten wählen") {
+            ForEach(store.epgChoices(for: channel)) { other in
+                Button(other.name) { store.useEpg(of: other, for: channel) }
+            }
+            if store.hasEpgOverride(channel) {
+                Button("Zurück zur Automatik", role: .destructive) { store.useEpg(of: nil, for: channel) }
+            }
+        }
         Button("Aufnahme planen") {
             recordingChannel = channel
         }

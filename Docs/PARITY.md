@@ -10,7 +10,7 @@
 - Einrichtung per Handy (QR, lokaler HTTP-Server, ChaCha20-Poly1305 im Browser, Throttling), tvOS-Sicherung/Wiederherstellung und Sucheingabe per Handy – `Setup/`
 - Home: „Heute Abend für dich“ (`TonightPlan`), „Jetzt live“ nur mit laufender EPG-Sendung (Abweichung: Gewohnheit = zuletzt gesehen, iOS zählt keine Abendhäufigkeit)
 - Verbindungsstatus („1/1“), Abo-Hinweis, genauere 401/403-Meldung aus Kontodaten (`ConnectionStatus`)
-- EPG: Zeitplan für automatisches Nachladen (`EpgSchedule`), Programmdaten eines anderen Senders wählen (`EpgOverrides`, `Store.useEpg/epgChoices` – **ohne Oberfläche**), Hinweistext statt „Keine Programminfo“
+- EPG: Zeitplan für automatisches Nachladen (`EpgSchedule`), Programmdaten eines anderen Senders wählen (`EpgOverrides`, `Store.useEpg/epgChoices` – Kontextmenü „Programmdaten wählen“ in der Senderliste), Hinweistext statt „Keine Programminfo“
 - „Favoriten prüfen“ (`ChannelCheck`, Einstellungen): eine Verbindung, Abbruch bei Ablehnung/Kein-Netz. Abweichung: keine SourceHealth-Strafpunkte („Wackelig“-Symbol), nur Bericht
 - Fehlerprotokoll mit Schwärzung (`AppLog`, `LogRedactor`), Hinweis nach Absturz/unerwartetem Ende, Anzeige in Einstellungen. Abweichung: Erkennung per „Sitzung aktiv“-Flag statt Android-ExitReasons; Teilen nur auf iOS (tvOS zeigt nur an)
 - Favoriten ordnen (Einstellungen → Länder & Kategorien; Reihenfolge in UserDefaults, nicht in der Sicherung) – „Heute Abend“ nutzt jetzt die Seh-Zähler (`watchCounts`)
@@ -20,7 +20,7 @@
 Catchup-URLs, `xt://`-Platzhalter, Backup-Kryptografie, Sleep-Timer, Autoplay, Quick-Zap, Erinnerungen, Aufnahme-Engine, TMDB, App-Sperre/Jugendschutz-PIN.
 
 ## Nicht umgesetzt (offen, Reihenfolge nach Nutzen)
-SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · Oberfläche zum Wählen fremder Programmdaten · EPG-Fallback-Quellen (FallbackEpgGate, öffentliche XMLTV) · TMDB-Kataloge/Trailer/Rematch · CategoryTopics-UI · Top-Shelf-Extension · tvOS-Fokus-/D-Pad-Feinschliff · SQLite/FTS/Paging (hohes Risiko, zuletzt).
+SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · EPG-Fallback-Quellen (FallbackEpgGate, öffentliche XMLTV) · TMDB-Kataloge/Trailer/Rematch · CategoryTopics-UI · Top-Shelf-Extension · tvOS-Fokus-/D-Pad-Feinschliff · SQLite/FTS/Paging (hohes Risiko, zuletzt).
 
 ## Technisch nicht portierbar
 - WireGuard/VPN: Network Extension + Signing-Entitlements.
