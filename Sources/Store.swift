@@ -1393,6 +1393,7 @@ final class AppStore: ObservableObject {
     }
 
     private var connectionBackoff = ConnectionBackoff()
+    let sourceStats = SourceStats(defaults: .standard)
 
     func refreshConnectionStatuses(force: Bool = false) async {
         for account in accounts where account.type == .xtream {
@@ -1449,9 +1450,38 @@ final class AppStore: ObservableObject {
         let from = event.start.addingTimeInterval(-SportMatching.window)
         let to = event.start.addingTimeInterval(SportMatching.window)
         let nearby = epgPrograms.filter { $0.start >= from && $0.start <= to }
-        return SportMatching.match(event: event, channels: visibleChannels, programs: nearby)
-            .filter { $0.score >= MatchSource.displayMin }
+        var scored = SportMatching.match(event: event, channels: visibleChannels, programs: nearby)
+        let key = event.leagueKey ?? event.league
+        // Zeitfenster-Gedächtnis: Sender, die in diesem Fenster schon zweimal bewiesen wurden (Score 88).
+        for station in sourceStats.slotStations(league: key, start: event.start) {
+            for c in SportMatching.stationChannels(station, in: visibleChannels) where !scored.contains(where: { $0.channel.id == c.id }) {
+                scored.append((c, 88))
+            }
+        }
+        // Kontrolle vor Anstoß: Was meldet das Programm des Senders zur Anstoßzeit?
+        let window = epgPrograms.filter { $0.start <= event.start.addingTimeInterval(20 * 60) && $0.end > event.start }
+        scored = scored.map { entry in
+            guard entry.score >= MatchSource.displayMin, entry.score < KickoffCheck.confirmed,
+                  entry.score != MatchSource.rightsConflict, entry.score != SportScore.manual else { return entry }
+            let own = window.filter { $0.accountID == entry.channel.accountID && $0.channelKey == entry.channel.epgKey }
+            let verdict = KickoffCheck.verdict(event: event, programs: own)
+            if let next = KickoffCheck.adjusted(score: entry.score, verdict: verdict) {
+                if verdict == .confirmed { learnProof(event: event, channel: entry.channel) }
+                return (entry.channel, next)
+            }
+            return entry
+        }
+        return scored.filter { $0.score >= MatchSource.displayMin }
+            .sorted { $0.score > $1.score }
             .map { ($0.channel, MatchSource.of(score: $0.score)) }
+    }
+
+    /// Bestätigtes Spiel (Programm nennt es zur Anstoßzeit) in die Trefferquote und das Zeitfenster-Gedächtnis eintragen.
+    private func learnProof(event: SportEvent, channel: Channel) {
+        let key = event.leagueKey ?? event.league
+        let playlist = channel.accountID.uuidString
+        sourceStats.learn(eventID: event.id, league: key, start: event.start, provenStation: NameNormalizer.normalize(channel.name),
+                          guesses: [SourceStats.Guess(source: .epg, playlist: playlist, hit: true)])
     }
 
     func unlock(with pin: String) -> Bool {
