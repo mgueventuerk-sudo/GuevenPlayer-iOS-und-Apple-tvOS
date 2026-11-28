@@ -257,7 +257,16 @@ enum DerivedLibraryComputer {
 @MainActor
 final class AppStore: ObservableObject {
     @Published var accounts: [PlaylistAccount] = [] { didSet { invalidateDerivedCaches() } }
-    @Published var settings = AppSettings() { didSet { invalidateDerivedCaches() } }
+    @Published var settings = AppSettings() {
+        didSet {
+            // Nur Felder, aus denen die gefilterten Listen entstehen (sonst rechnet z. B. jedes "zuletzt funktionierte URL" alles neu).
+            guard oldValue.hiddenCountries != settings.hiddenCountries
+                || oldValue.showAllAccounts != settings.showAllAccounts
+                || oldValue.activePlaylistID != settings.activePlaylistID
+                || oldValue.groupSort != settings.groupSort else { return }
+            invalidateDerivedCaches()
+        }
+    }
     @Published var categories: [MediaCategory] = [] {
         didSet {
             categoryIndex = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
