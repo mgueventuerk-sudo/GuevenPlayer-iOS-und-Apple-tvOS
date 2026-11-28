@@ -102,6 +102,51 @@ final class GuevenPlayerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Handlung"].waitForExistence(timeout: 5))
     }
 
+    #if os(tvOS)
+    /// Menü-Taste auf der obersten Ebene eines Tabs darf die App nicht verlassen, sondern springt nach Start.
+    @MainActor
+    func testMenuButtonOnTabRootsReturnsHomeAndKeepsApp() {
+        let app = launchApp()
+        XCTAssertTrue(app.staticTexts["Weiterschauen"].waitForExistence(timeout: 5))
+        for tab in ["Live-TV", "Filme", "Mehr"] {
+            tapAppTab(app: app, named: tab)
+            XCUIRemote.shared.press(.down)   // Fokus aus der Tab-Leiste in den Inhalt
+            XCUIRemote.shared.press(.menu)
+            XCTAssertEqual(app.state, .runningForeground, "App verlassen bei Menü in \(tab)")
+            XCTAssertTrue(app.staticTexts["Weiterschauen"].waitForExistence(timeout: 3), "Kein Sprung nach Start aus \(tab)")
+        }
+    }
+
+    /// Menü in der Filmdetailansicht geht einen Schritt zurück zur Liste.
+    @MainActor
+    func testMenuButtonInMovieDetailGoesBackToList() {
+        let app = launchApp()
+        tapAppTab(app: app, named: "Filme")
+        XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 5))
+        app.staticTexts["Demo Film"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Abspielen"].waitForExistence(timeout: 5))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Abspielen"].exists)
+    }
+
+    /// Hänger-Wächter: mehrfacher Tab-Wechsel, jeder Inhalt muss binnen 3 s erscheinen.
+    @MainActor
+    func testTabSwitchingStaysResponsive() {
+        let app = launchApp()
+        let markers: [(String, String)] = [("Live-TV", "Demo Sender UHD"), ("Guide", "TV-Guide"), ("Filme", "Demo Film"), ("Start", "Weiterschauen")]
+        for round in 1...3 {
+            for (tab, marker) in markers {
+                tapAppTab(app: app, named: tab)
+                XCTAssertTrue(app.staticTexts[marker].waitForExistence(timeout: 3), "Hänger: \(tab) Runde \(round)")
+                XCUIRemote.shared.press(.down)
+                XCUIRemote.shared.press(.up)
+            }
+        }
+    }
+    #endif
+
     @MainActor
     private func tapAppTab(app: XCUIApplication, named name: String) {
         let tabButton = app.tabBars.buttons[name]
