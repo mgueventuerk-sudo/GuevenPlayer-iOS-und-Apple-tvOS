@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var showPhoneBackup = false
     @State private var showPhoneRestore = false
     @State private var showRestore = false
+    @State private var showLog = false
     @State private var checkProgress: String?
     @State private var checkResult: String?
 
@@ -111,6 +112,11 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Fehlerprotokoll") {
+                Button("Protokoll ansehen") { showLog = true }
+                Button("Protokoll löschen", role: .destructive) { AppLog.shared.clear() }
+            }
+
             Section("Länder & Kategorien") {
                 NavigationLink("Länderfilter") { CountryFilterView() }
                 NavigationLink("Kategorien verwalten") { CategoryManagementView() }
@@ -137,6 +143,7 @@ struct SettingsView: View {
         #endif
         .onChange(of: store.settings) { _, _ in store.save([.settings]) }
         .sheet(isPresented: $showPINSetup) { PINSetupView() }
+        .sheet(isPresented: $showLog) { ErrorLogView() }
         .alert("Favoriten prüfen", isPresented: Binding(get: { checkResult != nil }, set: { if !$0 { checkResult = nil } })) {
             Button("OK") { checkResult = nil }
         } message: { Text(checkResult ?? "") }

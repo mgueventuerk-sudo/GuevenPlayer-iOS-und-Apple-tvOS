@@ -6,6 +6,8 @@ struct GuevenPlayerApp: App {
     @StateObject private var playback = PlaybackManager()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() { AppLog.shared.installCrashHandler() }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -22,7 +24,9 @@ struct GuevenPlayerApp: App {
                     PlayerView(manager: playback)
                         .environmentObject(store)
                 }
+                .crashReportHost()
                 .onChange(of: scenePhase) { _, phase in
+                    AppLog.shared.sessionActive(phase == .active)
                     if phase == .background {
                         if store.settings.appLock { store.unlockedUntil = nil }
                         store.flushSave()

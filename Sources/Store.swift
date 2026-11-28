@@ -636,7 +636,7 @@ final class AppStore: ObservableObject {
                 else { try await importEPG(urlString: account.customEpgURL, shiftHours: account.epgShiftHours, accountID: account.id) }
                 defaults.set(Date(), forKey: key + ".ok")
             } catch {
-                // Stiller Fehlschlag: der nächste Versuch folgt nach der Pause aus dem Zeitplan.
+                AppLog.shared.error("EPG", "Automatisches Laden fehlgeschlagen (\(account.name))", error)
             }
         }
     }

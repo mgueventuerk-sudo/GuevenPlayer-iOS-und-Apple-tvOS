@@ -1,0 +1,168 @@
+import Foundation
+import SwiftUI
+
+/// Letzte Sicherung vor dem Weitergeben des Protokolls (Port von LogRedactor.kt): Zugangsdaten, Schlüssel, Tokens und
+/// E-Mail-Adressen werden geschwärzt.
+enum LogRedactor {
+    private static let mask = "***"
+    private static let keywords = "user(?:name)?|pass(?:word)?|pwd|token|api_?key|api_?token|key|auth|sig(?:nature)?|secret|code|session|jwt|hdnea|wmsauthsign|(?:access|refresh|id|client)[_-]?(?:token|secret|key)"
+
+    private static let rules: [(NSRegularExpression, String)] = {
+        let list: [(String, String)] = [
+            ("\\b(\(keywords))=([^&\\s\"']+)", "$1=\(mask)"),
+            ("/(live|movie|series|timeshift)/[^/\\s]+/[^/\\s]+/", "/$1/\(mask)/\(mask)/"),
+            ("(https?://[^/\\s]+)/[^/\\s]+/[^/\\s]+/(\\d+\\.\\w+)", "$1/\(mask)/\(mask)/$2"),
+            ("(https?://)[^/\\s:@]+:[^/\\s@]+@", "$1\(mask)@"),
+            ("(PrivateKey|PresharedKey)\\s*=\\s*\\S+", "$1 = \(mask)"),
+            ("(Bearer|Token)\\s+[A-Za-z0-9._\\-+/=]{8,}", "$1 \(mask)"),
+            ("\\b(Authorization|Cookie|Set-Cookie)\\s*:\\s*\\S[^\\r\\n]*", "$1: \(mask)"),
+            ("\\b(\(keywords))\\s*:\\s*\\S[^\\r\\n]*", "$1: \(mask)"),
+            ("\"(\(keywords))\"\\s*:\\s*\"([^\"]*)\"", "\"$1\":\"\(mask)\""),
+            ("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}", mask),
+        ]
+        return list.compactMap { pattern, template in
+            (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])).map { ($0, template) }
+        }
+    }()
+
+    static func redact(_ text: String) -> String {
+        rules.reduce(text) { acc, rule in
+            rule.0.stringByReplacingMatches(in: acc, range: NSRange(acc.startIndex..., in: acc), withTemplate: rule.1)
+        }
+    }
+}
+
+/// Fehlerprotokoll in einer Datei (Port von AppLog.kt): klein gehalten, geschwärzt, mit Absturz- und
+/// „unerwartet beendet“-Erkennung für den Hinweis beim nächsten Start.
+final class AppLog: @unchecked Sendable {
+    static let shared = AppLog()
+
+    private let queue = DispatchQueue(label: "guevenplayer.log", qos: .utility)
+    private let maxBytes = 256 * 1024
+    private let reportChars = 30_000
+    private let runningKey = "applog.sessionRunning"
+    private let fileURL: URL
+    private let crashURL: URL
+    private let defaults: UserDefaults
+
+    init(directory: URL? = nil, defaults: UserDefaults = .standard) {
+        let dir = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        fileURL = dir.appendingPathComponent("guevenplayer.log")
+        crashURL = dir.appendingPathComponent("guevenplayer.crash")
+        self.defaults = defaults
+    }
+
+    func log(_ tag: String, _ message: String) {
+        let line = Self.stamp() + "  [\(tag)]  " + LogRedactor.redact(message) + "\n"
+        queue.async { self.append(line) }
+    }
+
+    func error(_ tag: String, _ message: String, _ error: Error) {
+        log(tag, "\(message): \(type(of: error)): \(error.localizedDescription)")
+    }
+
+    func read() -> String { queue.sync { (try? String(contentsOf: fileURL, encoding: .utf8)) ?? "" } }
+
+    func clear() { queue.async { try? "".write(to: self.fileURL, atomically: true, encoding: .utf8) } }
+
+    /// Bericht zum Weiterschicken: Gerät, Version und das Ende des Protokolls (geschwärzt).
+    func report(device: String = AppLog.deviceDescription()) -> String {
+        let text = read()
+        return device + "\n\n" + LogRedactor.redact(String(text.suffix(reportChars)))
+    }
+
+    /// Absturz oder unerwartetes Ende des letzten Laufs (nur einmal), sonst nil.
+    func takeLastProblem() -> String? {
+        if let crash = queue.sync(execute: { () -> String? in
+            defer { try? FileManager.default.removeItem(at: crashURL) }
+            return (try? String(contentsOf: crashURL, encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
+        }) { return crash }
+        // Flag noch gesetzt: Die App ging nicht über den Hintergrund zu Ende (Absturz, Speicher knapp oder vom System beendet).
+        if defaults.bool(forKey: runningKey) {
+            defaults.set(false, forKey: runningKey)
+            return "Die App wurde beim letzten Mal unerwartet beendet (Absturz oder vom System beendet, z. B. wegen zu wenig Speicher)."
+        }
+        return nil
+    }
+
+    /// Beim Start der Szene (aktiv) setzen, beim Wechsel in den Hintergrund löschen.
+    func sessionActive(_ active: Bool) { defaults.set(active, forKey: runningKey) }
+
+    func installCrashHandler() {
+        let target = crashURL
+        NSSetUncaughtExceptionHandler { exception in
+            let trace = exception.callStackSymbols.prefix(12).joined(separator: "\n")
+            let text = LogRedactor.redact("\(AppLog.stamp()) · \(exception.name.rawValue): \(exception.reason ?? "")\n\(trace)")
+            try? text.write(to: target, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func append(_ line: String) {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: fileURL.path) { fm.createFile(atPath: fileURL.path, contents: nil) }
+        if let size = (try? fm.attributesOfItem(atPath: fileURL.path)[.size]) as? Int, size > maxBytes,
+           let text = try? String(contentsOf: fileURL, encoding: .utf8) {
+            // Ältere Hälfte verwerfen, damit die Datei klein bleibt.
+            try? String(text.suffix(text.count / 2)).write(to: fileURL, atomically: true, encoding: .utf8)
+        }
+        guard let handle = try? FileHandle(forWritingTo: fileURL), let data = line.data(using: .utf8) else { return }
+        defer { try? handle.close() }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: data)
+    }
+
+    private static func stamp() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE"); f.dateFormat = "dd.MM. HH:mm:ss"
+        return f.string(from: Date())
+    }
+
+    static func deviceDescription() -> String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        return "GuevenPlayer \(version) (\(build)) · \(os)"
+    }
+}
+
+/// Fragt nach einem Absturz oder unerwarteten Ende beim nächsten Start, ob das Protokoll gezeigt werden soll.
+struct CrashReportHost: ViewModifier {
+    @State private var problem: String?
+    @State private var showLog = false
+
+    func body(content: Content) -> some View {
+        content
+            .task { problem = AppLog.shared.takeLastProblem() }
+            .alert("GuevenPlayer wurde unerwartet beendet", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("Protokoll ansehen") { problem = nil; showLog = true }
+                Button("Schließen", role: .cancel) { problem = nil }
+            } message: {
+                Text((problem ?? "").split(separator: "\n").first.map { String($0.prefix(160)) } ?? "")
+            }
+            .sheet(isPresented: $showLog) { ErrorLogView() }
+    }
+}
+
+struct ErrorLogView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            ScrollView { Text(text.isEmpty ? "Das Protokoll ist leer." : text).font(.caption.monospaced()).padding() }
+                .navigationTitle("Fehlerprotokoll")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } }
+                    #if os(iOS)
+                    ToolbarItem(placement: .primaryAction) { ShareLink(item: text) }
+                    #endif
+                }
+        }
+        .task { text = AppLog.shared.report() }
+    }
+}
+
+extension View {
+    func crashReportHost() -> some View { modifier(CrashReportHost()) }
+}

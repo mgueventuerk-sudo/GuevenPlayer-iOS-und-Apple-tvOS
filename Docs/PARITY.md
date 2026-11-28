@@ -12,12 +12,13 @@
 - Verbindungsstatus („1/1“), Abo-Hinweis, genauere 401/403-Meldung aus Kontodaten (`ConnectionStatus`)
 - EPG: Zeitplan für automatisches Nachladen (`EpgSchedule`), Programmdaten eines anderen Senders wählen (`EpgOverrides`, `Store.useEpg/epgChoices` – **ohne Oberfläche**), Hinweistext statt „Keine Programminfo“
 - „Favoriten prüfen“ (`ChannelCheck`, Einstellungen): eine Verbindung, Abbruch bei Ablehnung/Kein-Netz. Abweichung: keine SourceHealth-Strafpunkte („Wackelig“-Symbol), nur Bericht
+- Fehlerprotokoll mit Schwärzung (`AppLog`, `LogRedactor`), Hinweis nach Absturz/unerwartetem Ende, Anzeige in Einstellungen. Abweichung: Erkennung per „Sitzung aktiv“-Flag statt Android-ExitReasons; Teilen nur auf iOS (tvOS zeigt nur an)
 
 ## Bereits vorher in iOS vorhanden
 Catchup-URLs, `xt://`-Platzhalter, Backup-Kryptografie, Sleep-Timer, Autoplay, Quick-Zap, Erinnerungen, Aufnahme-Engine, TMDB, App-Sperre/Jugendschutz-PIN.
 
 ## Nicht umgesetzt (offen, Reihenfolge nach Nutzen)
-SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · Oberfläche zum Wählen fremder Programmdaten · EPG-Fallback-Quellen (FallbackEpgGate, öffentliche XMLTV) · periodische Verbindungsabfrage mit Backoff · M3U-Prüfung beim Speichern · TMDB-Kataloge/Trailer/Rematch · CategoryTopics-UI · Favoriten-Reihenfolge · Crash-Report · Top-Shelf-Extension · tvOS-Fokus-/D-Pad-Feinschliff · SQLite/FTS/Paging (hohes Risiko, zuletzt).
+SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · Oberfläche zum Wählen fremder Programmdaten · EPG-Fallback-Quellen (FallbackEpgGate, öffentliche XMLTV) · periodische Verbindungsabfrage mit Backoff · M3U-Prüfung beim Speichern · TMDB-Kataloge/Trailer/Rematch · CategoryTopics-UI · Favoriten-Reihenfolge · Top-Shelf-Extension · tvOS-Fokus-/D-Pad-Feinschliff · SQLite/FTS/Paging (hohes Risiko, zuletzt).
 
 ## Technisch nicht portierbar
 - WireGuard/VPN: Network Extension + Signing-Entitlements.
