@@ -40,3 +40,8 @@ SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · EPG
 ## EPG-Ersatzquelle
 - Umgesetzt: `FallbackEpg` + `FallbackEpgGate` (öffentliche XMLTV-Liste nach Region, nur bei Abdeckung < 60 %, 24 h bzw. 7 Tage Drosselung, eindeutiger Namensabgleich), `AppStore.importFallbackEPG`.
 - Unterschied zu Android: nur exakter Treffer der bereinigten Namen, kein Fuzzy-Matching (Fehlzuordnung wäre schlimmer als eine Lücke). Ungetestet gegen die echte Quelle.
+
+## TMDB-Kataloge / Trailer
+- Umgesetzt: Genre-Namen und Genre-Sortierung (`TmdbGenres`), Titelprüfung (`TmdbTitleMatcher`).
+- Nicht umgesetzt: TMDB-Kataloglisten („neueste“, „bestbewertet“) und Rematch-Oberfläche – benötigen eine neue Katalog-Oberfläche samt Rückabgleich mit der Bibliothek; nicht ohne Gerät prüfbar.
+- Nicht portierbar: Trailer. tvOS hat keine WebView und keinen YouTube-Player; ein Trailer-Link ließe sich nur extern öffnen, was auf tvOS nicht möglich ist.
