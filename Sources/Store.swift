@@ -454,7 +454,7 @@ final class AppStore: ObservableObject {
         }
         let url = "https://example.com/stream.m3u8"
         channels += (0..<40_000).map { i in
-            Channel(id: "big-live-\(i)", accountID: account.id, name: "Kanal \(i) FHD", originalName: nil, logoURL: nil, streamURL: url, categoryID: "live.\(i % 40)", epgKey: "", listPosition: i + 2)
+            Channel(id: "big-live-\(i)", accountID: account.id, name: "Kanal \(i)", originalName: "Kanal \(i) FHD", logoURL: nil, streamURL: url, categoryID: "live.\(i % 40)", epgKey: "", listPosition: i + 2)
         }
         movies += (0..<60_000).map { i in
             Movie(id: "big-movie-\(i)", accountID: account.id, name: "Spielfilm \(i)", posterURL: nil, backdropURL: nil, rating: 6, year: "2025", streamURL: url, plot: nil, durationSec: 5400, remoteID: "", categoryID: "movie.\(i % 40)")
