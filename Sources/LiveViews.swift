@@ -340,7 +340,8 @@ struct LiveView: View {
                     .foregroundStyle(.white)
                     .padding(16)
                 }
-                .frame(height: 315)
+                .frame(maxWidth: .infinity)
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .background(Color.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
             .buttonStyle(TVPreviewButtonStyle())
@@ -348,26 +349,12 @@ struct LiveView: View {
             .disabled(channel == nil || player.currentItem?.id != channel?.id)
 
             if let channel {
-                VStack(alignment: .leading, spacing: 8) {
-                    let nowNext = store.nowNext(for: channel)
-                    if let now = nowNext.now {
-                        Text(now.title)
-                            .font(.title3.weight(.semibold))
-                            .lineLimit(2)
-                        ProgressBar(fraction: max(0, min(1, Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))))
-                        if let next = nowNext.next {
-                            Text("Danach: \(next.title)")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                    } else {
-                        Text(epgGapText(loadFailed: false, short: true))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 8)
+                TVEpgPanel(channel: channel, onMosaic: { showMosaic = true })
+            } else {
+                Text("Wähle einen Sender – hier erscheinen die laufende Sendung und was danach kommt.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
             }
         }
     }
@@ -389,26 +376,84 @@ struct LiveView: View {
         let number: Int
 
         var body: some View {
+            let now = store.nowNext(for: channel).now
             HStack(spacing: 14) {
                 Text("\(number)")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .frame(width: 34, alignment: .trailing)
-                LogoImage(urlString: channel.logoURL, size: 48)
+                    .frame(width: 44, alignment: .trailing)
+                LogoImage(urlString: channel.logoURL, size: 52)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(channel.name).font(.headline).lineLimit(1)
                         if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.caption) }
                     }
-                    if let now = store.nowNext(for: channel).now {
+                    if let now {
                         Text(now.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        ProgressBar(fraction: Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))
+                            .frame(height: 4)
                     } else {
-                        Text(epgGapText(loadFailed: false, short: true)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text("Keine Programminfo").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer()
                 BadgeRow(badges: channel.name.qualityBadges)
             }
+        }
+    }
+
+    /// Rechte Spalte unter der Vorschau (Android: EpgDetails): laufende Sendung mit Zeit, Fortschritt, Beschreibung, „Danach“, Fakten, Aktionen.
+    private struct TVEpgPanel: View {
+        @EnvironmentObject private var store: AppStore
+        let channel: Channel
+        let onMosaic: () -> Void
+
+        var body: some View {
+            let nowDate = Date()
+            let programs = store.programs(for: channel)
+            let current = programs.first(where: { $0.start <= nowDate && $0.end > nowDate })
+            let upcoming = Array(programs.filter { $0.start > nowDate }.prefix(5))
+            let variants = store.variants(for: channel).count
+            let facts = [variants > 1 ? "\(variants) Quellen" : nil, channel.hasArchive ? "Archiv verfügbar" : nil].compactMap { $0 }.joined(separator: " · ")
+            VStack(alignment: .leading, spacing: 8) {
+                Text(channel.name).font(.title3.weight(.semibold)).lineLimit(1)
+                if let current {
+                    Text("\(current.start.formatted(date: .omitted, time: .shortened)) – \(current.end.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Brand.yellow)
+                    Text(current.title).font(.headline).lineLimit(2)
+                    ProgressBar(fraction: nowDate.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1))
+                        .frame(height: 5)
+                    if let text = current.description, !text.isEmpty {
+                        Text(text).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                    }
+                } else {
+                    Text(epgGapText(loadFailed: false, short: true)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if !upcoming.isEmpty {
+                    Text("Danach").font(.caption.weight(.bold)).foregroundStyle(.secondary).padding(.top, 4)
+                    ForEach(upcoming) { program in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(program.start.formatted(date: .omitted, time: .shortened))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 58, alignment: .leading)
+                            Text(program.title).font(.caption).lineLimit(1)
+                        }
+                    }
+                }
+                if !facts.isEmpty { Text(facts).font(.caption).foregroundStyle(.secondary) }
+                HStack(spacing: 12) {
+                    Button { store.toggleFavorite(channel: channel) } label: {
+                        Label(channel.favorite ? "Entfernen" : "Favorit", systemImage: channel.favorite ? "heart.slash" : "heart")
+                            .lineLimit(1)
+                    }
+                    Button(action: onMosaic) { Label("Mosaik", systemImage: "square.grid.2x2").lineLimit(1) }
+                }
+                .buttonStyle(TVRowButtonStyle())
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 8)
         }
     }
 #endif

@@ -34,7 +34,7 @@ final class PictureInPictureState: ObservableObject {
     #endif
 }
 
-final class PlaybackProgress: ObservableObject {
+final class PlaybackClock: ObservableObject {
     @Published var position: TimeInterval = 0
     @Published var duration: TimeInterval = 0
     @Published var buffered: TimeInterval = 0
@@ -48,7 +48,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var isPreviewing = false
     @Published var isPlaying = false
     /// Fortschritt liegt in eigenem Objekt: 2×/s Änderungen sollen nicht jede Ansicht mit `PlaybackManager` neu zeichnen.
-    let progress = PlaybackProgress()
+    let progress = PlaybackClock()
     var position: TimeInterval { get { progress.position } set { progress.position = newValue } }
     var duration: TimeInterval { get { progress.duration } set { progress.duration = newValue } }
     var buffered: TimeInterval { get { progress.buffered } set { progress.buffered = newValue } }
