@@ -61,3 +61,15 @@ Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek u
 - Umgesetzt: Sportmonks (Schlüssel + Liga-Kennungen in den Einstellungen, nur Spiele ohne Senderliste, Schlüssel nur im Kopf, Folgeseiten nur bei gleichem Host, Schlüssel im Backup); „TMDB-Treffer ändern“ in Film- und Serien-Detail (Suche, Auswahl, Übernahme überschreibt Poster/Hintergrund/Handlung/Bewertung/Jahr).
 - Unterschied: Die Handauswahl merkt sich nur die übernommenen Felder; ein späterer Anreicherungslauf füllt nur leere Felder und überschreibt sie nicht. Genre/Trailer/Besetzung der Android-TMDB-Detailseite fehlen.
 - Weiter nicht umgesetzt: ProofStore/ProofHunter/ProofShare (Bildbeweise und Online-Beweisquellen, benötigen die Android-Spiel-Datenbank und Server).
+
+## Nachtrag 3 — Abspielwege und Performance (nicht auf Gerät geprüft)
+
+- Ursache „kein Live-Stream startet" [wahrscheinlich]: Xtream-Live-URLs (`.ts`) gingen direkt an AVPlayer, der rohes MPEG-TS über HTTP nicht spielt.
+- `StreamPlan`: Live-`.ts` → zuerst dieselbe Adresse als `.m3u8` (HLS), danach lokale Umpackung (`LocalHLSProxy` + `TSSegmenter`, Loopback, Reconnect mit Diskontinuität, Idle-Ablauf 90 s). 15-s-Wächter und Fehler wechseln automatisch zum nächsten Weg.
+- MKV/AVI/WMV/FLV: AVPlayer kann sie nicht; klare Fehlermeldung statt Hängen. Ein VLCKit-Engine ist nicht portiert (Abhängigkeit unverifiziert) — Android-Parität (ExoPlayer/VLC) hier **nicht** erreichbar ohne diese Engine.
+- Performance: Fortschritt (`position/duration/buffered`) in eigenem `PlaybackProgress`; nur `PlayerView` zeichnet 2×/s neu, nicht mehr Live-/Guide-/Home-Ansichten. `nextPlaybackItem` nur noch kurz vor Ende von VOD.
+- Offen: UI/UX-Angleichung an Compose-Original (Layout, Fokusführung, Animationen) ist nicht erledigt.
+- UI Live-TV (tvOS): Vorschau 16:9, rechte Spalte wie Android-`EpgDetails` (Zeit, Titel, Fortschritt, Beschreibung, „Danach“, Fakten, Favorit/Mosaik), Senderzeile mit Fortschrittsbalken und „Keine Programminfo“. Andere Screens (Home, Filme, Serien, Guide, Einstellungen) noch nicht angeglichen. Namenskonflikt `PlaybackProgress` → `PlaybackClock` behoben.
+- UI Home (tvOS/iOS): Hero mit Featured-Titel (Weiterschauen → Bibliothek → Sender; Backdrop, Beschreibung, Abspielen/Mehr Infos/Zur Liste), Zeilenreihenfolge und -titel wie Android (`StreamingHomeScreen`). Hero wechselt noch nicht mit dem Fokus auf Karten.
+- UI Film-Detail: Backdrop als Vollbild-Hintergrund, Text im unteren Teil, „Fortsetzen bei mm:ss“ + „Von vorn“ (> 30 s). Serien-Detail, Trailer, Besetzung/Ähnliche, Engine-Auswahl noch nicht angeglichen.
+- UI Serien-Detail: Backdrop-Hintergrund, Titel/Meta („N Staffeln“)/Beschreibung links, „Weiterschauen · S1E3 bei mm:ss“, Folgenzeile mit Code, Titel, 2 Zeilen Handlung, Fortschritt und Gesehen-Haken. Offen: Trailer, Besetzung, Ähnliche, Engine-Auswahl, Fokusgedächtnis.
