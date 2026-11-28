@@ -34,6 +34,12 @@ final class PictureInPictureState: ObservableObject {
     #endif
 }
 
+final class PlaybackProgress: ObservableObject {
+    @Published var position: TimeInterval = 0
+    @Published var duration: TimeInterval = 0
+    @Published var buffered: TimeInterval = 0
+}
+
 @MainActor
 final class PlaybackManager: NSObject, ObservableObject {
     @Published var player: AVPlayer?
@@ -41,9 +47,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var presentationItem: PlaybackItem?
     @Published var isPreviewing = false
     @Published var isPlaying = false
-    @Published var position: TimeInterval = 0
-    @Published var duration: TimeInterval = 0
-    @Published var buffered: TimeInterval = 0
+    /// Fortschritt liegt in eigenem Objekt: 2×/s Änderungen sollen nicht jede Ansicht mit `PlaybackManager` neu zeichnen.
+    let progress = PlaybackProgress()
+    var position: TimeInterval { get { progress.position } set { progress.position = newValue } }
+    var duration: TimeInterval { get { progress.duration } set { progress.duration = newValue } }
+    var buffered: TimeInterval { get { progress.buffered } set { progress.buffered = newValue } }
     @Published var errorMessage: String?
     @Published var isBuffering = false
     @Published var recoveryMessage: String?
@@ -63,6 +71,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var itemObserver: NSKeyValueObservation?
     private var cancellables = Set<AnyCancellable>()
     private var playbackGeneration = 0
+    private var transports: [StreamTransport] = []
+    private var transportIndex = 0
+    private var proxySessionID: String?
+    private var readinessTask: Task<Void, Never>?
+    private var launchedAt = Date()
     private var autoIntroSkippedKey: String?
     private var audioGroup: AVMediaSelectionGroup?
     private var subtitleGroup: AVMediaSelectionGroup?
@@ -369,10 +382,69 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = "Stream-Adresse konnte nicht aufgelöst werden"
             return
         }
-        var headers = source.headers
-        for (key, value) in item.headers { headers[key] = value }
+        transports = source.url.isFileURL ? [.direct(source.url)] : StreamPlan.candidates(for: source.url, isLive: item.isLive)
+        transportIndex = 0
+        guard !transports.isEmpty else {
+            let ext = source.url.pathExtension.uppercased()
+            errorMessage = "Das Format \(ext) kann der Apple TV nicht abspielen (nur HLS, MP4, MOV). Bitte eine andere Quelle oder Variante wählen."
+            return
+        }
+        launch(item, headers: source.headers, generation: playbackGeneration)
+    }
+
+    /// Startet den Abspielweg `transportIndex`; bei Fehler oder Zeitüberschreitung folgt der nächste.
+    private func launch(_ item: PlaybackItem, headers sourceHeaders: [String: String], generation: Int) {
+        teardownEngineOnly()
+        readinessTask?.cancel()
+        let transport = transports[transportIndex]
+        launchedAt = Date()
+        readinessTask = Task { @MainActor [weak self] in
+            let url: URL
+            var headers = sourceHeaders
+            for (key, value) in item.headers { headers[key] = value }
+            switch transport {
+            case .direct(let u): url = u
+            case .repackaged(let u):
+                guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers) else {
+                    self?.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Lokaler Server nicht verfügbar")
+                    return
+                }
+                guard let self, self.playbackGeneration == generation else { LocalHLSProxy.shared.close(opened.id); return }
+                self.proxySessionID = opened.id
+                url = opened.playlist
+                headers = [:]
+            }
+            guard let self, self.playbackGeneration == generation else { return }
+            self.startEngine(item, url: url, headers: headers)
+            // Wächter: Bild muss innerhalb von 15 s laufen, sonst nächster Weg.
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard !Task.isCancelled, self.playbackGeneration == generation else { return }
+            if self.player?.currentItem?.status != .readyToPlay || self.position < 0.2 && self.player?.timeControlStatus != .playing {
+                self.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Keine Wiedergabe nach 15 s")
+            }
+        }
+    }
+
+    private func advanceTransport(_ item: PlaybackItem, headers: [String: String], generation: Int, reason: String) {
+        guard playbackGeneration == generation else { return }
+        if transportIndex + 1 < transports.count {
+            transportIndex += 1
+            AppLog.shared.log("Player", "Abspielweg-Wechsel → \(transports[transportIndex].label) (\(reason))")
+            launch(item, headers: headers, generation: generation)
+        } else {
+            errorMessage = "Der Stream konnte auf keinem Weg gestartet werden (\(reason)). Bitte Verbindung, Zugangsdaten und Quelle prüfen."
+            isBuffering = false
+        }
+    }
+
+    private func teardownEngineOnly() {
+        if let id = proxySessionID { LocalHLSProxy.shared.close(id); proxySessionID = nil }
+        tearDownPlayer()
+    }
+
+    private func startEngine(_ item: PlaybackItem, url: URL, headers: [String: String]) {
         let options = headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
-        let asset = AVURLAsset(url: source.url, options: options)
+        let asset = AVURLAsset(url: url, options: options)
         let playerItem = AVPlayerItem(asset: asset)
         let liveCushion = TimeInterval(store?.settings.liveCushionSeconds ?? 4)
         let multiplier: TimeInterval
@@ -430,7 +502,8 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func tick(_ time: CMTime) {
-        position = max(0, time.seconds)
+        let newPosition = max(0, time.seconds)
+        if abs(newPosition - position) >= 0.25 { position = newPosition }
         if let item = player?.currentItem {
             let itemDuration = item.duration.seconds
             duration = itemDuration.isFinite && !itemDuration.isNaN ? max(0, itemDuration) : 0
@@ -453,6 +526,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             lastProgressSave = Date()
             store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
         }
+        guard let live = currentItem, !live.isLive, duration > 0, store?.settings.autoPlayNext == true,
+              !autoAdvanceFired, duration - position <= TimeInterval(store?.settings.nextEpisodeTriggerSeconds ?? 30) else { return }
         let queuedNext = nextItem ?? store?.nextPlaybackItem(after: currentItem)
         if let next = queuedNext,
            !autoAdvanceFired,
@@ -609,9 +684,10 @@ final class PlaybackManager: NSObject, ObservableObject {
             store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
         }
         playbackGeneration += 1
+        readinessTask?.cancel()
         hintClearTask?.cancel()
         supervisor?.stop()
-        tearDownPlayer()
+        teardownEngineOnly()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         if clearItem { currentItem = nil }
         if clearItem { nextItem = nil }
@@ -680,6 +756,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func handleFailure(_ message: String, state: EngineState = EngineState(phase: .error, errorKind: .other)) {
+        if let item = currentItem, transportIndex + 1 < transports.count, position < 1 {
+            let headers = store?.playbackURL(for: item.streamURL, accountID: item.accountID)?.headers ?? [:]
+            advanceTransport(item, headers: headers, generation: playbackGeneration, reason: message)
+            return
+        }
         if supervisorEnabled {
             supervisor?.onEngineState(state)
             // Ohne eigene Meldung des Wächters (Maßnahme läuft) bleibt die Fehlermeldung leer; sie erscheint erst beim Aufgeben.
@@ -847,6 +928,7 @@ struct PlayerTransportButton: View {
 
 struct PlayerView: View {
     @ObservedObject var manager: PlaybackManager
+    @State private var progressTick = 0
     @EnvironmentObject private var store: AppStore
     @Environment(\.accentPalette) private var accent
     @Environment(\.dismiss) private var dismiss
@@ -863,6 +945,7 @@ struct PlayerView: View {
     }
 
     var body: some View {
+        let _ = progressTick
         ZStack {
             Color.black.ignoresSafeArea()
             if useSystemPlayer {
@@ -932,6 +1015,7 @@ struct PlayerView: View {
         #if os(iOS)
         .statusBarHidden(true)
         #endif
+        .onReceive(manager.progress.objectWillChange) { progressTick &+= 1 }
         .onAppear {
             revealControls()
             #if os(tvOS)
