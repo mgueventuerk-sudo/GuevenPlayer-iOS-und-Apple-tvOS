@@ -159,7 +159,7 @@ struct SettingsView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .buttonStyle(TVRowButtonStyle())
+                .buttonStyle(TVRowButtonStyle(selected: page == item))
             }
             Spacer()
         }
@@ -170,7 +170,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func pageContent(_ page: Page) -> some View {
         Form {
-            Section { Text(page.lead).font(.callout).foregroundStyle(.secondary) }
+            Section { Text(page.lead).font(.callout).foregroundStyle(.secondary).listRowBackground(Color.clear) }
             switch page {
             case .accounts:
 Section("Zugänge") {
@@ -540,7 +540,7 @@ struct CountryFilterView: View {
                 }
                 Toggle("Ausgeblendete Länder beim Aktualisieren gar nicht laden (spart Speicher)", isOn: $store.settings.dropHiddenCountriesOnImport)
                     .onChange(of: store.settings.dropHiddenCountriesOnImport) { _, _ in store.save([.settings]) }
-                Text("Eingeblendete Länder erscheinen nach einem Wechsel erst wieder, wenn du die Playlist aktualisierst.")
+                Text("Wieder eingeblendete Inhalte erscheinen erst nach dem nächsten Aktualisieren der Playlist.")
                     .font(.callout).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 24)], spacing: 24) {
                     ForEach(countries) { country in
@@ -560,7 +560,7 @@ struct CountryFilterView: View {
                 Text("Ausgeblendete Länder erscheinen weder in Live-TV, Guide, Filmen noch Serien.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Beim Aktualisieren gar nicht laden (spart Speicher)", isOn: $store.settings.dropHiddenCountriesOnImport)
-                Text("Eingeblendete Länder erscheinen nach einem Wechsel erst wieder, wenn du die Playlist aktualisierst.")
+                Text("Wieder eingeblendete Inhalte erscheinen erst nach dem nächsten Aktualisieren der Playlist.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             ForEach(countries) { country in

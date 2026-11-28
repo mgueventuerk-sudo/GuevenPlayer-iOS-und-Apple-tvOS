@@ -27,9 +27,8 @@ struct SearchView: View {
                             .buttonStyle(GuevenCardButtonStyle())
                             .foregroundStyle(.secondary)
                     }
-                    Button { showPhoneTyping = true } label: { Image(systemName: "iphone.and.arrow.forward") }
+                    Button { showPhoneTyping = true } label: { Label("Am Handy eingeben", systemImage: "iphone.and.arrow.forward").lineLimit(1) }
                         .buttonStyle(GuevenCardButtonStyle())
-                        .accessibilityLabel("Mit Handy tippen")
                 }
             }
             if debouncedQuery.count < 2 {
@@ -169,6 +168,7 @@ struct SearchHitRow: View {
 struct SportView: View {
     @EnvironmentObject private var store: AppStore
     @State private var section: SportSection = .today
+    @State private var showLeagues = false
 
     enum SportSection: String, CaseIterable, Identifiable {
         case live = "Jetzt live"
@@ -194,6 +194,7 @@ struct SportView: View {
             }
         }
         .navigationTitle("Sport")
+        .navigationDestination(isPresented: $showLeagues) { SportLeagueSelectionView() }
         .tvHideNavigationBar()
         .toolbar {
             Button { Task { await store.refreshSportIfNeeded(force: true) } } label: {
@@ -209,7 +210,8 @@ struct SportView: View {
                         .foregroundStyle(.secondary)
                 }
             } else if groupedEvents.isEmpty {
-                EmptyState(icon: "sportscourt", title: "Keine Spiele", message: "Für diesen Zeitraum wurden keine Sport-Events gefunden.")
+                EmptyState(icon: "sportscourt", title: "Keine Spiele", message: "Für diesen Zeitraum wurden keine Sport-Events gefunden.",
+                           actionTitle: "Ligen wählen") { showLeagues = true }
             }
         }
         .task { await store.refreshSportIfNeeded() }
