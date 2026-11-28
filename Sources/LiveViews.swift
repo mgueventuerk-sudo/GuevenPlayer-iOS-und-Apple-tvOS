@@ -167,7 +167,7 @@ struct LiveView: View {
     private var tvLiveLayout: some View {
         HStack(alignment: .top, spacing: 28) {
             tvLiveSidebar
-                .frame(width: 440)
+                .frame(width: 520)
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("\(filteredChannels.count) Sender")
@@ -293,6 +293,8 @@ struct LiveView: View {
                     } label: {
                         HStack {
                             Label(category.name, systemImage: category.locked ? "lock" : "folder")
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
                             Spacer()
                         }
                     }
@@ -300,6 +302,7 @@ struct LiveView: View {
                 }
             }
             .padding(8)
+            .font(.title3.weight(.semibold))
         }
         .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }

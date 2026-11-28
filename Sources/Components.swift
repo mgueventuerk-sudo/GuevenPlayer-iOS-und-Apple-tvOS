@@ -587,8 +587,8 @@ struct TVRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, alignment: .leading)
-            .lineLimit(1)
-            .minimumScaleFactor(0.72)
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
             .padding(.horizontal, 22)
             .padding(.vertical, 16)
             .background(
