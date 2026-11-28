@@ -246,7 +246,14 @@ final class AppStore: ObservableObject {
     @Published var epgPrograms: [EpgProgram] = [] { didSet { rebuildEPGIndex() } }
     @Published var recordings: [RecordingItem] = []
     @Published var reminders: [ReminderItem] = []
-    @Published var progress: [String: PlaybackProgress] = [:]
+    /// Fortschritt wird während der Wiedergabe alle 5 s gespeichert: dann keine Neuzeichnung aller Ansichten (sonst Ruckeln).
+    var progress: [String: PlaybackProgress] = [:] { willSet { if !quietProgress { objectWillChange.send() } } }
+    private var quietProgress = false
+    func setQuietProgress(_ on: Bool) {
+        guard quietProgress != on else { return }
+        quietProgress = on
+        if !on { objectWillChange.send() }
+    }
     @Published var watchCounts: [String: Int] = [:]
     @Published var favoriteKeys: Set<String> = []
     @Published var isLibraryLoaded = false
@@ -1137,8 +1144,12 @@ final class AppStore: ObservableObject {
     }
 
     func recordWorkingStream(_ item: PlaybackItem) {
+        // Höchstens alle 6 h je Adresse: Jede Änderung an `settings` zeichnet sonst alle Ansichten neu und filtert die Senderliste.
+        if let last = settings.workingStreamURLs[item.streamURL], Date().timeIntervalSince(last) < 6 * 3600 { return }
         settings.workingStreamURLs[item.streamURL] = Date()
-        settings.workingStreamURLs = settings.workingStreamURLs.filter { $0.value > Date().addingTimeInterval(-14 * 24 * 3600) }
+        if settings.workingStreamURLs.count > 400 {
+            settings.workingStreamURLs = settings.workingStreamURLs.filter { $0.value > Date().addingTimeInterval(-14 * 24 * 3600) }
+        }
         save([.settings])
     }
 

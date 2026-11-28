@@ -5,7 +5,7 @@ import Network
 final class LocalHLSProxy: @unchecked Sendable {
     static let shared = LocalHLSProxy()
 
-    private final class Session {
+    private final class Session: @unchecked Sendable {
         let id: String
         let url: URL
         let headers: [String: String]
@@ -19,6 +19,12 @@ final class LocalHLSProxy: @unchecked Sendable {
         var closed = false
         var waiting: [NWConnection] = []
         init(id: String, url: URL, headers: [String: String]) { self.id = id; self.url = url; self.headers = headers }
+    }
+
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var used = false
+        func first() -> Bool { lock.lock(); defer { lock.unlock() }; if used { return false }; used = true; return true }
     }
 
     private let queue = DispatchQueue(label: "gueven.hlsproxy")
@@ -83,17 +89,17 @@ final class LocalHLSProxy: @unchecked Sendable {
                     let params = NWParameters.tcp
                     params.requiredInterfaceType = .loopback
                     let listener = try NWListener(using: params)
-                    var resumed = false
+                    let once = Once()
                     listener.stateUpdateHandler = { [weak self] state in
                         guard let self else { return }
                         switch state {
                         case .ready:
-                            self.port = listener.port?.rawValue
-                            if !resumed { resumed = true; cont.resume(returning: self.port) }
+                            self.port = self.listener?.port?.rawValue
+                            if once.first() { cont.resume(returning: self.port) }
                         case .failed, .cancelled:
                             self.listener = nil
                             self.port = nil
-                            if !resumed { resumed = true; cont.resume(returning: nil) }
+                            if once.first() { cont.resume(returning: nil) }
                         default: break
                         }
                     }

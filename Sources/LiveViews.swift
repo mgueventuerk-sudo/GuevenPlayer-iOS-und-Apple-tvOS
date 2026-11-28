@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import AVFoundation
 
 enum TVLiveSpecialFilter: Hashable {
@@ -75,20 +76,18 @@ struct LiveView: View {
                 .environmentObject(store)
         }
         .onAppear { refreshFilteredChannels() }
-        .onReceive(store.$channels) { _ in
-            Task { @MainActor in refreshFilteredChannels() }
-        }
-        .onReceive(store.$categories) { _ in
-            Task { @MainActor in refreshFilteredChannels() }
-        }
-        .onReceive(store.$settings) { _ in
-            Task { @MainActor in refreshFilteredChannels() }
-        }
-        .onReceive(store.$favoriteKeys) { _ in
-            Task { @MainActor in refreshFilteredChannels() }
-        }
-        .onReceive(store.$unlockedCategoryIDs) { _ in
-            Task { @MainActor in refreshFilteredChannels() }
+        .onReceive(
+            Publishers.MergeMany([
+                store.$channels.map { _ in () }.eraseToAnyPublisher(),
+                store.$categories.map { _ in () }.eraseToAnyPublisher(),
+                store.$settings.map { _ in () }.eraseToAnyPublisher(),
+                store.$favoriteKeys.map { _ in () }.eraseToAnyPublisher(),
+                store.$unlockedCategoryIDs.map { _ in () }.eraseToAnyPublisher()
+            ])
+            .dropFirst()
+            .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
+        ) { _ in
+            refreshFilteredChannels()
         }
     }
 

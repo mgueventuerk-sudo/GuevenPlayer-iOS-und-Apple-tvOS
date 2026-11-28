@@ -368,6 +368,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         subtitleGroup = nil
         nextItem = store?.nextPlaybackItem(after: item)
         activateAudioSession()
+        store?.setQuietProgress(!item.isLive)
         if supervisorEnabled { supervisor?.start(sessionInfo(for: item)) }
         start(item)
     }
@@ -684,6 +685,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
         }
         playbackGeneration += 1
+        if clearItem { store?.setQuietProgress(false) }
         readinessTask?.cancel()
         hintClearTask?.cancel()
         supervisor?.stop()
