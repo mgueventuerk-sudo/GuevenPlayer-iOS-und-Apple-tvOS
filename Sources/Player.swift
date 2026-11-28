@@ -43,6 +43,8 @@ final class PlaybackClock: ObservableObject {
 @MainActor
 final class PlaybackManager: NSObject, ObservableObject {
     @Published var player: AVPlayer?
+    /// MKV/AVI-Engine (nur mit VLCKit-Build); ersetzt dann den AVPlayer.
+    @Published var vlcEngine: VLCEngine?
     @Published var currentItem: PlaybackItem?
     @Published var presentationItem: PlaybackItem?
     @Published var isPreviewing = false
@@ -435,6 +437,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = "Stream-Adresse konnte nicht aufgelöst werden"
             return
         }
+        StreamPlan.vlcAvailable = VLCEngine.isAvailable
         transports = source.url.isFileURL ? [.direct(source.url)] : StreamPlan.candidates(for: source.url, isLive: item.isLive)
         transportIndex = 0
         guard !transports.isEmpty else {
@@ -456,6 +459,15 @@ final class PlaybackManager: NSObject, ObservableObject {
             var headers = sourceHeaders
             for (key, value) in item.headers { headers[key] = value }
             switch transport {
+            case .vlc(let u):
+                guard let self, self.playbackGeneration == generation else { return }
+                self.startVLC(item, url: u, headers: headers)
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard !Task.isCancelled, self.playbackGeneration == generation else { return }
+                if self.position < 0.2 && !self.isPlaying {
+                    self.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Keine Wiedergabe nach 20 s")
+                }
+                return
             case .direct(let u): url = u
             case .repackaged(let u):
                 guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers) else {
@@ -529,6 +541,51 @@ final class PlaybackManager: NSObject, ObservableObject {
         player.rate = playbackRate
         isPlaying = true
         if supervisorEnabled { supervisor?.onPrepared() }
+    }
+
+    private func startVLC(_ item: PlaybackItem, url: URL, headers: [String: String]) {
+        let engine = VLCEngine { [weak self] event in
+            Task { @MainActor in self?.handleVLC(event) }
+        }
+        vlcEngine = engine
+        let cushion = Int(store?.settings.liveCushionSeconds ?? 4) * 1000
+        engine.open(url: url, headers: headers, startAt: item.isLive ? 0 : item.startPosition, cacheMs: max(1500, cushion))
+        engine.setRate(playbackRate)
+        isPlaying = true
+        if supervisorEnabled { supervisor?.onPrepared() }
+    }
+
+    private func handleVLC(_ event: VLCEvent) {
+        guard vlcEngine != nil else { return }
+        switch event {
+        case .playing:
+            isPlaying = true
+            errorMessage = nil
+            recoveryMessage = nil
+            if var working = currentItem {
+                let variants = [working.streamURL] + working.fallbackStreamURLs
+                working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
+                store?.recordWorkingStream(working)
+            }
+        case .paused: isPlaying = false
+        case .buffering(let on): isBuffering = on
+        case .ended: handlePlaybackEnded()
+        case .failed:
+            let generation = playbackGeneration
+            if let item = currentItem {
+                advanceTransport(item, headers: [:], generation: generation, reason: "VLC-Fehler")
+            }
+        case .time(let newPosition, let length):
+            if abs(newPosition - position) >= 0.25 { position = newPosition }
+            if length > 0 { duration = length }
+            if Date().timeIntervalSince(lastProgressSave) > 5, let current = currentItem, !current.isLive {
+                lastProgressSave = Date()
+                store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
+            }
+        case .tracks(let audio, let subs):
+            audioTracks = audio
+            subtitleTracks = subs
+        }
     }
 
     private func itemStatusChanged(_ item: AVPlayerItem) {
@@ -630,6 +687,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func selectAudioTrack(id: String, persist: Bool = true) {
+        if let vlcEngine {
+            vlcEngine.selectAudio(id: id)
+            selectedAudioTrackID = id
+            return
+        }
         guard let group = audioGroup, let option = audioOptions[id] else { return }
         player?.currentItem?.select(option, in: group)
         selectedAudioTrackID = id
@@ -640,6 +702,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func selectSubtitleTrack(id: String?, persist: Bool = true) {
+        if let vlcEngine {
+            vlcEngine.selectSubtitle(id: id)
+            selectedSubtitleTrackID = id
+            return
+        }
         guard let group = subtitleGroup else { return }
         if let id, let option = subtitleOptions[id] {
             player?.currentItem?.select(option, in: group)
@@ -658,6 +725,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         playbackGeneration += 1
         if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.pause()
+        vlcEngine?.pause()
         isPlaying = false
         isBuffering = false
         recoveryMessage = nil
@@ -671,6 +739,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.play()
         player?.rate = playbackRate
+        vlcEngine?.play()
         isPlaying = true
     }
 
@@ -679,18 +748,21 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func seek(by seconds: TimeInterval) {
+        if let vlcEngine { vlcEngine.seek(to: max(0, position + seconds)); return }
         guard let player else { return }
         let target = max(0, position + seconds)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func seek(to seconds: TimeInterval) {
+        if let vlcEngine { vlcEngine.seek(to: seconds); return }
         player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func setRate(_ rate: Float) {
         playbackRate = rate
         if isPlaying { player?.rate = rate }
+        vlcEngine?.setRate(rate)
     }
 
     func skipIntro() {
@@ -789,6 +861,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         itemObserver = nil
         player?.pause()
         player = nil
+        vlcEngine?.stop()
+        vlcEngine = nil
     }
 
     private func handlePlaybackEnded() {
@@ -995,6 +1069,7 @@ struct PlayerView: View {
     @FocusState private var transportFocus: PlayerControlFocus?
 
     private var useSystemPlayer: Bool {
+        if manager.vlcEngine != nil { return false }
         #if os(tvOS)
         true
         #else
@@ -1030,9 +1105,15 @@ struct PlayerView: View {
                 .zIndex(10)
                 #endif
             } else {
-                PlayerSurface(player: manager.player, gravity: fillScreen ? .resizeAspectFill : .resizeAspect, pipState: manager.pipState)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                if let engine = manager.vlcEngine {
+                    VLCSurface(view: engine.view)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                } else {
+                    PlayerSurface(player: manager.player, gravity: fillScreen ? .resizeAspectFill : .resizeAspect, pipState: manager.pipState)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
                 Color.clear
                     .contentShape(Rectangle())
                     .allowsHitTesting(!controlsVisible)

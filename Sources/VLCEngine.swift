@@ -1,0 +1,124 @@
+import Foundation
+import UIKit
+import SwiftUI
+
+/// Ereignisse der VLC-Engine für MKV/AVI & Co. (Android: libVLC-Weg). Gleiche Schnittstelle mit und ohne VLCKit,
+/// damit der Rest der App nicht vom Paket abhängt.
+enum VLCEvent {
+    case playing
+    case paused
+    case buffering(Bool)
+    case ended
+    case failed
+    case time(position: TimeInterval, duration: TimeInterval)
+    case tracks(audio: [TrackChoice], subtitles: [TrackChoice])
+}
+
+#if canImport(TVVLCKit) || canImport(MobileVLCKit)
+#if canImport(TVVLCKit)
+import TVVLCKit
+#else
+import MobileVLCKit
+#endif
+
+final class VLCEngine: NSObject, VLCMediaPlayerDelegate, @unchecked Sendable {
+    static let isAvailable = true
+    let view: UIView = {
+        let v = UIView()
+        v.backgroundColor = .black
+        return v
+    }()
+    private let mediaPlayer = VLCMediaPlayer()
+    private let onEvent: @Sendable (VLCEvent) -> Void
+    private var duration: TimeInterval = 0
+    private var lastTrackSignature = ""
+
+    init(onEvent: @escaping @Sendable (VLCEvent) -> Void) {
+        self.onEvent = onEvent
+        super.init()
+        mediaPlayer.delegate = self
+        mediaPlayer.drawable = view
+    }
+
+    func open(url: URL, headers: [String: String], startAt: TimeInterval, cacheMs: Int) {
+        let media = VLCMedia(url: url)
+        var options: [String: Any] = ["network-caching": cacheMs]
+        if let ua = headers.first(where: { $0.key.lowercased() == "user-agent" })?.value { options["http-user-agent"] = ua }
+        if let ref = headers.first(where: { $0.key.lowercased() == "referer" })?.value { options["http-referrer"] = ref }
+        media.addOptions(options)
+        mediaPlayer.media = media
+        mediaPlayer.play()
+        if startAt > 1 { mediaPlayer.time = VLCTime(int: Int32(min(startAt * 1000, Double(Int32.max)))) }
+    }
+
+    func play() { mediaPlayer.play() }
+    func pause() { if mediaPlayer.isPlaying { mediaPlayer.pause() } }
+    func stop() {
+        mediaPlayer.delegate = nil
+        mediaPlayer.stop()
+        mediaPlayer.drawable = nil
+    }
+    func seek(to seconds: TimeInterval) { mediaPlayer.time = VLCTime(int: Int32(min(max(seconds, 0) * 1000, Double(Int32.max)))) }
+    func setRate(_ rate: Float) { mediaPlayer.rate = rate }
+
+    func selectAudio(id: String) { if let index = Int32(id) { mediaPlayer.currentAudioTrackIndex = index } }
+    func selectSubtitle(id: String?) { mediaPlayer.currentVideoSubTitleIndex = id.flatMap { Int32($0) } ?? -1 }
+
+    // MARK: VLCMediaPlayerDelegate
+
+    func mediaPlayerStateChanged(_ aNotification: Notification) {
+        switch mediaPlayer.state {
+        case .playing: onEvent(.buffering(false)); onEvent(.playing); publishTracks()
+        case .paused: onEvent(.paused)
+        case .buffering, .opening: onEvent(.buffering(true))
+        case .ended: onEvent(.ended)
+        case .error: onEvent(.failed)
+        default: break
+        }
+    }
+
+    func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        let position = TimeInterval(mediaPlayer.time.intValue) / 1000
+        let length = TimeInterval(mediaPlayer.media?.length.intValue ?? 0) / 1000
+        onEvent(.time(position: max(position, 0), duration: max(length, 0)))
+        if mediaPlayer.isPlaying { onEvent(.buffering(false)) }
+    }
+
+    private func publishTracks() {
+        let audioNames = (mediaPlayer.audioTrackNames as? [String]) ?? []
+        let audioIDs = (mediaPlayer.audioTrackIndexes as? [NSNumber]) ?? []
+        let subNames = (mediaPlayer.videoSubTitlesNames as? [String]) ?? []
+        let subIDs = (mediaPlayer.videoSubTitlesIndexes as? [NSNumber]) ?? []
+        let audio = zip(audioIDs, audioNames).filter { $0.0.intValue >= 0 }.map { TrackChoice(id: "\($0.0)", title: $0.1) }
+        let subs = zip(subIDs, subNames).filter { $0.0.intValue >= 0 }.map { TrackChoice(id: "\($0.0)", title: $0.1) }
+        let signature = "\(audio.map(\.id))|\(subs.map(\.id))"
+        guard signature != lastTrackSignature else { return }
+        lastTrackSignature = signature
+        onEvent(.tracks(audio: audio, subtitles: subs))
+    }
+}
+
+#else
+
+/// Ohne VLCKit (Standard-Build): Engine nicht verfügbar, MKV/AVI zeigen die Fehlermeldung.
+final class VLCEngine: NSObject, @unchecked Sendable {
+    static let isAvailable = false
+    let view = UIView()
+    init(onEvent: @escaping @Sendable (VLCEvent) -> Void) { super.init() }
+    func open(url: URL, headers: [String: String], startAt: TimeInterval, cacheMs: Int) {}
+    func play() {}
+    func pause() {}
+    func stop() {}
+    func seek(to seconds: TimeInterval) {}
+    func setRate(_ rate: Float) {}
+    func selectAudio(id: String) {}
+    func selectSubtitle(id: String?) {}
+}
+
+#endif
+
+struct VLCSurface: UIViewRepresentable {
+    let view: UIView
+    func makeUIView(context: Context) -> UIView { view }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
