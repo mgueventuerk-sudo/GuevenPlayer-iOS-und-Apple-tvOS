@@ -80,3 +80,11 @@ Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek u
 - **Einstellungen**: Seitenleiste mit sieben Bereichen (Zugänge, Wiedergabe, Inhalte, Sport, Sicherheit, Darstellung, System) samt Statuszeile; iOS: Liste mit Unterseiten.
 - **Mosaik**: nur die Kachel mit Ton lädt einen Stream (eine Anbieter-Verbindung wie bei Android), über StreamPlan/LocalHLSProxy. Keine Standbild-Abtastung, keine 2×2/3×3-Umschaltung.
 - **Offen**: Player-Panels (Quellen, Streaminfo), Trailer/Besetzung, Fokus-Gedächtnis, Rematch-Seitenpanel, MKV/AVI-Engine, weitere Lag-Quellen (Views beobachten den ganzen Store).
+
+## Nachtrag 6
+
+- Player-Seitenpanels „Quellen“ und „Streaminfo“ (wie Android-PanelFrame); Hintergrund bei offenem Panel nicht fokussierbar, Menü schließt zuerst das Panel.
+- Besetzung (TMDB-Credits) in Film-/Serien-Detail; **Trailer nicht portierbar**: tvOS hat kein WebKit, TMDB liefert nur YouTube-Schlüssel.
+- TMDB-Rematch als Seitenpanel; Fokus-Gedächtnis in den Detailseiten (Aktion wird nach Player/Panel wiederhergestellt).
+- Lag: `continueWatching` gecacht/indexiert; Fortschritt während VOD ohne Store-Updates. Offen: Views beobachten weiterhin den ganzen Store (Hot Paths entschärft, kein struktureller Umbau).
+- MKV/AVI: optionale VLC-Engine (TVVLCKit) in separater IPA `GuevenPlayer-tvOS-VLC-unsigned.ipa`; Standard-IPA zeigt weiter die Fehlermeldung. Auf Gerät ungetestet.

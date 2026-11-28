@@ -1178,6 +1178,7 @@ struct PlayerView: View {
         #if os(tvOS)
         .onExitCommand {
             if useSystemPlayer { manager.stop(); dismiss() }
+            else if sidePanel != nil { sidePanel = nil }
             else if showQuickZap { showQuickZap = false }
             else if controlsVisible { controlsVisible = false }
             else { manager.stop(); dismiss() }
