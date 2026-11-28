@@ -363,6 +363,9 @@ struct EmptyState: View {
     let icon: String
     let title: String
     let message: String
+    /// Optionaler Handlungsvorschlag – eine leere Liste soll nie eine Sackgasse sein.
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: icon)
@@ -373,6 +376,15 @@ struct EmptyState: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    #if os(tvOS)
+                    .buttonStyle(TVInlineActionButtonStyle())
+                    #else
+                    .buttonStyle(.borderedProminent)
+                    #endif
+                    .padding(.top, 6)
+            }
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -826,5 +838,20 @@ struct TrailerButton: View {
               let url = await TrailerResolver.resolve(videoKey: videoKey, instance: instance) else { return }
         Self.cache[key] = url
         streamURL = url
+    }
+}
+
+
+extension AppStore {
+    /// Handlungsvorschlag für leere Listen: erst den Länderfilter zurücksetzen, sonst den Zugang aktualisieren.
+    var emptyListAction: (title: String, run: () -> Void)? {
+        if !settings.hiddenCountries.isEmpty {
+            return ("Länderfilter zurücksetzen", { [self] in
+                settings.hiddenCountries = []
+                save([.settings])
+            })
+        }
+        guard activeAccount != nil else { return nil }
+        return ("Zugang aktualisieren", { [self] in Task { await refreshActiveAccount() } })
     }
 }
