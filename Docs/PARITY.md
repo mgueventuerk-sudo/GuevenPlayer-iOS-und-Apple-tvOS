@@ -97,3 +97,8 @@ Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek u
 - **Segmentierer**: Zeitsprünge (rückwärts, >30 s vor) beenden das Segment mit begrenzter Dauer und setzen eine Diskontinuität; HLS-Playlist trägt `EXT-X-DISCONTINUITY-SEQUENCE`.
 - **Backup-Import** entfernt Inhalte von Zugängen, die nicht im Backup stehen, und setzt Favoriten neu.
 - **UI-Tests** laufen als eigener CI-Job (`ui-tests`), Seitentitel der tvOS-Hauptseiten sind ausgeblendet (eigene Überschriften).
+
+## Nachtrag 8 (Trailer ohne WebKit, EPG-Tempo)
+- Trailer: Android bettet YouTube per WebView ein; tvOS hat kein WebKit. Neu: TMDB liefert den YouTube-Schlüssel (nur echter Trailer, DE bevorzugt, wie Android), ein vom Nutzer eingetragener Invidious-Server (https) liefert eine MP4-Mischspur, AVPlayer spielt sie. Ohne Server-Eintrag kein Trailer-Knopf. Abhängig von der Verfügbarkeit des Servers; öffentliche Instanzen sind oft instabil. Nicht auf einem Gerät geprüft.
+- EPG: Datumsumrechnung ohne DateFormatter und nur für Treffer; 150 000 Sendungen im CI-Simulator 38,4 s → 1,4 s.
+- Speicher: 180 000 Sender belegen ca. 64 MB (CI-Simulator).
