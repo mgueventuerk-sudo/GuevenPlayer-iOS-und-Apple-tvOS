@@ -105,6 +105,17 @@ targets:
     settings:
       base:
         SWIFT_VERSION: "6.0"
+  GuevenPlayerTVTests:
+    type: bundle.unit-test
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - Tests
+    dependencies:
+      - target: GuevenPlayerTV
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
   GuevenPlayerTVUITests:
     type: bundle.ui-testing
     platform: tvOS
@@ -121,8 +132,8 @@ schemes:
     build:
       targets:
         GuevenPlayer: all
-        GuevenPlayerTests: test
-        GuevenPlayerUITests: test
+        GuevenPlayerTests: [test]
+        GuevenPlayerUITests: [test]
     run:
       config: Debug
     test:
@@ -135,10 +146,12 @@ schemes:
     build:
       targets:
         GuevenPlayerTV: all
-        GuevenPlayerTVUITests: test
+        GuevenPlayerTVTests: [test]
+        GuevenPlayerTVUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
+        - GuevenPlayerTVTests
         - GuevenPlayerTVUITests

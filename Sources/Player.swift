@@ -858,8 +858,12 @@ struct PlayerView: View {
     @FocusState private var transportFocus: PlayerControlFocus?
 
     private var useSystemPlayer: Bool {
+        #if os(tvOS)
+        true
+        #else
         let isLive = manager.currentItem?.isLive == true
         return (isLive ? store.settings.liveEngine : store.settings.vodEngine) == .system
+        #endif
     }
 
     var body: some View {
@@ -868,6 +872,7 @@ struct PlayerView: View {
             if useSystemPlayer {
                 SystemPlayerSurface(player: manager.player)
                     .ignoresSafeArea()
+                #if !os(tvOS)
                 VStack {
                     HStack {
                         Button { manager.stop(); dismiss() } label: {
@@ -885,6 +890,7 @@ struct PlayerView: View {
                     Spacer()
                 }
                 .zIndex(10)
+                #endif
             } else {
                 PlayerSurface(player: manager.player, gravity: fillScreen ? .resizeAspectFill : .resizeAspect, pipState: manager.pipState)
                     .ignoresSafeArea()
@@ -946,7 +952,8 @@ struct PlayerView: View {
         }
         #if os(tvOS)
         .onExitCommand {
-            if showQuickZap { showQuickZap = false }
+            if useSystemPlayer { manager.stop(); dismiss() }
+            else if showQuickZap { showQuickZap = false }
             else if controlsVisible { controlsVisible = false }
             else { manager.stop(); dismiss() }
         }

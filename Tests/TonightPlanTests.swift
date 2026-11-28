@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class TonightPlanTests: XCTestCase {
     private let cal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()

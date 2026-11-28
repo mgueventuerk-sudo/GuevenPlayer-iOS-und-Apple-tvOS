@@ -45,12 +45,29 @@ final class LocalHTTPServer: @unchecked Sendable {
 
     var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return listener != nil }
 
+    private func runningState() -> (running: Bool, port: UInt16) {
+        lock.lock(); defer { lock.unlock() }
+        return (listener != nil, boundPort)
+    }
+
+    private func setOwnAddress(_ bytes: [UInt8]) {
+        lock.lock(); ownAddress = bytes; lock.unlock()
+    }
+
+    private func installListener(_ candidate: NWListener, port: UInt16) {
+        lock.lock(); listener = candidate; boundPort = port; lock.unlock()
+    }
+
+    private func clearListener() {
+        lock.lock(); listener = nil; lock.unlock()
+    }
+
     /// Startet den Server und liefert die Basis-Adresse (z. B. http://192.168.1.20:8765) oder nil ohne Netzwerk.
     func start() async -> String? {
-        lock.lock(); let running = listener != nil, port = boundPort; lock.unlock()
-        if running, let ip = LocalNetwork.ipv4Address() { return "http://\(ip):\(port)" }
+        let state = runningState()
+        if state.running, let ip = LocalNetwork.ipv4Address() { return "http://\(ip):\(state.port)" }
         guard let ip = LocalNetwork.ipv4Address(), let v4 = IPv4Address(ip) else { return nil }
-        lock.lock(); ownAddress = Array(v4.rawValue); lock.unlock()
+        setOwnAddress(Array(v4.rawValue))
         for port in Self.ports {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
@@ -59,7 +76,7 @@ final class LocalHTTPServer: @unchecked Sendable {
             guard let l = try? NWListener(using: params) else { continue }
             l.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
             if await waitUntilReady(l) {
-                lock.lock(); listener = l; boundPort = port; lock.unlock()
+                installListener(l, port: port)
                 return "http://\(ip):\(port)"
             }
             l.cancel()
@@ -90,7 +107,7 @@ final class LocalHTTPServer: @unchecked Sendable {
                 default: break
                 }
                 // Netzwechsel kann den Socket wegziehen: Server gilt dann als beendet, der Aufrufer startet neu.
-                if case .failed = state { self?.lock.lock(); self?.listener = nil; self?.lock.unlock() }
+                if case .failed = state { self?.clearListener() }
             }
             l.start(queue: queue)
         }

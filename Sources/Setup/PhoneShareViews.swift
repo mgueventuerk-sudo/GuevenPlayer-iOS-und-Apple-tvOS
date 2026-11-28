@@ -131,7 +131,7 @@ struct PhoneRestoreView: View {
 struct PhoneTypeView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var session = ShareSession()
-    let onText: (String) -> Void
+    let onText: @Sendable (String) -> Void
 
     var body: some View {
         VStack(spacing: 24) {

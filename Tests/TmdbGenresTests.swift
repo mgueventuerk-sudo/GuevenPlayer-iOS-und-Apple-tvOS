@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class TmdbGenresTests: XCTestCase {
     func testNamesDropUnknown() { XCTAssertEqual(TmdbGenreNames.of([28, 999999, 18]), ["Action", "Drama"]) }

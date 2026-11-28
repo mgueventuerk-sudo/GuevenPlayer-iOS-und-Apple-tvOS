@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class TmdbCatalogTests: XCTestCase {
     private func json(_ items: String) -> Data { Data("{\"results\":[\(items)]}".utf8) }

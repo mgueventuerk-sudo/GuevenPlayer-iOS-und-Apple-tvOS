@@ -78,8 +78,17 @@ struct GuevenPlayerApp: App {
 struct RootView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var playback: PlaybackManager
-    @State private var selection: AppTab = .home
+    @State private var selection: AppTab = RootView.initialSelection()
     @State private var startupDone = false
+
+    private static func initialSelection() -> AppTab {
+        #if os(tvOS)
+        let raw = ProcessInfo.processInfo.environment["UITEST_INITIAL_TAB"] ?? ""
+        return AppTab(rawValue: raw) ?? .home
+        #else
+        return .home
+        #endif
+    }
 
     enum AppTab: String, CaseIterable, Identifiable {
         case home = "Start"

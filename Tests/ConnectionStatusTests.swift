@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class ConnectionStatusTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)

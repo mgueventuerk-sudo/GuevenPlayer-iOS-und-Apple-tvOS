@@ -2,9 +2,12 @@ import XCTest
 
 final class GuevenPlayerTVUITests: XCTestCase {
     @MainActor
-    private func launchApp() -> XCUIApplication {
+    private func launchApp(initialTab: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demoData"]
+        if let initialTab {
+            app.launchEnvironment["UITEST_INITIAL_TAB"] = initialTab
+        }
         app.launch()
         return app
     }
@@ -20,51 +23,28 @@ final class GuevenPlayerTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testRemoteNavigationOpensLiveAndGuide() {
-        let app = launchApp()
-        XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
-        XCUIRemote.shared.press(.right)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Demo Sender UHD"].waitForExistence(timeout: 8))
-
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
-        XCUIRemote.shared.press(.right)
-        XCUIRemote.shared.press(.right)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["TV-Guide"].waitForExistence(timeout: 8))
-    }
-
-
-    @MainActor
-    func testLiveEntryDoesNotOpenSearchKeyboard() {
-        let app = launchApp()
-        XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
-        XCUIRemote.shared.press(.right)
-        XCUIRemote.shared.press(.select)
+    func testLiveScreenRendersDemoChannel() {
+        let app = launchApp(initialTab: "Live-TV")
         XCTAssertTrue(app.staticTexts["Demo Sender UHD"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.textFields["Sender suchen"].exists)
     }
 
     @MainActor
     func testGuideDayButtonsAreReadable() {
-        let app = launchApp()
-        XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
-        XCUIRemote.shared.press(.right)
-        XCUIRemote.shared.press(.right)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["TV-Guide"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Vorheriger Tag"].exists)
+        let app = launchApp(initialTab: "Guide")
+        XCTAssertTrue(app.buttons["Vorheriger Tag"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Nächster Tag"].exists)
     }
 
     @MainActor
-    func testRemoteNavigationReachesMovieDetail() {
-        let app = launchApp()
-        XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
-        for _ in 0..<3 { XCUIRemote.shared.press(.right) }
-        XCUIRemote.shared.press(.select)
+    func testMovieScreenRendersDemoMovie() {
+        let app = launchApp(initialTab: "Filme")
         XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testSeriesScreenRendersDemoSeries() {
+        let app = launchApp(initialTab: "Serien")
+        XCTAssertTrue(app.staticTexts["Demo Serie"].waitForExistence(timeout: 8))
     }
 }

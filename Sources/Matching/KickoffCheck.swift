@@ -13,7 +13,7 @@ enum KickoffCheck {
     static let maxPerEvent = 3
     static let maxRequests = 9
 
-    private static let noEvent = NSRegularExpression.make("\\b(no|kein|keine)\\s+events?\\b")
+    private static let noEvent = NSRegularExpression.make("\\b(no|kein|keine)\\s+events?\\b", ignoreCase: true)
     private static let pairing = NSRegularExpression.make("\\S\\s+(–|-|vs\\.?|v)\\s+\\S")
 
     static func verdict(event: SportEvent, programs: [EpgProgram]) -> Verdict {

@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class FavoriteRepairTests: XCTestCase {
     private func ch(_ id: String, _ name: String) -> Channel {

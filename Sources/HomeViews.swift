@@ -94,7 +94,7 @@ struct HomeView: View {
                 .opacity(copy == nil ? 0.55 : 1)
             Text(rec.title).font(.caption).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
             Text(copy == nil ? "Nicht im Zugang" : (copy?.approximate == true ? "Ähnlicher Titel im Zugang" : "Im Zugang"))
-                .font(.caption2).foregroundStyle(copy == nil ? .secondary : .green)
+                .font(.caption2).foregroundStyle(copy == nil ? .secondary : Color.green)
         }
         if let movie = copy?.movie {
             Button { playMovie(movie) } label: { label }.buttonStyle(GuevenCardButtonStyle())

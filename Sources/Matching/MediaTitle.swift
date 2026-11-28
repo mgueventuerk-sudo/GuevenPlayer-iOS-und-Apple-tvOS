@@ -242,7 +242,7 @@ extension NSRegularExpression {
 
 /// Bereinigt Sendernamen für das EPG-Fuzzy-Matching: "DE: Das Erste HD" -> "daserste", "|UK| BBC One FHD" -> "bbcone".
 enum NameNormalizer {
-    private static let countryPrefix = NSRegularExpression.make("^\\s*(\\|[a-z]{2,4}\\||\\[[a-z]{2,4}\\]|[a-z]{2,4}\\s*:|[a-z]{2}\\s+-\\s+)\\s*")
+    private static let countryPrefix = NSRegularExpression.make("^\\s*(\\|[a-z]{2,4}\\||\\[[a-z]{2,4}\\]|[a-z]{2,4}\\s*\\||[a-z]{2,4}\\s*:|[a-z]{2}\\s+-\\s+)\\s*")
     private static let brackets = NSRegularExpression.make("[\\[(][^\\])]*[\\])]")
     private static let qualityTokens: Set<String> = [
         "hd", "fhd", "uhd", "sd", "hq", "lq", "4k", "8k", "hevc", "h265", "h264", "raw",

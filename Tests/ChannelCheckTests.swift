@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class ChannelCheckTests: XCTestCase {
     private func channel(_ n: Int) -> Channel {

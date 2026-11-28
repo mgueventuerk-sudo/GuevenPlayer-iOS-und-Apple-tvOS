@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 // 1:1-Übernahme der Android-Unit-Tests (MediaTitleTest, CountryDetectorTest, TextFoldTest, NameNormalizerTest,
 // TitleCleanerTest, NameMatchingTest). Sie sind das Orakel: Die Swift-Portierung muss dieselben Ergebnisse liefern.

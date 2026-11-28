@@ -89,8 +89,9 @@ final class AppLog: @unchecked Sendable {
     func sessionActive(_ active: Bool) { defaults.set(active, forKey: runningKey) }
 
     func installCrashHandler() {
-        let target = crashURL
         NSSetUncaughtExceptionHandler { exception in
+            let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            let target = directory.appendingPathComponent("guevenplayer.crash")
             let trace = exception.callStackSymbols.prefix(12).joined(separator: "\n")
             let text = LogRedactor.redact("\(AppLog.stamp()) · \(exception.name.rawValue): \(exception.reason ?? "")\n\(trace)")
             try? text.write(to: target, atomically: true, encoding: .utf8)

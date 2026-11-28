@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class SportMatchingTests: XCTestCase {
     private func event(_ home: String, _ away: String, sport: String = "soccer", hint: String? = nil, at: Date = Date(timeIntervalSince1970: 1_800_000_000)) -> SportEvent {

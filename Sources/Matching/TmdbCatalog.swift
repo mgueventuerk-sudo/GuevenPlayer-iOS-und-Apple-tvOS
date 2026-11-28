@@ -82,17 +82,14 @@ enum TmdbCatalog {
     }
 }
 
-final class TmdbCatalogService: @unchecked Sendable {
+actor TmdbCatalogService {
     private let session = URLSession(configuration: .ephemeral)
-    private let lock = NSLock()
     private var cache: (key: Int, at: Date, rows: [String: [TmdbRecommendation]])?
 
     /// Vier Listen (Filme/Serien × neueste/bestbewertet), 6 h zwischengespeichert; Fehler eines Feeds leeren nur diesen.
     func load(apiKey: String, now: Date = Date()) async -> [String: [TmdbRecommendation]] {
         let key = apiKey.hashValue
-        lock.lock()
-        if let c = cache, c.key == key, now.timeIntervalSince(c.at) < TmdbCatalog.cacheTTL { lock.unlock(); return c.rows }
-        lock.unlock()
+        if let c = cache, c.key == key, now.timeIntervalSince(c.at) < TmdbCatalog.cacheTTL { return c.rows }
         let today = ISO8601DateFormatter().string(from: now).prefix(10)
         var rows: [String: [TmdbRecommendation]] = [:]
         for series in [false, true] {
@@ -101,7 +98,7 @@ final class TmdbCatalogService: @unchecked Sendable {
             }
         }
         if rows.values.contains(where: { !$0.isEmpty }) {
-            lock.lock(); cache = (key, now, rows); lock.unlock()
+            cache = (key, now, rows)
         }
         return rows
     }

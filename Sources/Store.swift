@@ -687,8 +687,9 @@ final class AppStore: ObservableObject {
         // Auflösen auf dem Main-Actor vorab; die Prüfung selbst läuft außerhalb.
         var urls: [String: URL] = [:]
         for channel in targets { if let url = playbackURL(for: channel.streamURL, accountID: channel.accountID)?.url { urls[channel.id] = url } }
+        let resolvedURLs = urls
         let check = ChannelCheck(
-            resolve: { urls[$0.id] },
+            resolve: { resolvedURLs[$0.id] },
             probe: { await HTTPStreamProbe.probe($0) },
             accountFree: { free }
         )

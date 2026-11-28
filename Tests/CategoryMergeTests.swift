@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class CategoryMergeTests: XCTestCase {
     private let a = UUID(), b = UUID()
