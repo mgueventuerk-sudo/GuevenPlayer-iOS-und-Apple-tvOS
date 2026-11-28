@@ -415,7 +415,7 @@ struct LiveView: View {
 
     private var selectedCategoryName: String {
         if showFavoritesOnly { return "Favoriten" }
-        return store.categories.first(where: { $0.id == selectedCategoryID })?.name ?? "Alle Sender"
+        return store.liveCategories.first(where: { $0.id == selectedCategoryID })?.name ?? "Alle Sender"
     }
 
     private var displayedChannels: [Channel] {
@@ -433,7 +433,7 @@ struct LiveView: View {
         let categoryNames = Dictionary(store.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let special = specialFilter
         let favoritesOnly = showFavoritesOnly
-        let categoryID = selectedCategoryID
+        let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
             let result = await Task.detached(priority: .userInitiated) {
@@ -446,7 +446,7 @@ struct LiveView: View {
                 case .none:
                     if favoritesOnly { rows = rows.filter(\.favorite) }
                 }
-                if let categoryID { rows = rows.filter { $0.categoryID == categoryID } }
+                if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
                     rows = rows.filter { $0.name.normalizedSearchText.contains(query) || (categoryNames[$0.categoryID] ?? "").normalizedSearchText.contains(query) }
                 }

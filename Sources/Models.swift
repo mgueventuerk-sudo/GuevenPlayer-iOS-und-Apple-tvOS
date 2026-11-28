@@ -55,6 +55,8 @@ struct MediaCategory: Identifiable, Codable, Hashable, Sendable {
     var locked: Bool = false
     var pinned: Bool = false
     var hidden: Bool = false
+    /// Nur bei „Alle Zugänge“ zusammengelegten Gruppen: die IDs der Mitglieder (nie gespeichert).
+    var memberIDs: [String]? = nil
 }
 
 struct Channel: Identifiable, Codable, Hashable, Sendable {

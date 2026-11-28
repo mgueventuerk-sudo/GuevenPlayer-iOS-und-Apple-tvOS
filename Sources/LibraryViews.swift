@@ -137,7 +137,7 @@ struct MoviesView: View {
 
     private var selectedCategoryName: String {
         if favoritesOnly { return "Lieblingsfilme" }
-        return store.categories.first(where: { $0.id == selectedCategoryID })?.name ?? "Filme"
+        return store.movieCategories.first(where: { $0.id == selectedCategoryID })?.name ?? "Filme"
     }
 
     private var displayedMovies: [Movie] {
@@ -152,13 +152,13 @@ struct MoviesView: View {
         filterTask?.cancel()
         let rowsInput = store.visibleMovies
         let favorites = favoritesOnly
-        let categoryID = selectedCategoryID
+        let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
             let result = await Task.detached(priority: .userInitiated) {
                 var rows = rowsInput
                 if favorites { rows = rows.filter(\.favorite) }
-                if let categoryID { rows = rows.filter { $0.categoryID == categoryID } }
+                if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
                     rows = rows.filter { $0.name.normalizedSearchText.contains(query) }
                 }
@@ -465,7 +465,7 @@ struct SeriesView: View {
 
     private var selectedCategoryName: String {
         if favoritesOnly { return "Lieblingsserien" }
-        return store.categories.first(where: { $0.id == selectedCategoryID })?.name ?? "Serien"
+        return store.seriesCategories.first(where: { $0.id == selectedCategoryID })?.name ?? "Serien"
     }
 
     private var displayedSeries: [Series] {
@@ -480,13 +480,13 @@ struct SeriesView: View {
         filterTask?.cancel()
         let rowsInput = store.visibleSeries
         let favorites = favoritesOnly
-        let categoryID = selectedCategoryID
+        let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
             let result = await Task.detached(priority: .userInitiated) {
                 var rows = rowsInput
                 if favorites { rows = rows.filter(\.favorite) }
-                if let categoryID { rows = rows.filter { $0.categoryID == categoryID } }
+                if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
                     rows = rows.filter { $0.name.normalizedSearchText.contains(query) }
                 }

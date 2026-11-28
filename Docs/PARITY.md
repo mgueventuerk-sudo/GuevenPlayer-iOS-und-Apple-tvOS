@@ -15,12 +15,14 @@
 - Fehlerprotokoll mit Schwärzung (`AppLog`, `LogRedactor`), Hinweis nach Absturz/unerwartetem Ende, Anzeige in Einstellungen. Abweichung: Erkennung per „Sitzung aktiv“-Flag statt Android-ExitReasons; Teilen nur auf iOS (tvOS zeigt nur an)
 - Favoriten ordnen (Einstellungen → Länder & Kategorien; Reihenfolge in UserDefaults, nicht in der Sicherung) – „Heute Abend“ nutzt jetzt die Seh-Zähler (`watchCounts`)
 - Favoriten reparieren (`FavoriteRepair`: nie automatisch; Name/Gruppe werden ab jetzt beim Markieren gemerkt – ältere Favoriten sind nicht reparierbar); Verbindungsabfrage mit Backoff (`ConnectionBackoff`)
+- „Alle Zugänge“: Gruppen themenweise zusammengelegt (`CategoryMerge`, nutzt `CategoryTopics`); Abweichungen: einzelne Gruppen behalten ihren Namen, gesperrte werden nie zusammengelegt (PIN-Sperre bleibt unverändert)
+- Info.plist (tvOS): Begründung für Lokales Netzwerk nennt jetzt die Einrichtung per Handy
 
 ## Bereits vorher in iOS vorhanden
 Catchup-URLs, `xt://`-Platzhalter, Backup-Kryptografie, Sleep-Timer, Autoplay, Quick-Zap, Erinnerungen, Aufnahme-Engine, TMDB, App-Sperre/Jugendschutz-PIN.
 
 ## Nicht umgesetzt (offen, Reihenfolge nach Nutzen)
-SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · EPG-Fallback-Quellen (FallbackEpgGate, öffentliche XMLTV) · TMDB-Kataloge/Trailer/Rematch · CategoryTopics-UI · Top-Shelf-Extension · tvOS-Fokus-/D-Pad-Feinschliff · SQLite/FTS/Paging (hohes Risiko, zuletzt).
+SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · EPG-Fallback-Quellen (FallbackEpgGate, öffentliche XMLTV) · TMDB-Kataloge/Trailer/Rematch · Top-Shelf-Extension (bewusst nicht: braucht App-Group-Entitlement und Signing, ungetestet nicht vertretbar – die statische Top-Shelf-Grafik ist vorhanden) · tvOS-Fokus-/D-Pad-Feinschliff · SQLite/FTS/Paging (hohes Risiko, zuletzt).
 
 ## Technisch nicht portierbar
 - WireGuard/VPN: Network Extension + Signing-Entitlements.

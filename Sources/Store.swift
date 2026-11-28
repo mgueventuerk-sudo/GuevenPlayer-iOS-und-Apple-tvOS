@@ -219,7 +219,9 @@ enum DerivedLibraryComputer {
         let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs)
         let scopedAccount = settings.showAllAccounts ? nil : activeAccount
         guard scopedAccount != nil || settings.showAllAccounts else { return [] }
-        return categories.filter { $0.type == type && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && context.categoryCountryVisible($0) }
+        let visible = categories.filter { $0.type == type && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && context.categoryCountryVisible($0) }
+        let combined = scopedAccount == nil ? CategoryMerge.merge(visible, accountCount: accountCount) : visible
+        return combined
             .sorted { lhs, rhs in
                 if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
@@ -473,6 +475,12 @@ final class AppStore: ObservableObject {
         )
         visibleSeriesCache = result
         return result
+    }
+
+    /// Kategorie-IDs der Auswahl (bei zusammengelegten Gruppen alle Mitglieder); nil = keine Auswahl.
+    func categoryIDs(for selected: String?) -> Set<String>? {
+        guard let selected else { return nil }
+        return CategoryMerge.memberIDs(of: selected, in: liveCategories + movieCategories + seriesCategories)
     }
 
     var liveCategories: [MediaCategory] {

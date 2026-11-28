@@ -26,7 +26,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>GuevenPlayer nutzt das lokale Netzwerk für lokale Streams.</string>
+	<string>GuevenPlayer nutzt das lokale Netzwerk für lokale Streams und die Einrichtung per Handy (QR-Code).</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>inter_regular.ttf</string>
