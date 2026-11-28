@@ -34,7 +34,7 @@ struct GuevenPlayerApp: App {
                     }
                 }
                 #endif
-                .fullScreenCover(item: playbackItemBinding) { _ in
+                .fullScreenCover(isPresented: playbackPresented) {
                     PlayerView(manager: playback)
                         .environmentObject(store)
                 }
@@ -50,12 +50,11 @@ struct GuevenPlayerApp: App {
         }
     }
 
-    private var playbackItemBinding: Binding<PlaybackItem?> {
+    // Stabile Identität: Umschalten (Zap, nächste Folge) darf den Player nicht schließen und neu öffnen.
+    private var playbackPresented: Binding<Bool> {
         Binding(
-            get: { playback.presentationItem },
-            set: { newValue in
-                if newValue == nil { playback.presentationItem = nil }
-            }
+            get: { playback.presentationItem != nil },
+            set: { if !$0 { playback.presentationItem = nil } }
         )
     }
 

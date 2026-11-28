@@ -68,6 +68,7 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     private var nextItem: PlaybackItem?
     private var autoAdvanceFired = false
+    private var skipProgressSaveOnStop = false
     private var sleepTimerTask: Task<Void, Never>?
     private var timeObserver: Any?
     private var statusObserver: NSKeyValueObservation?
@@ -435,6 +436,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func playPreview(_ item: PlaybackItem) {
+        guard presentationItem == nil else { return }   // Vollbild-Player nie durch eine verspätete Vorschau schließen
         guard !hasActivePlayback(for: item) else {
             presentationItem = nil
             isPreviewing = true
@@ -738,6 +740,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             autoAdvanceFired = true
             store?.saveProgress(key: currentItem?.contentKey ?? "", position: duration, duration: duration, watched: true)
             nextItem = nil
+            skipProgressSaveOnStop = true   // sonst überschreibt stop() das „gesehen“ mit der Echtposition
             play(next)
         }
     }
@@ -897,9 +900,10 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func stop(clearItem: Bool = true) {
-        if let current = currentItem, !current.isLive {
+        if let current = currentItem, !current.isLive, !skipProgressSaveOnStop {
             store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
         }
+        skipProgressSaveOnStop = false
         playbackGeneration += 1
         if clearItem { store?.setQuietProgress(false) }
         readinessTask?.cancel()
