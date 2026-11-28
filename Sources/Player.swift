@@ -84,7 +84,8 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var lastProgressSave = Date.distantPast
     private var wasPlayingBeforeInterruption = false
     private var supervisor: PlaybackSupervisor?
-    private var variantIndex = 0
+    private var variantIndex = 0 { didSet { if variantIndex != oldValue { activeVariant = variantIndex } } }
+    @Published private(set) var activeVariant = 0
     private var hintClearTask: Task<Void, Never>?
     private let pathMonitor = NWPathMonitor()
     private var lastPathSignature = ""
@@ -235,6 +236,57 @@ final class PlaybackManager: NSObject, ObservableObject {
         tearDownPlayer()
         errorMessage = nil
         start(reloaded)
+    }
+
+    // MARK: Quellen und Streaminfo (Android: SourceLabels, StreamInfoPanel)
+
+    /// Bezeichnungen aller Quellen des laufenden Titels (Hauptquelle plus Ausweichadressen).
+    var sourceLabels: [String] {
+        guard let item = currentItem else { return [] }
+        return ([item.streamURL] + item.fallbackStreamURLs).enumerated().map { index, raw in
+            let host = URL(string: raw)?.host ?? "lokal"
+            return "Quelle \(index + 1) · \(host)"
+        }
+    }
+
+    func selectVariant(_ index: Int) {
+        guard let item = currentItem else { return }
+        let count = 1 + item.fallbackStreamURLs.count
+        guard index >= 0, index < count, index != variantIndex else { return }
+        variantIndex = index
+        reload(item, variant: index)
+    }
+
+    /// Technische Daten des laufenden Streams als Anzeigezeilen.
+    func streamInfoLines() -> [(String, String)] {
+        var lines: [(String, String)] = []
+        guard let item = player?.currentItem else { return lines }
+        if !transports.isEmpty { lines.append(("Abspielweg", transports[min(transportIndex, transports.count - 1)].label)) }
+        let size = item.presentationSize
+        if size.width > 0 { lines.append(("Auflösung", "\(Int(size.width))×\(Int(size.height))")) }
+        if let event = item.accessLog()?.events.last {
+            if event.indicatedBitrate > 0 { lines.append(("Angebotene Bitrate", String(format: "%.1f Mbit/s", event.indicatedBitrate / 1_000_000))) }
+            if event.observedBitrate > 0 { lines.append(("Gemessene Bitrate", String(format: "%.1f Mbit/s", event.observedBitrate / 1_000_000))) }
+            if event.numberOfDroppedVideoFrames > 0 { lines.append(("Verworfene Bilder", "\(event.numberOfDroppedVideoFrames)")) }
+            if event.numberOfStalls > 0 { lines.append(("Aussetzer", "\(event.numberOfStalls)")) }
+        }
+        lines.append(("Puffer", String(format: "%.0f s", max(buffered - position, 0))))
+        if let video = item.tracks.first(where: { $0.assetTrack?.mediaType == .video })?.assetTrack,
+           let desc = (video.formatDescriptions as? [CMFormatDescription])?.first {
+            let codec = CMFormatDescriptionGetMediaSubType(desc)
+            lines.append(("Videocodec", fourCC(codec)))
+            if video.nominalFrameRate > 0 { lines.append(("Bildrate", String(format: "%.0f fps", video.nominalFrameRate))) }
+        }
+        if let audio = item.tracks.first(where: { $0.assetTrack?.mediaType == .audio })?.assetTrack,
+           let desc = (audio.formatDescriptions as? [CMFormatDescription])?.first {
+            lines.append(("Audiocodec", fourCC(CMFormatDescriptionGetMediaSubType(desc))))
+        }
+        return lines
+    }
+
+    private func fourCC(_ code: FourCharCode) -> String {
+        let bytes = [UInt8((code >> 24) & 0xFF), UInt8((code >> 16) & 0xFF), UInt8((code >> 8) & 0xFF), UInt8(code & 0xFF)]
+        return String(bytes: bytes, encoding: .ascii)?.trimmingCharacters(in: .whitespaces) ?? "?"
     }
 
     // MARK: Health-Snapshot
@@ -938,6 +990,7 @@ struct PlayerView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var fillScreen = false
     @State private var showQuickZap = false
+    @State private var sidePanel: PlayerSidePanelKind?
     @State private var lastTransportInteraction = Date.distantPast
     @FocusState private var transportFocus: PlayerControlFocus?
 
@@ -1017,6 +1070,10 @@ struct PlayerView: View {
                         manager.play(store.playbackItem(for: channel))
                     }
                     .zIndex(20)
+                }
+                if let kind = sidePanel {
+                    PlayerSidePanel(kind: kind, manager: manager) { sidePanel = nil }
+                        .zIndex(21)
                 }
             }
         }
@@ -1168,6 +1225,20 @@ struct PlayerView: View {
                             .background(.black.opacity(0.55), in: Circle())
                     }
                     .accessibilityLabel("Quick Zap")
+                    Button { sidePanel = .sources } label: {
+                        Image(systemName: "list.bullet.rectangle")
+                            .font(.title3)
+                            .padding(12)
+                            .background(.black.opacity(0.55), in: Circle())
+                    }
+                    .accessibilityLabel("Quellen")
+                    Button { sidePanel = .info } label: {
+                        Image(systemName: "info.circle")
+                            .font(.title3)
+                            .padding(12)
+                            .background(.black.opacity(0.55), in: Circle())
+                    }
+                    .accessibilityLabel("Streaminfo")
                     #if os(iOS)
                     if manager.pictureInPicturePossible {
                         Button { manager.togglePictureInPicture() } label: {
@@ -1280,6 +1351,83 @@ struct PlayerView: View {
     }
 }
 
+
+enum PlayerSidePanelKind { case sources, info }
+
+/// Seitenpanel im Player: Quellenwahl und technische Streaminfo (Android: OptionPanel, StreamInfoPanel).
+struct PlayerSidePanel: View {
+    let kind: PlayerSidePanelKind
+    @ObservedObject var manager: PlaybackManager
+    let close: () -> Void
+    @Environment(\.accentPalette) private var accent
+    @State private var tick = 0
+
+    var body: some View {
+        HStack {
+            Spacer()
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Label(kind == .sources ? "Quellen" : "Streaminfo", systemImage: kind == .sources ? "list.bullet.rectangle" : "info.circle")
+                        .font(.headline)
+                    Spacer()
+                    Button(action: close) { Image(systemName: "xmark") }
+                        .accessibilityLabel("Panel schließen")
+                }
+                .padding()
+                ScrollView {
+                    VStack(spacing: 8) {
+                        switch kind {
+                        case .sources:
+                            let labels = manager.sourceLabels
+                            if labels.count < 2 {
+                                Text("Für diesen Titel gibt es nur eine Quelle.")
+                                    .font(.callout).foregroundStyle(.secondary).padding()
+                            }
+                            ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
+                                Button {
+                                    manager.selectVariant(index)
+                                    close()
+                                } label: {
+                                    HStack {
+                                        Text(label).font(.callout.weight(.semibold)).lineLimit(1)
+                                        Spacer()
+                                        if manager.activeVariant == index { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent.primary) }
+                                    }
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Brand.panelLight.opacity(manager.activeVariant == index ? 0.95 : 0.58), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                                .buttonStyle(GuevenCardButtonStyle())
+                            }
+                        case .info:
+                            let _ = tick
+                            ForEach(Array(manager.streamInfoLines().enumerated()), id: \.offset) { _, line in
+                                HStack {
+                                    Text(line.0).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text(line.1).fontWeight(.semibold)
+                                }
+                                .font(.callout)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                            }
+                        }
+                    }
+                    .padding([.horizontal, .bottom])
+                }
+            }
+            .frame(width: 520)
+            .frame(maxHeight: .infinity)
+            .background(.black.opacity(0.88))
+            .foregroundStyle(.white)
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                tick &+= 1
+            }
+        }
+    }
+}
 
 struct QuickZapPanel: View {
     @EnvironmentObject private var store: AppStore
