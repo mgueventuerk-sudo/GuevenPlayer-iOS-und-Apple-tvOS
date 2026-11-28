@@ -3,6 +3,7 @@ import AVKit
 import AVFoundation
 import SwiftUI
 import Combine
+import Network
 
 struct TrackChoice: Identifiable, Hashable, Sendable {
     var id: String
@@ -61,20 +62,21 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var statusObserver: NSKeyValueObservation?
     private var itemObserver: NSKeyValueObservation?
     private var cancellables = Set<AnyCancellable>()
-    private var retryTask: Task<Void, Never>?
     private var playbackGeneration = 0
-    private var retryCount = 0
     private var autoIntroSkippedKey: String?
     private var audioGroup: AVMediaSelectionGroup?
     private var subtitleGroup: AVMediaSelectionGroup?
     private var audioOptions: [String: AVMediaSelectionOption] = [:]
     private var subtitleOptions: [String: AVMediaSelectionOption] = [:]
     private var lastProgressSave = Date.distantPast
-    private var lastObservedPosition: TimeInterval = -1
-    private var lastObservedProgressAt = Date()
-    private var interventionCount = 0
-    private var interventionTimes: [Date] = []
     private var wasPlayingBeforeInterruption = false
+    private var supervisor: PlaybackSupervisor?
+    private var variantIndex = 0
+    private var hintClearTask: Task<Void, Never>?
+    private let pathMonitor = NWPathMonitor()
+    private var lastPathSignature = ""
+    private var lastPathSatisfied = true
+    private let recoveryMemory = DefaultsRecoveryMemory()
     let pipState = PictureInPictureState()
     weak var store: AppStore?
 
@@ -109,6 +111,188 @@ final class PlaybackManager: NSObject, ObservableObject {
                 Task { @MainActor in self?.handleAudioInterruption(note) }
             }
             .store(in: &cancellables)
+        configureSupervisor()
+        startNetworkMonitor()
+    }
+
+    // MARK: Wiedergabe-Wächter
+
+    private static func uptimeMs() -> Int { Int(ProcessInfo.processInfo.systemUptime * 1_000) }
+
+    private func configureSupervisor() {
+        let supervisor = PlaybackSupervisor(
+            actions: { [weak self] step, symptom in
+                self?.performRecovery(step, symptom: symptom) ?? false
+            },
+            memory: recoveryMemory,
+            clock: { PlaybackManager.uptimeMs() }
+        )
+        supervisor.observeStatus { [weak self] status in
+            self?.applySupervisorStatus(status)
+        }
+        self.supervisor = supervisor
+    }
+
+    private func startNetworkMonitor() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            let signature = path.availableInterfaces.map(\.name).sorted().joined(separator: ",")
+            Task { @MainActor in self?.networkChanged(satisfied: satisfied, signature: signature) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "guevenplayer.path", qos: .utility))
+    }
+
+    private func networkChanged(satisfied: Bool, signature: String) {
+        let changed = satisfied != lastPathSatisfied || (satisfied && signature != lastPathSignature && !lastPathSignature.isEmpty)
+        lastPathSatisfied = satisfied
+        lastPathSignature = signature
+        supervisor?.onNetwork(online: satisfied, changed: changed)
+    }
+
+    private var supervisorEnabled: Bool { store?.settings.playbackSupervisor == true }
+
+    private func applySupervisorStatus(_ status: SupervisorStatus) {
+        hintClearTask?.cancel()
+        recoveryMessage = status.text
+        if let failure = status.failure {
+            errorMessage = failure
+            recoveryMessage = nil
+        }
+    }
+
+    private func sessionInfo(for item: PlaybackItem) -> SessionInfo {
+        let name = item.title.lowercased()
+        let radio = name.contains("radio") || name.contains("radyo") || name.hasSuffix(" fm") || name.contains(" fm ")
+        return SessionInfo(
+            contentKey: item.contentKey,
+            providerKey: item.accountID.uuidString,
+            isLive: item.isLive,
+            canSwitchVariant: !item.fallbackStreamURLs.isEmpty,
+            radioByName: item.isLive && radio
+        )
+    }
+
+    /// Führt eine Maßnahme des Wächters aus. false = hier nicht möglich (der Wächter nimmt die nächste Stufe).
+    private func performRecovery(_ step: RecoveryStep, symptom: Symptom) -> Bool {
+        guard let item = currentItem else { return false }
+        switch step {
+        case .reload:
+            reload(item, variant: variantIndex)
+            return true
+        case .switchVariant:
+            let variants = [item.streamURL] + item.fallbackStreamURLs
+            guard variants.count > 1 else { return false }
+            variantIndex = (variantIndex + 1) % variants.count
+            reload(item, variant: variantIndex)
+            return true
+        case .seekToLive:
+            guard let range = player?.currentItem?.seekableTimeRanges.last?.timeRangeValue else { return false }
+            let edge = CMTimeGetSeconds(range.start) + CMTimeGetSeconds(range.duration)
+            guard edge.isFinite else { return false }
+            player?.seek(to: CMTime(seconds: edge, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            player?.play()
+            return true
+        case .hint(let text):
+            recoveryMessage = text
+            hintClearTask?.cancel()
+            hintClearTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run { if self?.errorMessage == nil { self?.recoveryMessage = nil } }
+            }
+            return true
+        case .giveUp:
+            return false
+        }
+    }
+
+    private func reload(_ item: PlaybackItem, variant: Int) {
+        var reloaded = item
+        let variants = [item.streamURL] + item.fallbackStreamURLs
+        reloaded.streamURL = variants[min(max(variant, 0), variants.count - 1)]
+        if !item.isLive, position > 1 { reloaded.startPosition = position }
+        tearDownPlayer()
+        errorMessage = nil
+        start(reloaded)
+    }
+
+    // MARK: Health-Snapshot
+
+    private func healthSnapshot() -> HealthSnapshot? {
+        guard let player, let item = player.currentItem else { return nil }
+        let phase: PlaybackPhase
+        switch item.status {
+        case .failed: phase = .error
+        case .unknown: phase = .idle
+        case .readyToPlay: phase = player.timeControlStatus == .waitingToPlayAtSpecifiedRate ? .buffering : .ready
+        @unknown default: phase = .idle
+        }
+        let seconds = player.currentTime().seconds
+        let positionMs = seconds.isFinite ? Int(max(0, seconds) * 1_000) : 0
+        var bytes: Int?
+        if let events = item.accessLog()?.events {
+            let sum = events.reduce(0) { $0 + max(0, Int($1.numberOfBytesTransferred)) }
+            bytes = sum
+        }
+        let tracks = item.tracks.compactMap { $0.assetTrack?.mediaType }
+        var hasVideo: Bool?
+        var hasAudio: Bool?
+        if !tracks.isEmpty {
+            hasVideo = tracks.contains(.video)
+            hasAudio = tracks.contains(.audio)
+        }
+        var liveOffset: Int?
+        if currentItem?.isLive == true, let range = item.seekableTimeRanges.last?.timeRangeValue {
+            let edge = CMTimeGetSeconds(range.start) + CMTimeGetSeconds(range.duration)
+            if edge.isFinite, seconds.isFinite { liveOffset = Int(max(0, edge - seconds) * 1_000) }
+        }
+        return HealthSnapshot(
+            phase: phase,
+            isPlaying: player.timeControlStatus == .playing,
+            positionMs: positionMs,
+            bytesLoaded: bytes,
+            renderedFrames: nil,
+            audioUnits: nil,
+            hasVideoTrack: hasVideo,
+            hasAudioTrack: hasAudio,
+            liveOffsetMs: liveOffset,
+            pictureShown: nil
+        )
+    }
+
+    private func engineState(forFailure item: AVPlayerItem) -> EngineState {
+        let events = item.errorLog()?.events ?? []
+        let status = events.last(where: { $0.errorStatusCode != 0 })?.errorStatusCode
+        var state = EngineState(phase: .error)
+        state.httpCode = status
+        if let error = item.error as NSError? {
+            if error.domain == NSURLErrorDomain {
+                switch error.code {
+                case NSURLErrorUserAuthenticationRequired, NSURLErrorNoPermissionsToReadFile: state.errorKind = .auth
+                case NSURLErrorFileDoesNotExist: state.errorKind = .notFound
+                default: state.errorKind = .network
+                }
+            } else if error.domain == AVFoundationErrorDomain {
+                switch error.code {
+                case AVError.decoderNotFound.rawValue, AVError.fileFormatNotRecognized.rawValue,
+                     AVError.failedToParse.rawValue:
+                    state.errorKind = .format
+                    state.formatUnsupported = true
+                default: state.errorKind = .other
+                }
+            } else {
+                state.errorKind = .other
+            }
+        } else {
+            state.errorKind = .other
+        }
+        switch status {
+        case 401?, 403?: state.errorKind = .auth
+        case 404?, 410?: state.errorKind = .notFound
+        case 429?: state.rateLimited = true; state.errorKind = .network
+        default: break
+        }
+        return state
     }
 
     func play(_ item: PlaybackItem) {
@@ -149,11 +333,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         currentItem = item
         errorMessage = nil
         recoveryMessage = nil
-        retryCount = 0
-        interventionCount = 0
-        interventionTimes = []
-        lastObservedPosition = -1
-        lastObservedProgressAt = Date()
+        variantIndex = 0
         autoIntroSkippedKey = nil
         autoAdvanceFired = false
         didReachEnd = false
@@ -167,6 +347,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         subtitleGroup = nil
         nextItem = store?.nextPlaybackItem(after: item)
         activateAudioSession()
+        if supervisorEnabled { supervisor?.start(sessionInfo(for: item)) }
         start(item)
     }
 
@@ -214,19 +395,22 @@ final class PlaybackManager: NSObject, ObservableObject {
         player.play()
         player.rate = playbackRate
         isPlaying = true
+        if supervisorEnabled { supervisor?.onPrepared() }
     }
 
     private func itemStatusChanged(_ item: AVPlayerItem) {
         guard item == player?.currentItem else { return }
         switch item.status {
         case .failed:
-            handleFailure(item.error?.localizedDescription ?? "Unbekannter Wiedergabefehler")
+            handleFailure(item.error?.localizedDescription ?? "Unbekannter Wiedergabefehler", state: engineState(forFailure: item))
         case .readyToPlay:
             errorMessage = nil
             recoveryMessage = nil
-            if let currentItem { store?.recordWorkingStream(currentItem) }
-            lastObservedPosition = -1
-            lastObservedProgressAt = Date()
+            if var working = currentItem {
+                let variants = [working.streamURL] + working.fallbackStreamURLs
+                working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
+                store?.recordWorkingStream(working)
+            }
         default:
             break
         }
@@ -254,15 +438,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             autoIntroSkippedKey = current.contentKey
             skipIntro()
         }
-        if currentItem?.isLive == true, isPlaying, store?.settings.playbackSupervisor == true {
-            if abs(position - lastObservedPosition) > 0.15 {
-                lastObservedPosition = position
-                lastObservedProgressAt = Date()
-            } else if Date().timeIntervalSince(lastObservedProgressAt) > 8, !isBuffering {
-                lastObservedProgressAt = Date()
-                recoveryMessage = "Standbild erkannt – Stream wird neu aufgebaut…"
-                retryCurrent(reason: "frozen-frame")
-            }
+        if supervisorEnabled {
+            supervisor?.onTick(healthSnapshot())
         }
         if Date().timeIntervalSince(lastProgressSave) > 5, let current = currentItem, !current.isLive {
             lastProgressSave = Date()
@@ -343,8 +520,6 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     func pause() {
         playbackGeneration += 1
-        retryTask?.cancel()
-        retryTask = nil
         if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.pause()
         isPlaying = false
@@ -426,8 +601,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
         }
         playbackGeneration += 1
-        retryTask?.cancel()
-        retryTask = nil
+        hintClearTask?.cancel()
+        supervisor?.stop()
         tearDownPlayer()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         if clearItem { currentItem = nil }
@@ -479,55 +654,29 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func handlePlaybackEnded() {
-        guard let current = currentItem, !current.isLive else { return }
+        guard let current = currentItem else { return }
+        if current.isLive {
+            if supervisorEnabled { supervisor?.onEngineState(EngineState(phase: .ended)) }
+            return
+        }
         didReachEnd = true
         isPlaying = false
         isBuffering = false
         store?.saveProgress(key: current.contentKey, position: max(duration, position), duration: duration, watched: true)
     }
 
+    /// Hänger erkennt der Wächter selbst (Detektoren im Takt); die System-Meldung dient nur als Anstoß.
     private func handleStall() {
-        guard isPlaying, store?.settings.playbackSupervisor == true else { return }
-        recoveryMessage = "Stream stockt – Verbindung wird erneuert…"
-        retryCurrent(reason: "stall")
+        guard supervisorEnabled else { return }
+        supervisor?.onTick(healthSnapshot())
     }
 
-    private func handleFailure(_ message: String) {
-        if retryCount < 4, store?.settings.playbackSupervisor == true {
-            recoveryMessage = "Verbindung wird erneuert (\(retryCount + 1)/4)…"
-            retryCurrent(reason: message)
+    private func handleFailure(_ message: String, state: EngineState = EngineState(phase: .error, errorKind: .other)) {
+        if supervisorEnabled {
+            supervisor?.onEngineState(state)
+            // Ohne eigene Meldung des Wächters (Maßnahme läuft) bleibt die Fehlermeldung leer; sie erscheint erst beim Aufgeben.
         } else {
             errorMessage = "Der Stream konnte nicht geladen werden. Bitte Verbindung und Adresse prüfen.\n\nTechnische Details: \(message)"
-        }
-    }
-
-    private func retryCurrent(reason: String) {
-        guard let item = currentItem, isPlaying else { return }
-        interventionTimes = interventionTimes.filter { Date().timeIntervalSince($0) < 60 }
-        guard interventionCount < 6, interventionTimes.count < 3 else {
-            errorMessage = "Der Stream bleibt trotz mehrerer automatischer Reparaturen instabil. Bitte später erneut versuchen oder eine andere Qualität wählen."
-            return
-        }
-        interventionCount += 1
-        interventionTimes.append(Date())
-        retryCount += 1
-        retryTask?.cancel()
-        var retryItem = item
-        if retryCount > 1, item.fallbackStreamURLs.count >= retryCount - 1 {
-            retryItem.streamURL = item.fallbackStreamURLs[retryCount - 2]
-            recoveryMessage = "Nächste Qualitätsstufe wird versucht…"
-        }
-        let generation = playbackGeneration
-        let delay = min(8, retryCount * 2)
-        retryTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard !Task.isCancelled, let self, self.playbackGeneration == generation, self.currentItem == item, self.isPlaying else { return }
-                self.tearDownPlayer()
-                self.currentItem = retryItem
-                self.start(retryItem)
-            }
         }
     }
 }
