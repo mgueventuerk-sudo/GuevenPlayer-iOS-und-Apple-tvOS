@@ -8,12 +8,14 @@
 - „Alle Zugänge“: Kanäle, Filme, Serien zusammengeführt; andere Zugänge als Ausweichquellen im Player
 - Sport: Sendeliste, EPG-Abgleich, Senderfamilien-Zuteilung, Senderechte-Tabelle, Herkunftsangabe (`SportMatching`, `SportRights`)
 - Einrichtung per Handy (QR, lokaler HTTP-Server, ChaCha20-Poly1305 im Browser, Throttling), tvOS-Sicherung/Wiederherstellung und Sucheingabe per Handy – `Setup/`
+- Home: „Heute Abend für dich“ (`TonightPlan`), „Jetzt live“ nur mit laufender EPG-Sendung (Abweichung: Gewohnheit = zuletzt gesehen, iOS zählt keine Abendhäufigkeit)
+- Verbindungsstatus („1/1“), Abo-Hinweis, genauere 401/403-Meldung aus Kontodaten (`ConnectionStatus`)
 
 ## Bereits vorher in iOS vorhanden
 Catchup-URLs, `xt://`-Platzhalter, Backup-Kryptografie, Sleep-Timer, Autoplay, Quick-Zap, Erinnerungen, Aufnahme-Engine, TMDB, App-Sperre/Jugendschutz-PIN.
 
 ## Nicht umgesetzt (offen, Reihenfolge nach Nutzen)
-SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · EPG-Reparatur/Fingerprints · Verbindungsanzeige/AccountVerifier · Kanal-Gesundheitscheck · Home-Reihen „Jetzt live“/„Heute Abend“ · TMDB-Kataloge/Trailer/Rematch · CategoryTopics-UI · Favoriten-Reihenfolge · Crash-Report · Top-Shelf-Extension · tvOS-Fokus-/D-Pad-Feinschliff · SQLite/FTS/Paging (hohes Risiko, zuletzt).
+SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · EPG-Reparatur/Fingerprints · periodische Verbindungsabfrage mit Backoff · M3U-Prüfung beim Speichern · Kanal-Gesundheitscheck · TMDB-Kataloge/Trailer/Rematch · CategoryTopics-UI · Favoriten-Reihenfolge · Crash-Report · Top-Shelf-Extension · tvOS-Fokus-/D-Pad-Feinschliff · SQLite/FTS/Paging (hohes Risiko, zuletzt).
 
 ## Technisch nicht portierbar
 - WireGuard/VPN: Network Extension + Signing-Entitlements.
