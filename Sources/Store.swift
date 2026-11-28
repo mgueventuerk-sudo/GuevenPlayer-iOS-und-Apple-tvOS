@@ -1232,6 +1232,7 @@ final class AppStore: ObservableObject {
             channels[index].favorite = !currentlyFavorite && sibling.id == channel.id
             if channels[index].favorite { favoriteKeys.insert(sibling.id) } else { favoriteKeys.remove(sibling.id) }
         }
+        if let marked = channels.first(where: { $0.id == channel.id }), marked.favorite { rememberFavorite(marked) }
         save([.favorites])
     }
 
@@ -1385,10 +1386,17 @@ final class AppStore: ObservableObject {
         #endif
     }
 
-    func refreshConnectionStatuses() async {
+    private var connectionBackoff = ConnectionBackoff()
+
+    func refreshConnectionStatuses(force: Bool = false) async {
         for account in accounts where account.type == .xtream {
             guard let password = KeychainStore.get(account.credentialKey) else { continue }
-            guard let status = try? await xtream.verify(account: account, password: password) else { continue }
+            guard connectionBackoff.shouldFetch(account.id, now: Date(), force: force) else { continue }
+            guard let status = try? await xtream.verify(account: account, password: password) else {
+                connectionBackoff.record(account.id, success: false)
+                continue
+            }
+            connectionBackoff.record(account.id, success: true)
             if let index = accounts.firstIndex(where: { $0.id == account.id }) {
                 accounts[index].activeConnections = status.active
                 accounts[index].maxConnections = status.max

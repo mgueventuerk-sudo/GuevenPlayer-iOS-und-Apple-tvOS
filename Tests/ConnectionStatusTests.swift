@@ -36,3 +36,30 @@ final class ConnectionStatusTests: XCTestCase {
         XCTAssertNil(ConnectionStatus(active: 0, max: 2).accessDeniedReason(now: now))
     }
 }
+
+final class ConnectionBackoffTests: XCTestCase {
+    func testIntervals() {
+        XCTAssertEqual(ConnectionBackoff.interval(failures: 0), 15)
+        XCTAssertEqual(ConnectionBackoff.interval(failures: 1), 30)
+        XCTAssertEqual(ConnectionBackoff.interval(failures: 2), 60)
+        XCTAssertEqual(ConnectionBackoff.interval(failures: 3), 120)
+        XCTAssertEqual(ConnectionBackoff.interval(failures: 4), 240)
+        XCTAssertEqual(ConnectionBackoff.interval(failures: 5), 300)
+        XCTAssertEqual(ConnectionBackoff.interval(failures: 50), 300)
+    }
+    func testThrottleAndForce() {
+        var b = ConnectionBackoff(); let id = UUID(); let t = Date()
+        XCTAssertTrue(b.shouldFetch(id, now: t))
+        XCTAssertFalse(b.shouldFetch(id, now: t.addingTimeInterval(10)))
+        XCTAssertTrue(b.shouldFetch(id, now: t.addingTimeInterval(16)))
+        XCTAssertTrue(b.shouldFetch(id, now: t.addingTimeInterval(17), force: true))
+    }
+    func testFailuresSlowDownAndSuccessResets() {
+        var b = ConnectionBackoff(); let id = UUID(); let t = Date()
+        _ = b.shouldFetch(id, now: t); b.record(id, success: false)
+        XCTAssertFalse(b.shouldFetch(id, now: t.addingTimeInterval(20)))
+        XCTAssertTrue(b.shouldFetch(id, now: t.addingTimeInterval(31)))
+        b.record(id, success: true)
+        XCTAssertTrue(b.shouldFetch(id, now: t.addingTimeInterval(47)))
+    }
+}

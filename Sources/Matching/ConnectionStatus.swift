@@ -65,3 +65,31 @@ struct ConnectionStatus: Equatable, Sendable {
         return f.string(from: d)
     }
 }
+
+/// Abfrage-Takt der Verbindungsanzeige (Port von ConnectionMonitor.backoffMs/refreshOne): 15 s Mindestabstand,
+/// nach Fehlschlägen 30 s, 1, 2, 4, höchstens 5 min.
+struct ConnectionBackoff {
+    static let minInterval: TimeInterval = 15
+    static let poll: TimeInterval = 30
+    static let maxBackoff: TimeInterval = 300
+    private static let maxDoublings = 4
+
+    private var lastFetch: [UUID: Date] = [:]
+    private var failures: [UUID: Int] = [:]
+
+    static func interval(failures: Int) -> TimeInterval {
+        guard failures > 0 else { return minInterval }
+        return min(poll * Double(1 << min(failures - 1, maxDoublings)), maxBackoff)
+    }
+
+    /// Darf jetzt abgefragt werden? Markiert die Abfrage dabei als gestartet.
+    mutating func shouldFetch(_ id: UUID, now: Date, force: Bool = false) -> Bool {
+        if !force, let last = lastFetch[id], now.timeIntervalSince(last) < Self.interval(failures: failures[id] ?? 0) { return false }
+        lastFetch[id] = now
+        return true
+    }
+
+    mutating func record(_ id: UUID, success: Bool) {
+        if success { failures[id] = nil } else { failures[id, default: 0] += 1 }
+    }
+}
