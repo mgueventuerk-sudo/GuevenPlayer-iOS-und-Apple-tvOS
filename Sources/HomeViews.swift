@@ -25,9 +25,13 @@ struct HomeView: View {
                     SectionHeader(title: "Lieblingssender")
                     channelsRow(favoriteChannels)
                 }
+                if !tonight.isEmpty {
+                    SectionHeader(title: "Heute Abend für dich")
+                    tonightRow
+                }
                 if !store.visibleChannels.isEmpty {
                     SectionHeader(title: "Jetzt live")
-                    channelsRow(Array(store.visibleChannels.prefix(18)))
+                    channelsRow(liveNow.isEmpty ? Array(store.visibleChannels.prefix(18)) : liveNow)
                 }
                 if !favoriteMovies.isEmpty {
                     SectionHeader(title: "Lieblingsfilme")
@@ -44,12 +48,36 @@ struct HomeView: View {
             }
             .padding(.vertical)
         }
+        .task(id: "\(store.epgPrograms.count)-\(store.visibleChannels.count)") {
+            // Nicht im body: Der EPG-Abgleich über alle Sender ist teuer.
+            tonight = store.tonightPicks()
+            liveNow = store.liveNowChannels()
+        }
         .navigationTitle("Start")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountSwitcher() } }
         .overlay {
             if store.accounts.isEmpty {
                 EmptyState(icon: "tv.badge.wifi", title: "Willkommen bei GuevenPlayer", message: "Richte zuerst einen Xtream- oder M3U-Zugang ein.")
             }
+        }
+    }
+
+    @State private var tonight: [(channel: Channel, title: String, start: Date)] = []
+    @State private var liveNow: [Channel] = []
+
+    private var tonightRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(tonight, id: \.channel.id) { pick in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(pick.start.formatted(date: .omitted, time: .shortened)).font(.caption.weight(.bold)).foregroundStyle(accent.primary)
+                        ChannelCard(channel: pick.channel) { playChannel(pick.channel) }
+                        Text(pick.title).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: 260, alignment: .leading)
+                }
+            }
+            .padding(.horizontal)
         }
     }
 

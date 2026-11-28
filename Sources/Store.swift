@@ -1029,6 +1029,35 @@ final class AppStore: ObservableObject {
         return (rows.first(where: { $0.start <= nowDate && $0.end > nowDate }), rows.first(where: { $0.start > nowDate }))
     }
 
+    /// „Heute Abend für dich“: Gewohnheit = zuletzt gesehene Sender (iOS zählt keine Abend-Häufigkeit), dazu Favoriten.
+    func tonightPicks(now: Date = Date()) -> [(channel: Channel, title: String, start: Date)] {
+        let range = TonightPlan.range(now: now)
+        let habit = visibleChannels.filter { $0.lastWatchedAt != nil }
+            .sorted { ($0.lastWatchedAt ?? .distantPast) > ($1.lastWatchedAt ?? .distantPast) }
+        let candidates = Array((habit + visibleChannels.filter(\.favorite)).prefix(120))
+        var slots: [TonightSlot] = []
+        var byID: [String: Channel] = [:]
+        for channel in candidates where !channel.epgKey.isEmpty && byID[channel.id] == nil {
+            byID[channel.id] = channel
+            for p in epgRows(for: channel) where p.start >= range.from && p.start < range.to {
+                slots.append(TonightSlot(channelID: channel.id, groupKey: channel.groupKey, title: p.title, start: p.start, end: p.end))
+            }
+        }
+        return TonightPlan.pick(from: range.from, to: range.to, habitOrder: habit.map(\.id),
+                                favorites: Set(candidates.filter(\.favorite).map(\.id)), slots: slots)
+            .compactMap { slot in byID[slot.channelID].map { ($0, slot.title, slot.start) } }
+    }
+
+    /// Sender, auf denen laut EPG gerade etwas läuft (Favoriten und zuletzt gesehene zuerst).
+    func liveNowChannels(limit: Int = 18) -> [Channel] {
+        let live = visibleChannels.filter { !$0.epgKey.isEmpty && nowNext(for: $0).now != nil }
+        let ordered = live.sorted { a, b in
+            if a.favorite != b.favorite { return a.favorite }
+            return (a.lastWatchedAt ?? .distantPast) > (b.lastWatchedAt ?? .distantPast)
+        }
+        return Array(ordered.prefix(limit))
+    }
+
     func guideRows(for date: Date = Date(), limit: Int? = nil) -> [(channel: Channel, programs: [EpgProgram])] {
         let dayStart = Calendar.current.startOfDay(for: date)
         let dayEnd = Calendar.current.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
