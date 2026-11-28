@@ -126,6 +126,12 @@ struct FailureThrottle {
     var maxTracked = 256
     private var failures: [String: [Date]] = [:]
 
+    init(maxFailures: Int = 20, window: TimeInterval = 10 * 60, maxTracked: Int = 256) {
+        self.maxFailures = maxFailures
+        self.window = window
+        self.maxTracked = maxTracked
+    }
+
     mutating func isThrottled(_ key: String, now: Date = Date()) -> Bool {
         guard var list = failures[key] else { return false }
         list.removeAll { $0 < now.addingTimeInterval(-window) }
