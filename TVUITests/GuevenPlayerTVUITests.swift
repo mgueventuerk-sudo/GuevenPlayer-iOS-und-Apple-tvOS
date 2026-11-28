@@ -15,9 +15,9 @@ final class GuevenPlayerTVUITests: XCTestCase {
     @MainActor
     func testHomeShowsLibraryAndFocusableTabs() {
         let app = launchApp()
-        XCTAssertTrue(app.staticTexts["GuevenPlayer"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["1 Sender"].exists)
-        XCTAssertTrue(app.staticTexts["1 Film"].exists)
+        XCTAssertTrue(app.staticTexts["Für dich"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Jetzt live"].exists)
+        XCTAssertTrue(app.staticTexts["Demo Film"].exists)
         XCTAssertTrue(app.staticTexts["Weiterschauen"].exists)
         XCTAssertTrue(app.buttons["Live-TV"].exists || app.tabBars.buttons["Live-TV"].exists)
     }

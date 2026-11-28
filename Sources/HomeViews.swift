@@ -9,6 +9,14 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                #if os(tvOS)
+                HStack {
+                    Text("Start").font(.largeTitle.weight(.bold))
+                    Spacer()
+                    AccountSwitcher()
+                }
+                .padding(.horizontal, 48)
+                #endif
                 hero
                 if store.isImporting {
                     HStack {
@@ -69,7 +77,11 @@ struct HomeView: View {
             tmdbRows = await store.tmdbHomeRows()
         }
         .navigationTitle("Start")
+        #if os(tvOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #else
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountSwitcher() } }
+        #endif
         .overlay {
             if store.accounts.isEmpty {
                 EmptyState(icon: "tv.badge.wifi", title: "Willkommen bei GuevenPlayer", message: "Richte zuerst einen Xtream- oder M3U-Zugang ein.")
