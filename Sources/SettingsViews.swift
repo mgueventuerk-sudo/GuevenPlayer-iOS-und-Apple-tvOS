@@ -121,7 +121,7 @@ struct SettingsView: View {
         }
     }
 
-    @State private var page: Page = .accounts
+    @State private var page: Page = Page(rawValue: ProcessInfo.processInfo.environment["UITEST_SETTINGS_PAGE"] ?? "") ?? .accounts
 
     private func status(_ page: Page) -> String {
         switch page {
