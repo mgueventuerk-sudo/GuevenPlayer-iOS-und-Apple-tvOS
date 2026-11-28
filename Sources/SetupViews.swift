@@ -225,7 +225,12 @@ struct AccountDetailView: View {
                 LabeledContent("Name", value: account.name)
                 LabeledContent("Art", value: account.type.title)
                 LabeledContent("Server", value: account.displayHost)
-                if let expires = account.expiresAt {
+                if let status = ConnectionStatus(account: account) {
+                    LabeledContent("Verbindungen", value: status.description)
+                    if let notice = status.subscriptionNotice(now: Date()) {
+                        Text(notice.text).foregroundStyle(notice.expired ? .red : (notice.warning ? .yellow : .secondary))
+                    }
+                } else if let expires = account.expiresAt {
                     LabeledContent("Läuft ab", value: expires.formatted(date: .abbreviated, time: .omitted))
                 }
             }

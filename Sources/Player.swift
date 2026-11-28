@@ -151,11 +151,19 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     private var supervisorEnabled: Bool { store?.settings.playbackSupervisor == true }
 
+    /// 401/403: Steht der Grund schon in den Kontodaten (Abo abgelaufen, alle Verbindungen belegt), nennt die Meldung ihn.
+    private func refinedAuthFailure(_ failure: String) -> String {
+        guard failure.hasPrefix("Zugriff verweigert"), let item = currentItem,
+              let account = store?.accounts.first(where: { $0.id == item.accountID }),
+              let reason = ConnectionStatus(account: account)?.accessDeniedReason(now: Date()) else { return failure }
+        return reason
+    }
+
     private func applySupervisorStatus(_ status: SupervisorStatus) {
         hintClearTask?.cancel()
         recoveryMessage = status.text
         if let failure = status.failure {
-            errorMessage = failure
+            errorMessage = refinedAuthFailure(failure)
             recoveryMessage = nil
         }
     }
