@@ -741,9 +741,11 @@ struct CastRow: View {
 extension View {
     /// Rechtes Seitenpanel (Android: PanelFrame) statt Vollbild-Sheet; Menü/Zurück schließt es.
     func sidePanel<Panel: View>(isPresented: Binding<Bool>, width: CGFloat = 640, @ViewBuilder content: @escaping () -> Panel) -> some View {
-        overlay(alignment: .trailing) {
+        // Hintergrund bei offenem Panel nicht fokussierbar, sonst wandert der Fokus hinter das Panel.
+        disabled(isPresented.wrappedValue).overlay(alignment: .trailing) {
             if isPresented.wrappedValue {
                 content()
+                    .focusSection()
                     .frame(width: width)
                     .frame(maxHeight: .infinity)
                     .background(Color.black.opacity(0.94))
