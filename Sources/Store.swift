@@ -190,15 +190,15 @@ enum DerivedLibraryComputer {
         for channel in channels {
             guard scopedAccount == nil || channel.accountID == scopedAccount?.id else { continue }
             guard context.categoryAccessible(channel.categoryID) else { continue }
-            guard context.countryVisible(name: channel.name, categoryID: channel.categoryID) else { continue }
+            guard context.countryVisible(name: channel.rawName, categoryID: channel.categoryID) else { continue }
             let groupKey = channel.groupKey.isEmpty ? channel.name.normalizedChannelGroupKey : channel.groupKey
             let key = channel.categoryID + "|" + groupKey
             let favorite = channel.favorite || favoriteKeys.contains(channel.id)
             if var existing = grouped[key] {
                 existing.favorite = existing.favorite || favorite
                 if let date = channel.lastWatchedAt, date > (existing.lastWatchedAt ?? .distantPast) { existing.lastWatchedAt = date }
-                let existingRank = qualityRank(existing.representative.name)
-                let channelRank = qualityRank(channel.name)
+                let existingRank = qualityRank(existing.representative.rawName)
+                let channelRank = qualityRank(channel.rawName)
                 if channelRank > existingRank || (channelRank == existingRank && channel.listPosition < existing.representative.listPosition) {
                     existing.representative = channel
                 }
@@ -227,17 +227,17 @@ enum DerivedLibraryComputer {
     static func visibleMovies(movies: [Movie], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>) -> [Movie] {
         let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs)
         if let account = settings.showAllAccounts ? nil : activeAccount {
-            return movies.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
+            return movies.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) }
         }
-        return CombinedVod.mergeMovies(movies.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) })
+        return CombinedVod.mergeMovies(movies.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) })
     }
 
     static func visibleSeries(series: [Series], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>) -> [Series] {
         let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs)
         if let account = settings.showAllAccounts ? nil : activeAccount {
-            return series.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
+            return series.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) }
         }
-        return CombinedVod.mergeSeries(series.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) })
+        return CombinedVod.mergeSeries(series.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) })
     }
 
     static func categories(_ categories: [MediaCategory], type: ContentType, settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>, accountCount: Int) -> [MediaCategory] {
@@ -764,7 +764,47 @@ final class AppStore: ObservableObject {
         return await check.run(targets: targets, progress: progress)
     }
 
+    /// Einmalig: bereits gespeicherte Rohnamen ("TRT 1 FHD", "DE: Avatar 4K") bereinigen und die native Qualität setzen.
+    func migrateCleanNamesIfNeeded() async {
+        let flag = "namesCleaned.v1"
+        guard !UserDefaults.standard.bool(forKey: flag), isLibraryLoaded else { return }
+        let oldChannels = channels, oldMovies = movies, oldSeries = series
+        let result = await Task.detached(priority: .utility) { () -> ([Channel], [Movie], [Series]) in
+            var newChannels = oldChannels
+            for i in newChannels.indices {
+                let raw = newChannels[i].rawName
+                let cleaned = NameCleaning.clean(raw)
+                newChannels[i].originalName = raw
+                newChannels[i].name = cleaned.name
+                newChannels[i].quality = cleaned.resolution
+            }
+            var newMovies = oldMovies
+            for i in newMovies.indices {
+                let cleaned = NameCleaning.clean(newMovies[i].rawName)
+                newMovies[i].originalName = cleaned.original
+                newMovies[i].name = cleaned.name
+                newMovies[i].badges = cleaned.resolution.map { [$0] } ?? []
+            }
+            var newSeries = oldSeries
+            for i in newSeries.indices {
+                let cleaned = NameCleaning.clean(newSeries[i].rawName)
+                newSeries[i].originalName = cleaned.original
+                newSeries[i].name = cleaned.name
+                newSeries[i].badges = cleaned.resolution.map { [$0] } ?? []
+            }
+            return (newChannels, newMovies, newSeries)
+        }.value
+        // Hat sich der Bestand währenddessen geändert (Import), später erneut versuchen.
+        guard channels.count == oldChannels.count, movies.count == oldMovies.count, series.count == oldSeries.count else { return }
+        channels = result.0
+        movies = result.1
+        series = result.2
+        UserDefaults.standard.set(true, forKey: flag)
+        save([.channels, .movies, .series])
+    }
+
     func performStartupMaintenance() async {
+        await migrateCleanNamesIfNeeded()
         await performEpgMaintenance()
         for account in accounts where account.autoRefreshDays > 0 {
             let age = Date().timeIntervalSince(account.lastUpdated ?? .distantPast)
@@ -866,9 +906,9 @@ final class AppStore: ObservableObject {
                 func dropped(_ name: String, _ categoryID: String) -> Bool {
                     hidden.contains(names[categoryID]?.countryHint ?? name.countryHint ?? CountryFilter.other)
                 }
-                newChannels.removeAll { dropped($0.name, $0.categoryID) }
-                newMovies.removeAll { dropped($0.name, $0.categoryID) }
-                newSeries.removeAll { dropped($0.name, $0.categoryID) }
+                newChannels.removeAll { dropped($0.rawName, $0.categoryID) }
+                newMovies.removeAll { dropped($0.rawName, $0.categoryID) }
+                newSeries.removeAll { dropped($0.rawName, $0.categoryID) }
                 let keptSeries = Set(newSeries.map(\.id))
                 newEpisodes.removeAll { $0.accountID == accountID && !keptSeries.contains($0.seriesID) }
                 keptCategories.removeAll { category in hidden.contains(category.name.countryHint ?? CountryFilter.other) }
@@ -1428,7 +1468,7 @@ final class AppStore: ObservableObject {
         var seriesCount = 0
         for channel in visibleChannels where liveCount < 100 {
             guard cachedNormalized(channel.name).contains(q) else { continue }
-            hits.append(SearchHit(id: channel.id, type: .live, title: channel.name, imageURL: channel.logoURL, subtitle: accountName(channel.accountID), badges: channel.name.qualityBadges, rating: nil, accountID: channel.accountID, source: accountName(channel.accountID)))
+            hits.append(SearchHit(id: channel.id, type: .live, title: channel.name, imageURL: channel.logoURL, subtitle: accountName(channel.accountID), badges: channel.qualityBadges, rating: nil, accountID: channel.accountID, source: accountName(channel.accountID)))
             liveCount += 1
         }
         for movie in visibleMovies where movieCount < 100 {

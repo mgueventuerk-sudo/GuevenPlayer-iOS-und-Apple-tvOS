@@ -425,3 +425,32 @@ final class ZapAndOtherCountryTests: XCTestCase {
         XCTAssertEqual(CountryFilter.other, "OTHER")
     }
 }
+
+final class NameCleaningTests: XCTestCase {
+    func testChannelQualityTagsRemovedAndResolutionKept() {
+        for (raw, name, res) in [("TRT 1 FHD", "TRT 1", "FHD"), ("TRT 1 HD", "TRT 1", "HD"), ("TRT 1 4K", "TRT 1", "4K"), ("DE: ZDF UHD", "ZDF", "4K"), ("Das Erste SD", "Das Erste", "SD")] {
+            let r = NameCleaning.clean(raw)
+            XCTAssertEqual(r.name, name, raw)
+            XCTAssertEqual(r.resolution, res, raw)
+        }
+    }
+
+    func testMovieTitleKeepsRealWordsAndYearIsNotInName() {
+        let r = NameCleaning.clean("Avatar (2009) [4K] [HEVC]")
+        XCTAssertEqual(r.name, "Avatar")
+        XCTAssertEqual(r.resolution, "4K")
+        XCTAssertEqual(NameCleaning.clean("Rawhide").name, "Rawhide")
+        XCTAssertNil(NameCleaning.clean("Rawhide").resolution)
+    }
+
+    func testChannelBadgesShowOnlyNativeResolution() {
+        let c = Channel(id: "1", accountID: UUID(), name: "TRT 1", originalName: "TRT 1 FHD HEVC", logoURL: nil, streamURL: "", categoryID: "c", epgKey: "")
+        XCTAssertEqual(c.qualityBadges, ["FHD"])
+        XCTAssertEqual(c.rawName, "TRT 1 FHD HEVC")
+    }
+
+    func testOriginalKeptOnlyWhenDifferent() {
+        XCTAssertNil(NameCleaning.clean("Tatort").original)
+        XCTAssertEqual(NameCleaning.clean("Tatort HD").original, "Tatort HD")
+    }
+}

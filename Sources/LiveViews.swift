@@ -404,7 +404,7 @@ struct LiveView: View {
                     }
                 }
                 Spacer()
-                BadgeRow(badges: channel.name.qualityBadges)
+                BadgeRow(badges: channel.qualityBadges)
             }
         }
     }
@@ -623,7 +623,7 @@ struct ChannelRow: View {
                 }
             }
             Spacer()
-            BadgeRow(badges: channel.name.qualityBadges)
+            BadgeRow(badges: channel.qualityBadges)
         }
         .padding(.vertical, 4)
     }

@@ -79,12 +79,23 @@ struct Channel: Identifiable, Codable, Hashable, Sendable {
     var lastWatchedAt: Date? = nil
 
     var hasArchive: Bool { catchupDays > 0 }
+
+    /// Roher Anbietername (mit Tags/Länderkürzel) – für Länderhinweis und Qualitätsrang.
+    var rawName: String { originalName.isEmpty ? name : originalName }
+
+    /// Nur die native Qualität (SD/HD/FHD/4K …), nie mehrere Kürzel.
+    var qualityBadges: [String] {
+        if let stored = NameCleaning.resolution(fromStored: quality) { return [stored] }
+        return MediaTitle.parse(rawName).resolution.map { [$0] } ?? []
+    }
 }
 
 struct Movie: Identifiable, Codable, Hashable, Sendable {
     var id: String
     var accountID: UUID
     var name: String
+    /// Roher Anbietername, nur wenn er vom bereinigten `name` abweicht.
+    var originalName: String? = nil
     var posterURL: String?
     var backdropURL: String?
     var rating: Double?
@@ -98,10 +109,11 @@ struct Movie: Identifiable, Codable, Hashable, Sendable {
     var headers: [String: String] = [:]
     var favorite: Bool = false
 
-    init(id: String, accountID: UUID, name: String, posterURL: String?, backdropURL: String?, rating: Double?, year: String?, streamURL: String, plot: String?, durationSec: Int?, remoteID: String, categoryID: String, badges: [String] = [], headers: [String: String] = [:], favorite: Bool = false) {
+    init(id: String, accountID: UUID, name: String, posterURL: String?, backdropURL: String?, rating: Double?, year: String?, streamURL: String, plot: String?, durationSec: Int?, remoteID: String, categoryID: String, badges: [String] = [], headers: [String: String] = [:], favorite: Bool = false, originalName: String? = nil) {
         self.id = id
         self.accountID = accountID
         self.name = name
+        self.originalName = originalName
         self.posterURL = posterURL
         self.backdropURL = backdropURL
         self.rating = rating
@@ -121,6 +133,7 @@ struct Movie: Identifiable, Codable, Hashable, Sendable {
         id = try container.decode(String.self, forKey: .id)
         accountID = try container.decode(UUID.self, forKey: .accountID)
         name = try container.decode(String.self, forKey: .name)
+        originalName = try container.decodeIfPresent(String.self, forKey: .originalName)
         posterURL = try container.decodeIfPresent(String.self, forKey: .posterURL)
         backdropURL = try container.decodeIfPresent(String.self, forKey: .backdropURL)
         rating = try container.decodeIfPresent(Double.self, forKey: .rating)
@@ -134,12 +147,15 @@ struct Movie: Identifiable, Codable, Hashable, Sendable {
         headers = try container.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
         favorite = try container.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
     }
+
+    var rawName: String { originalName ?? name }
 }
 
 struct Series: Identifiable, Codable, Hashable, Sendable {
     var id: String
     var accountID: UUID
     var name: String
+    var originalName: String? = nil
     var posterURL: String?
     var backdropURL: String?
     var rating: Double?
@@ -149,6 +165,8 @@ struct Series: Identifiable, Codable, Hashable, Sendable {
     var categoryID: String
     var badges: [String] = []
     var favorite: Bool = false
+
+    var rawName: String { originalName ?? name }
 }
 
 struct Episode: Identifiable, Codable, Hashable, Sendable {
