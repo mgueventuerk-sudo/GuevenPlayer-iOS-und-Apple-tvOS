@@ -168,3 +168,22 @@ final class LargePlaylistTests: XCTestCase {
         XCTAssertEqual(result.programs.map(\.title), ["Mein"])
     }
 }
+
+final class StressTests: XCTestCase {
+    /// Messwerte für CI-Log: 180 000 synthetische Namen sortieren und als JSON kodieren/dekodieren.
+    func testLargeListSortAndCodecTimes() throws {
+        let names = (0..<180_000).map { "Kanal \(($0 * 7919) % 180_000) Ärger" }
+        let t0 = Date()
+        let sorted = names.sortedByFoldedName { $0 }
+        let sortTime = Date().timeIntervalSince(t0)
+        XCTAssertEqual(sorted.count, names.count)
+        let data = try JSONEncoder().encode(names)
+        let t1 = Date()
+        let back = try JSONDecoder().decode([String].self, from: data)
+        let decodeTime = Date().timeIntervalSince(t1)
+        XCTAssertEqual(back.count, names.count)
+        print("STRESS sort180k=\(sortTime)s decode180k=\(decodeTime)s bytes=\(data.count)")
+        XCTAssertLessThan(sortTime, 10)
+        XCTAssertLessThan(decodeTime, 10)
+    }
+}

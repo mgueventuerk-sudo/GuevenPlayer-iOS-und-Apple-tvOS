@@ -11,6 +11,9 @@ struct SettingsView: View {
     @State private var showRestore = false
     @State private var showLog = false
     @State private var confirmRemovePIN = false
+    @State private var showRemovePINPrompt = false
+    @State private var removePINInput = ""
+    @State private var removePINFailed = false
     @State private var confirmClearLog = false
     @State private var checkProgress: String?
     @State private var checkResult: String?
@@ -47,9 +50,20 @@ struct SettingsView: View {
         .sheet(isPresented: $showPINSetup) { PINSetupView() }
         .sheet(isPresented: $showLog) { ErrorLogView() }
         .confirmationDialog("PIN entfernen?", isPresented: $confirmRemovePIN, titleVisibility: .visible) {
-            Button("PIN entfernen", role: .destructive) { store.setPIN("") }
+            Button("Weiter", role: .destructive) { removePINInput = ""; removePINFailed = false; showRemovePINPrompt = true }
             Button("Abbrechen", role: .cancel) {}
-        } message: { Text("Gesperrte Kategorien und die App-Sperre sind danach ohne PIN zugänglich.") }
+        } message: { Text("Gesperrte Kategorien und die App-Sperre sind danach ohne PIN zugänglich. Zur Bestätigung ist die aktuelle PIN nötig.") }
+        .alert(removePINFailed ? "PIN falsch oder gesperrt" : "Aktuelle PIN", isPresented: $showRemovePINPrompt) {
+            SecureField("PIN", text: $removePINInput)
+            Button("PIN entfernen", role: .destructive) {
+                if !store.removePIN(current: removePINInput) {
+                    removePINInput = ""
+                    removePINFailed = true
+                    showRemovePINPrompt = true
+                }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        }
         .confirmationDialog("Fehlerprotokoll löschen?", isPresented: $confirmClearLog, titleVisibility: .visible) {
             Button("Protokoll löschen", role: .destructive) { AppLog.shared.clear() }
             Button("Abbrechen", role: .cancel) {}

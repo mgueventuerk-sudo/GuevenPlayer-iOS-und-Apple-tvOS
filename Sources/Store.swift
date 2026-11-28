@@ -28,16 +28,16 @@ private struct StoredLibrarySnapshot: Sendable {
 
     static func load() -> StoredLibrarySnapshot {
         StoredLibrarySnapshot(
-            accounts: readPersistedJSON([PlaylistAccount].self, name: "accounts.json") ?? [],
+            accounts: readPersistedArray(PlaylistAccount.self, name: "accounts.json") ?? [],
             settings: readPersistedJSON(AppSettings.self, name: "settings.json") ?? AppSettings(),
-            categories: readPersistedJSON([MediaCategory].self, name: "categories.json") ?? [],
-            channels: readPersistedJSON([Channel].self, name: "channels.json") ?? [],
-            movies: readPersistedJSON([Movie].self, name: "movies.json") ?? [],
-            series: readPersistedJSON([Series].self, name: "series.json") ?? [],
-            episodes: readPersistedJSON([Episode].self, name: "episodes.json") ?? [],
-            epgPrograms: readPersistedJSON([EpgProgram].self, name: "epg.json") ?? [],
-            recordings: readPersistedJSON([RecordingItem].self, name: "recordings.json") ?? [],
-            reminders: readPersistedJSON([ReminderItem].self, name: "reminders.json") ?? [],
+            categories: readPersistedArray(MediaCategory.self, name: "categories.json") ?? [],
+            channels: readPersistedArray(Channel.self, name: "channels.json") ?? [],
+            movies: readPersistedArray(Movie.self, name: "movies.json") ?? [],
+            series: readPersistedArray(Series.self, name: "series.json") ?? [],
+            episodes: readPersistedArray(Episode.self, name: "episodes.json") ?? [],
+            epgPrograms: readPersistedArray(EpgProgram.self, name: "epg.json") ?? [],
+            recordings: readPersistedArray(RecordingItem.self, name: "recordings.json") ?? [],
+            reminders: readPersistedArray(ReminderItem.self, name: "reminders.json") ?? [],
             progress: readPersistedJSON([String: PlaybackProgress].self, name: "progress.json") ?? [:],
             watchCounts: readPersistedJSON([String: Int].self, name: "watchCounts.json") ?? [:],
             favoriteKeys: Set(readPersistedJSON([String].self, name: "favorites.json") ?? [])
@@ -68,13 +68,30 @@ private func guevenLegacyStorageFolder() -> URL? {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
 }
 
+/// Ein defekter Eintrag darf nicht die ganze Liste kosten: Elemente einzeln dekodieren und fehlerhafte überspringen.
+private struct LossyElement<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+private func readPersistedArray<T: Decodable>(_ type: T.Type, name: String) -> [T]? {
+    readPersistedJSON([LossyElement<T>].self, name: name).map { rows in rows.compactMap(\.value) }
+}
+
 private func readPersistedJSON<T: Decodable>(_ type: T.Type, name: String) -> T? {
-    if let data = try? Data(contentsOf: guevenPersistedStorageFolder().appendingPathComponent(name)) {
-        return try? JSONDecoder.gueven.decode(T.self, from: data)
+    let url = guevenPersistedStorageFolder().appendingPathComponent(name)
+    if let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+        if let value = try? JSONDecoder.gueven.decode(T.self, from: data) { return value }
+        // Nicht lesbar: Datei als „.corrupt“ sichern, bevor der nächste Speichervorgang sie überschreibt.
+        let backup = url.appendingPathExtension("corrupt")
+        try? FileManager.default.removeItem(at: backup)
+        try? FileManager.default.copyItem(at: url, to: backup)
+        AppLog.shared.log("Speicher", "\(name) nicht lesbar, Kopie als .corrupt gesichert")
+        return nil
     }
     #if os(tvOS)
     if let legacy = guevenLegacyStorageFolder()?.appendingPathComponent(name),
-       let data = try? Data(contentsOf: legacy) {
+       let data = try? Data(contentsOf: legacy, options: .mappedIfSafe) {
         return try? JSONDecoder.gueven.decode(T.self, from: data)
     }
     #endif
@@ -193,10 +210,13 @@ enum DerivedLibraryComputer {
         }
         // „Alle Zugänge“: gleiche Sender verschiedener Zugänge zu einem Eintrag zusammenführen (Android-Clusterer).
         let combined = scopedAccount == nil ? CombinedChannels.merge(result).channels : result
-        return combined.sorted { lhs, rhs in
-            if lhs.listPosition >= 0 && rhs.listPosition >= 0 { return lhs.listPosition < rhs.listPosition }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        // Schlüssel einmal berechnen statt ICU-Vergleich pro Paar (bei 100 000+ Sendern ein Vielfaches schneller).
+        var keyed = combined.map { (key: $0.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil), row: $0) }
+        keyed.sort { lhs, rhs in
+            if lhs.row.listPosition >= 0 && rhs.row.listPosition >= 0 { return lhs.row.listPosition < rhs.row.listPosition }
+            return lhs.key < rhs.key
         }
+        return keyed.map(\.row)
     }
 
     static func visibleMovies(movies: [Movie], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>) -> [Movie] {
@@ -1727,6 +1747,14 @@ final class AppStore: ObservableObject {
         pinThrottle.recordFailure()
         pinLockedUntil = pinThrottle.lockedUntil
         return false
+    }
+
+    /// Entfernt die PIN nur mit korrekter aktueller PIN (gleiche Drosselung wie beim Entsperren).
+    func removePIN(current: String) -> Bool {
+        guard settings.parentalPinHash != nil else { return true }
+        guard unlock(with: current) else { return false }
+        setPIN("")
+        return true
     }
 
     func setPIN(_ pin: String) {
