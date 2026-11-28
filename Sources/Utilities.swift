@@ -194,13 +194,7 @@ extension String {
         return result
     }
 
-    var countryHint: String? {
-        guard let regex = SharedTextRegex.country,
-              let match = regex.firstMatch(in: self, range: NSRange(startIndex..., in: self)),
-              match.numberOfRanges > 2,
-              let range = Range(match.range(at: 2), in: self) else { return nil }
-        return String(self[range]).uppercased()
-    }
+    var countryHint: String? { CountryDetector.detect(self) }
 }
 
 private enum XMLTVDateFormatterCache {

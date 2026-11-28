@@ -345,3 +345,42 @@ final class MemoryFootprintTests: XCTestCase {
         XCTAssertEqual(rows.count, 180_000)
     }
 }
+
+final class CountryDetectorTests: XCTestCase {
+    func testDetectsTypicalProviderGroupNames() {
+        let cases: [(String, String?)] = [
+            ("DE | Sport", "DE"), ("TR: Ulusal", "TR"), ("|AR| News", "AR"), ("Filme [TR]", "TR"), ("GERMANY HD", "DE"),
+            ("[DE] Kinder", "DE"), ("(AT) Serien", "AT"), ("DEUTSCHLAND ★ Filme", "DE"), ("🇩🇪 Sport", "DE"),
+            ("ᴅᴇ ┃ ꜱᴘᴏʀᴛ", "DE"), ("GB | Movies", "UK"), ("USA Network", "US"), ("VOD - FR", "FR"), ("Türkiye Filmleri", "TR"),
+            ("EX-YU | Filmovi", "BALKAN"), ("نيوز", "AR"),
+            ("LIGA DE CAMPEONES", nil), ("Sport", nil), ("Kids", nil), ("Watch it now", nil),
+        ]
+        for (text, expected) in cases { XCTAssertEqual(CountryDetector.detect(text), expected, text) }
+    }
+
+    func testHiddenCountryFiltersGroupsChannelsMoviesAndSeriesEvenWithBracketNames() {
+        let acc = UUID()
+        let cats = [MediaCategory(id: "de", name: "[DE] Filme", type: .live, accountID: acc),
+                    MediaCategory(id: "tr", name: "[TR] Filme", type: .live, accountID: acc)]
+        let chans = [Channel(id: "a", accountID: acc, name: "Das Erste", originalName: "Das Erste", streamURL: "https://x/1", categoryID: "de", epgKey: "a"),
+                     Channel(id: "b", accountID: acc, name: "TRT 1", originalName: "TRT 1", streamURL: "https://x/2", categoryID: "tr", epgKey: "b")]
+        var settings = AppSettings()
+        settings.showAllAccounts = true
+        settings.hiddenCountries = ["TR"]
+        let visible = DerivedLibraryComputer.visibleChannels(channels: chans, categories: cats, settings: settings, activeAccount: nil, unlockedCategoryIDs: [], favoriteKeys: [])
+        XCTAssertEqual(visible.map(\.id), ["a"])
+        let groups = DerivedLibraryComputer.categories(cats, type: .live, settings: settings, activeAccount: nil, unlockedCategoryIDs: [], accountCount: 1)
+        XCTAssertEqual(groups.map(\.id), ["de"])
+    }
+}
+
+final class CountryDetectPerfTests: XCTestCase {
+    func testDetect180kNames() {
+        let names = (0..<180_000).map { i in i % 2 == 0 ? "Kanal \(i) HD Sport" : "DE | Kanal \(i)" }
+        let t0 = Date()
+        var hits = 0
+        for n in names where CountryDetector.detect(n) != nil { hits += 1 }
+        print("STRESS detect180k=\(Date().timeIntervalSince(t0))s hits=\(hits)")
+        XCTAssertEqual(hits, 90_000)
+    }
+}
