@@ -51,3 +51,8 @@ Android nutzt Room mit FTS und Paging. iOS hält die Bibliothek im Speicher (JSO
 
 ## Fokus / Fehlermeldungen
 Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek und Player; Fehler laufen über `lastError` mit deutschem Text. Ein vollständiger Fokus-Durchgang aller Ansichten ist ohne Gerät nicht möglich und offen.
+
+## Nachtrag: TMDB-Startseite und Bzzoiro
+- Umgesetzt: TMDB-Listen (neue/bestbewertete Filme und Serien) auf der Startseite mit Genre-Sortierung nach Favoriten und Abgleich „Im Zugang“ (`TmdbCatalog`); Bzzoiro-Senderliste je Spiel (`Bzzoiro`, Schlüssel in den Einstellungen, im Backup enthalten, nur Fußball, 4 ESPN-Ligen).
+- Unterschied: Sender werden ohne Länderpräfix übergeben (das Trennzeichen „|“ würde `channelHint` zerlegen); die Länderwahl trifft `stationChannels`. Rematch-Oberfläche und „ähnliche Titel in der Bibliothek“ fehlen weiter.
+- Nicht umgesetzt: Sportmonks (zweiter bezahlter Dienst, derselbe Mechanismus wie Bzzoiro – bei Bedarf nachziehbar), ProofStore/Hunter/Share.

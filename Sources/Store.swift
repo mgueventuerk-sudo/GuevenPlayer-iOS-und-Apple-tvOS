@@ -262,6 +262,8 @@ final class AppStore: ObservableObject {
     private let xtream = XtreamService()
     private let sport = SportService()
     private let tmdb = TMDBService()
+    private let tmdbCatalog = TmdbCatalogService()
+    private let bzzoiro = BzzoiroService()
     private let fileManager = FileManager.default
     private var categoryIndex: [String: MediaCategory] = [:]
     private var epgIndex: [String: [EpgProgram]] = [:]
@@ -896,6 +898,25 @@ final class AppStore: ObservableObject {
         gate.record(account: accountID.uuidString, signature: signature, now: now, matched: matched)
     }
 
+    /// TMDB-Startseitenlisten; leer ohne Schlüssel oder bei ausgeschalteten Online-Zusatzinfos.
+    /// Die Reihenfolge richtet sich nach den häufigsten Genres der Favoriten (über die Titel-Treffer in der Bibliothek).
+    func tmdbHomeRows() async -> [String: [TmdbRecommendation]] {
+        guard settings.onlineExtras && settings.tmdbEnabled,
+              let apiKey = KeychainStore.get("settings.tmdb.apiKey"), !apiKey.isEmpty else { return [:] }
+        var rows = await tmdbCatalog.load(apiKey: apiKey)
+        let favoriteTitles = visibleMovies.filter(\.favorite).map(\.name) + visibleSeries.filter(\.favorite).map(\.name)
+        guard !favoriteTitles.isEmpty else { return rows }
+        let all = rows.values.joined()
+        let genresPerFavorite = favoriteTitles.compactMap { name -> [String]? in
+            all.first { rec in
+                TmdbTitleMatcher.compare(catalogTitles: [rec.title] + (rec.originalTitle.map { [$0] } ?? []), libraryTitle: name) == .exact
+            }?.genres
+        }
+        let preferred = GenreRanking.preferredGenres(genresPerFavorite)
+        for key in rows.keys { rows[key] = GenreRanking.rank(rows[key] ?? [], preferred: preferred, genres: { $0.genres }) }
+        return rows
+    }
+
     private func shift(_ rows: [EpgProgram], hours: Int) -> [EpgProgram] {
         guard hours != 0 else { return rows }
         let delta = TimeInterval(hours * 3600)
@@ -1470,7 +1491,17 @@ final class AppStore: ObservableObject {
         defer { isLoadingSport = false }
         let service = sport
         let rows = await withTimeout(seconds: 12) { await service.fetchEvents() } ?? []
-        sportEvents = rows.filter { settings.sportLeagues.contains(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
+        var filtered = rows.filter { settings.sportLeagues.contains(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
+        // Optional: TV-Sender je Spiel von Bzzoiro (eigener Schlüssel); ergänzt, überschreibt keine vorhandene Senderangabe.
+        if let key = KeychainStore.get("settings.bzzoiro.apiKey"), !key.isEmpty {
+            let service = bzzoiro
+            let snapshot = filtered
+            let stations = await withTimeout(seconds: 25) { await service.stations(for: snapshot, key: key) } ?? [:]
+            for i in filtered.indices where (filtered[i].channelHint ?? "").isEmpty {
+                if let names = stations[filtered[i].id] { filtered[i].channelHint = names.joined(separator: ", ") }
+            }
+        }
+        sportEvents = filtered
     }
 
     nonisolated private func withTimeout<T: Sendable>(seconds: UInt64, operation: @escaping @Sendable () async -> T) async -> T? {
@@ -1575,6 +1606,9 @@ final class AppStore: ObservableObject {
             if let value = KeychainStore.get(account.credentialKey), !value.isEmpty {
                 passwords[account.credentialKey] = value
             }
+        }
+        if let bzKey = KeychainStore.get("settings.bzzoiro.apiKey"), !bzKey.isEmpty {
+            passwords["settings.bzzoiro.apiKey"] = bzKey
         }
         if let tmdbKey = KeychainStore.get("settings.tmdb.apiKey"), !tmdbKey.isEmpty {
             passwords["settings.tmdb.apiKey"] = tmdbKey

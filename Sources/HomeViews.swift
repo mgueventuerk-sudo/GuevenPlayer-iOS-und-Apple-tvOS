@@ -37,6 +37,10 @@ struct HomeView: View {
                     SectionHeader(title: "Lieblingsfilme")
                     moviesRow(favoriteMovies)
                 }
+                tmdbRow("Neue Filme (TMDB)", "movie.newest")
+                tmdbRow("Bestbewertete Filme (TMDB)", "movie.topRated")
+                tmdbRow("Neue Serien (TMDB)", "tv.newest")
+                tmdbRow("Bestbewertete Serien (TMDB)", "tv.topRated")
                 if !store.visibleMovies.isEmpty {
                     SectionHeader(title: "Filme")
                     moviesRow(Array(store.visibleMovies.prefix(18)))
@@ -53,6 +57,9 @@ struct HomeView: View {
             tonight = store.tonightPicks()
             liveNow = store.liveNowChannels()
         }
+        .task(id: store.visibleMovies.count + store.visibleSeries.count) {
+            tmdbRows = await store.tmdbHomeRows()
+        }
         .navigationTitle("Start")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountSwitcher() } }
         .overlay {
@@ -64,6 +71,39 @@ struct HomeView: View {
 
     @State private var tonight: [(channel: Channel, title: String, start: Date)] = []
     @State private var liveNow: [Channel] = []
+    @State private var tmdbRows: [String: [TmdbRecommendation]] = [:]
+
+    @ViewBuilder
+    private func tmdbRow(_ title: String, _ key: String) -> some View {
+        if let rows = tmdbRows[key], !rows.isEmpty {
+            SectionHeader(title: title)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(rows) { rec in tmdbCard(rec) }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tmdbCard(_ rec: TmdbRecommendation) -> some View {
+        let copy = TmdbCatalog.copy(of: rec, movies: store.visibleMovies, series: store.visibleSeries)
+        let label = VStack(alignment: .leading, spacing: 6) {
+            PosterImage(urlString: rec.posterURL).frame(width: PlatformLayout.posterWidth)
+                .opacity(copy == nil ? 0.55 : 1)
+            Text(rec.title).font(.caption).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
+            Text(copy == nil ? "Nicht im Zugang" : (copy?.approximate == true ? "Ähnlicher Titel im Zugang" : "Im Zugang"))
+                .font(.caption2).foregroundStyle(copy == nil ? .secondary : .green)
+        }
+        if let movie = copy?.movie {
+            Button { playMovie(movie) } label: { label }.buttonStyle(GuevenCardButtonStyle())
+        } else if let show = copy?.series {
+            NavigationLink { SeriesDetailView(series: show) } label: { label }.buttonStyle(GuevenCardButtonStyle())
+        } else {
+            label
+        }
+    }
 
     private var tonightRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {

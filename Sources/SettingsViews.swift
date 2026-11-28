@@ -68,6 +68,7 @@ struct SettingsView: View {
                 Toggle("Sport-Programm aus dem Internet", isOn: $store.settings.sportGuide)
                 Toggle("TMDB-Infos", isOn: $store.settings.tmdbEnabled)
                 SecureField("TMDB API-Schlüssel", text: tmdbKeyBinding)
+                SecureField("Bzzoiro-Schlüssel (TV-Sender je Spiel)", text: keyBinding("settings.bzzoiro.apiKey"))
                 NavigationLink("Ligen wählen") { SportLeagueSelectionView() }
                 Button("Sport jetzt aktualisieren") { Task { await store.refreshSportIfNeeded(force: true) } }
                     .disabled(!store.settings.onlineExtras)
@@ -172,6 +173,15 @@ struct SettingsView: View {
     }
 
     private var settingsHasPIN: Bool { store.settings.parentalPinHash != nil }
+
+    private func keyBinding(_ name: String) -> Binding<String> {
+        Binding(
+            get: { KeychainStore.get(name) ?? "" },
+            set: { newValue in
+                if newValue.isEmpty { KeychainStore.delete(name) } else { KeychainStore.set(newValue, key: name) }
+            }
+        )
+    }
 
     private var tmdbKeyBinding: Binding<String> {
         Binding(
