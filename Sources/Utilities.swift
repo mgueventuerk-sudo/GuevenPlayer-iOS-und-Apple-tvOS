@@ -590,3 +590,18 @@ extension Array {
         return keyed.map(\.row)
     }
 }
+
+
+/// Länderfilter: Pseudo-Eintrag für alle Gruppen/Inhalte, denen kein Land zugeordnet werden kann („Sonstige Länder“).
+enum CountryFilter {
+    static let other = "OTHER"
+}
+
+enum ZapOrder {
+    /// Zielindex beim Zappen mit Umbruch; nil bei leerer/einelementiger Liste oder unbekanntem Sender.
+    static func target(ids: [String], current: String, delta: Int) -> Int? {
+        guard ids.count > 1, let index = ids.firstIndex(of: current) else { return nil }
+        let n = ids.count
+        return ((index + delta) % n + n) % n
+    }
+}

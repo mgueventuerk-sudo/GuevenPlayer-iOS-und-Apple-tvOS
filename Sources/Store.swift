@@ -157,13 +157,12 @@ enum DerivedLibraryComputer {
             guard !settings.hiddenCountries.isEmpty else { return true }
             // Wie Android: zuerst die Gruppe, erst ohne Gruppen-Hinweis der Name.
             let country = categoryCountries[categoryID] ?? name.countryHint
-            guard let country else { return true }
-            return !settings.hiddenCountries.contains(country)
+            return !settings.hiddenCountries.contains(country ?? CountryFilter.other)
         }
 
         func categoryCountryVisible(_ category: MediaCategory) -> Bool {
-            guard !settings.hiddenCountries.isEmpty, let country = category.name.countryHint else { return true }
-            return !settings.hiddenCountries.contains(country)
+            guard !settings.hiddenCountries.isEmpty else { return true }
+            return !settings.hiddenCountries.contains(category.name.countryHint ?? CountryFilter.other)
         }
     }
 
@@ -449,6 +448,18 @@ final class AppStore: ObservableObject {
         return accounts.first
     }
 
+    /// Reihenfolge der zuletzt gestarteten Senderliste (wie Android `channelIds`): Hoch/Runter zappt genau in dieser Liste.
+    var zapIDs: [String] = []
+
+    /// Nächster/vorheriger Sender mit Umbruch (Android `LiveSession.zap`). `number` = Position in der Liste ab 1.
+    func zapChannel(from currentID: String, delta: Int) -> (channel: Channel, number: Int)? {
+        var ids = zapIDs
+        if !ids.contains(currentID) { ids = visibleChannels.map(\.id) }
+        guard let target = ZapOrder.target(ids: ids, current: currentID, delta: delta),
+              let channel = channel(withID: ids[target]) else { return nil }
+        return (channel, target + 1)
+    }
+
     func channel(withID id: String) -> Channel? {
         if channelLookupCache == nil {
             channelLookupCache = Dictionary(channels.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -476,12 +487,12 @@ final class AppStore: ObservableObject {
     private func isCountryVisible(name: String, categoryID: String) -> Bool {
         guard !settings.hiddenCountries.isEmpty else { return true }
         let country = categoryName(for: categoryID).countryHint ?? name.countryHint
-        return country == nil || !settings.hiddenCountries.contains(country!)
+        return !settings.hiddenCountries.contains(country ?? CountryFilter.other)
     }
 
     private func isCategoryCountryVisible(_ category: MediaCategory) -> Bool {
-        guard !settings.hiddenCountries.isEmpty, let country = category.name.countryHint else { return true }
-        return !settings.hiddenCountries.contains(country)
+        guard !settings.hiddenCountries.isEmpty else { return true }
+        return !settings.hiddenCountries.contains(category.name.countryHint ?? CountryFilter.other)
     }
 
     var visibleChannels: [Channel] {
@@ -853,15 +864,14 @@ final class AppStore: ObservableObject {
             if !hidden.isEmpty {
                 let names = Dictionary(keptCategories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
                 func dropped(_ name: String, _ categoryID: String) -> Bool {
-                    guard let country = names[categoryID]?.countryHint ?? name.countryHint else { return false }
-                    return hidden.contains(country)
+                    hidden.contains(names[categoryID]?.countryHint ?? name.countryHint ?? CountryFilter.other)
                 }
                 newChannels.removeAll { dropped($0.name, $0.categoryID) }
                 newMovies.removeAll { dropped($0.name, $0.categoryID) }
                 newSeries.removeAll { dropped($0.name, $0.categoryID) }
                 let keptSeries = Set(newSeries.map(\.id))
                 newEpisodes.removeAll { $0.accountID == accountID && !keptSeries.contains($0.seriesID) }
-                keptCategories.removeAll { category in category.name.countryHint.map(hidden.contains) ?? false }
+                keptCategories.removeAll { category in hidden.contains(category.name.countryHint ?? CountryFilter.other) }
             }
             var channels = oldChannels.filter { $0.accountID != accountID }
             channels.reserveCapacity(channels.count + newChannels.count)

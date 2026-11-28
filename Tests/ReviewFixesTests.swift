@@ -405,3 +405,23 @@ final class EmptyListActionTests: XCTestCase {
         XCTAssertEqual(store.emptyListAction?.title, "Zugang aktualisieren")
     }
 }
+
+final class ZapAndOtherCountryTests: XCTestCase {
+    func testZapWrapsBothWays() {
+        let ids = ["a", "b", "c"]
+        XCTAssertEqual(ZapOrder.target(ids: ids, current: "c", delta: 1), 0)
+        XCTAssertEqual(ZapOrder.target(ids: ids, current: "a", delta: -1), 2)
+        XCTAssertEqual(ZapOrder.target(ids: ids, current: "b", delta: 1), 2)
+    }
+
+    func testZapRejectsDegenerateLists() {
+        XCTAssertNil(ZapOrder.target(ids: [], current: "a", delta: 1))
+        XCTAssertNil(ZapOrder.target(ids: ["a"], current: "a", delta: 1))
+        XCTAssertNil(ZapOrder.target(ids: ["a", "b"], current: "x", delta: 1))
+    }
+
+    func testOtherCodeIsNotARealCountry() {
+        XCTAssertNil("Irgendwas Unbekanntes XYZ".countryHint)
+        XCTAssertEqual(CountryFilter.other, "OTHER")
+    }
+}
