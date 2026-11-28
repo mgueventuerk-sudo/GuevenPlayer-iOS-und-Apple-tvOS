@@ -389,6 +389,7 @@ final class AppStore: ObservableObject {
     init() {
         if ProcessInfo.processInfo.arguments.contains("-demoData") {
             seedDemoData()
+            if ProcessInfo.processInfo.arguments.contains("-demoDataLarge") { seedLargeDemoData() }
             isLibraryLoaded = true
         } else if StoredLibrarySnapshot.persistedLibraryByteSize() < 2_000_000 {
             load()
@@ -441,6 +442,26 @@ final class AppStore: ObservableObject {
             EpgProgram(id: "demo-epg-2", channelKey: "demo", title: "Demo-Magazin", description: "Nächste Sendung", start: now.addingTimeInterval(2700), end: now.addingTimeInterval(6300))
         ]
         progress[PlaybackProgress.movieKey("demo-movie-1")] = PlaybackProgress(contentKey: PlaybackProgress.movieKey("demo-movie-1"), position: 2, duration: 10, watched: false, updatedAt: now)
+    }
+
+    /// Nur für UI-Lasttests (`-demoDataLarge`): 40.000 Sender, 60.000 Filme, 20.000 Serien in je 40 Kategorien.
+    private func seedLargeDemoData() {
+        guard let account = accounts.first else { return }
+        for i in 0..<40 {
+            categories.append(MediaCategory(id: "live.\(i)", name: "Live Gruppe \(i)", type: .live, accountID: account.id))
+            categories.append(MediaCategory(id: "movie.\(i)", name: "Film Gruppe \(i)", type: .movie, accountID: account.id))
+            categories.append(MediaCategory(id: "series.\(i)", name: "Serien Gruppe \(i)", type: .series, accountID: account.id))
+        }
+        let url = "https://example.com/stream.m3u8"
+        channels += (0..<40_000).map { i in
+            Channel(id: "big-live-\(i)", accountID: account.id, name: "Kanal \(i) FHD", originalName: nil, logoURL: nil, streamURL: url, categoryID: "live.\(i % 40)", epgKey: "", listPosition: i + 2)
+        }
+        movies += (0..<60_000).map { i in
+            Movie(id: "big-movie-\(i)", accountID: account.id, name: "Spielfilm \(i)", posterURL: nil, backdropURL: nil, rating: 6, year: "2025", streamURL: url, plot: nil, durationSec: 5400, remoteID: "", categoryID: "movie.\(i % 40)")
+        }
+        series += (0..<20_000).map { i in
+            Series(id: "big-series-\(i)", accountID: account.id, name: "Staffel Serie \(i)", posterURL: nil, backdropURL: nil, rating: 7, year: "2025", plot: nil, remoteID: "", categoryID: "series.\(i % 40)", badges: [], favorite: false)
+        }
     }
 
     var activeAccount: PlaylistAccount? {

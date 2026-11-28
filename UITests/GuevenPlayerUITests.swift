@@ -103,6 +103,24 @@ final class GuevenPlayerUITests: XCTestCase {
     }
 
     #if os(tvOS)
+    /// Lasttest: 120.000 Einträge; Tabs müssen reagieren, die App darf nicht hängen oder abstürzen.
+    @MainActor
+    func testLargeLibraryStaysResponsive() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "-demoDataLarge"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Weiterschauen"].waitForExistence(timeout: 20), "Start mit großem Bestand zu langsam")
+        for _ in 1...2 {
+            for (tab, marker) in [("Live-TV", "Demo Sender UHD"), ("Filme", "Demo Film"), ("Serien", "Demo Serie"), ("Start", "Weiterschauen")] {
+                let begin = Date()
+                tapAppTab(app: app, named: tab)
+                XCTAssertTrue(app.staticTexts[marker].waitForExistence(timeout: 8), "Hänger bei großem Bestand: \(tab)")
+                XCTAssertLessThan(Date().timeIntervalSince(begin), 8)
+            }
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     /// Menü-Taste auf der obersten Ebene eines Tabs darf die App nicht verlassen, sondern springt nach Start.
     @MainActor
     func testMenuButtonOnTabRootsReturnsHomeAndKeepsApp() {
