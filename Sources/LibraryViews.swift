@@ -163,7 +163,7 @@ struct MoviesView: View {
                 if !query.isEmpty {
                     rows = rows.filter { $0.name.normalizedSearchText.contains(query) }
                 }
-                return rows.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                return rows.sortedByFoldedName(\.name)
             }.value
             guard !Task.isCancelled else { return }
             filteredState = result
@@ -601,7 +601,7 @@ struct SeriesView: View {
                 if !query.isEmpty {
                     rows = rows.filter { $0.name.normalizedSearchText.contains(query) }
                 }
-                return rows.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                return rows.sortedByFoldedName(\.name)
             }.value
             guard !Task.isCancelled else { return }
             filteredState = result

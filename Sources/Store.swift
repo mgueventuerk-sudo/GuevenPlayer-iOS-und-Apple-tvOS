@@ -768,7 +768,7 @@ final class AppStore: ObservableObject {
                 case .series: newSeries = series.filter { $0.accountID == account.id }
                 }
             }
-            replaceContent(accountID: account.id, categories: newCategories, channels: newChannels, movies: newMovies, series: newSeries)
+            await replaceContent(accountID: account.id, categories: newCategories, channels: newChannels, movies: newMovies, series: newSeries)
             if let index = accounts.firstIndex(where: { $0.id == account.id }) {
                 accounts[index].lastUpdated = Date()
                 if let status = await statusTask {
@@ -800,30 +800,40 @@ final class AppStore: ObservableObject {
         save([.accounts, .categories, .channels, .movies, .series, .episodes])
     }
 
-    private func replaceContent(accountID: UUID, categories newCategories: [MediaCategory], channels newChannels: [Channel], movies newMovies: [Movie], series newSeries: [Series], episodes newEpisodes: [Episode] = []) {
-        let oldFavoriteChannels = Set(channels.filter(\.favorite).map(\.id))
-        let oldFavoriteMovies = Set(movies.filter(\.favorite).map(\.id))
-        let oldFavoriteSeries = Set(series.filter(\.favorite).map(\.id))
-        // Sperre/Fixierung/Ausblenden gehören dem Nutzer und müssen eine Aktualisierung überleben.
-        let oldFlags = Dictionary(categories.filter { $0.accountID == accountID }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let carriedCategories = newCategories.map { category -> MediaCategory in
-            guard let old = oldFlags[category.id] else { return category }
-            var copy = category
-            copy.locked = old.locked
-            copy.pinned = old.pinned
-            copy.hidden = old.hidden
-            return copy
-        }
-        let mergedCategories = categories.filter { $0.accountID != accountID } + carriedCategories
-        let mergedChannels = channels.filter { $0.accountID != accountID } + newChannels.map { var copy = $0; copy.favorite = oldFavoriteChannels.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
-        let mergedMovies = movies.filter { $0.accountID != accountID } + newMovies.map { var copy = $0; copy.favorite = oldFavoriteMovies.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
-        let mergedSeries = series.filter { $0.accountID != accountID } + newSeries.map { var copy = $0; copy.favorite = oldFavoriteSeries.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
-        let mergedEpisodes = episodes.filter { $0.accountID != accountID } + newEpisodes
-        categories = mergedCategories
-        channels = mergedChannels
-        movies = mergedMovies
-        series = mergedSeries
-        episodes = mergedEpisodes
+    /// Zusammenführen von 100 000+ Zeilen passiert abseits des Hauptthreads; nur das Zuweisen läuft auf dem Main-Actor.
+    private func replaceContent(accountID: UUID, categories newCategories: [MediaCategory], channels newChannels: [Channel], movies newMovies: [Movie], series newSeries: [Series], episodes newEpisodes: [Episode] = []) async {
+        let oldCategories = categories, oldChannels = channels, oldMovies = movies, oldSeries = series, oldEpisodes = episodes
+        let favorites = favoriteKeys
+        let merged = await Task.detached(priority: .userInitiated) { () -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], episodes: [Episode]) in
+            let oldFavoriteChannels = Set(oldChannels.lazy.filter(\.favorite).map(\.id))
+            let oldFavoriteMovies = Set(oldMovies.lazy.filter(\.favorite).map(\.id))
+            let oldFavoriteSeries = Set(oldSeries.lazy.filter(\.favorite).map(\.id))
+            // Sperre/Fixierung/Ausblenden gehören dem Nutzer und müssen eine Aktualisierung überleben.
+            let oldFlags = Dictionary(oldCategories.filter { $0.accountID == accountID }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let carried = newCategories.map { category -> MediaCategory in
+                guard let old = oldFlags[category.id] else { return category }
+                var copy = category
+                copy.locked = old.locked
+                copy.pinned = old.pinned
+                copy.hidden = old.hidden
+                return copy
+            }
+            var channels = oldChannels.filter { $0.accountID != accountID }
+            channels.reserveCapacity(channels.count + newChannels.count)
+            for var c in newChannels { c.favorite = oldFavoriteChannels.contains(c.id) || favorites.contains(c.id); channels.append(c) }
+            var movies = oldMovies.filter { $0.accountID != accountID }
+            movies.reserveCapacity(movies.count + newMovies.count)
+            for var m in newMovies { m.favorite = oldFavoriteMovies.contains(m.id) || favorites.contains(m.id); movies.append(m) }
+            var series = oldSeries.filter { $0.accountID != accountID }
+            series.reserveCapacity(series.count + newSeries.count)
+            for var s in newSeries { s.favorite = oldFavoriteSeries.contains(s.id) || favorites.contains(s.id); series.append(s) }
+            return (oldCategories.filter { $0.accountID != accountID } + carried, channels, movies, series, oldEpisodes.filter { $0.accountID != accountID } + newEpisodes)
+        }.value
+        categories = merged.categories
+        channels = merged.channels
+        movies = merged.movies
+        series = merged.series
+        episodes = merged.episodes
     }
 
     private func importM3U(account: PlaylistAccount) async throws {
@@ -854,7 +864,7 @@ final class AppStore: ObservableObject {
             snapshot = try await M3UImportWorker.stream(url: url, accountID: account.id, username: account.username, password: storedPassword)
         }
 
-        replaceContent(accountID: account.id, categories: snapshot.categories, channels: snapshot.channels, movies: snapshot.movies, series: snapshot.series, episodes: snapshot.episodes)
+        await replaceContent(accountID: account.id, categories: snapshot.categories, channels: snapshot.channels, movies: snapshot.movies, series: snapshot.series, episodes: snapshot.episodes)
         if let index = accounts.firstIndex(where: { $0.id == account.id }) {
             accounts[index].lastUpdated = Date()
             accounts[index].headerEpgURL = snapshot.headerEPG ?? ""
@@ -883,25 +893,47 @@ final class AppStore: ObservableObject {
         let localURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".xmltv-download")
         try FileManager.default.moveItem(at: downloadedURL, to: localURL)
         defer { try? FileManager.default.removeItem(at: localURL) }
+        // Nur Sender dieses Zugangs und nur ein Zeitfenster (−24 h … +3 Tage) behalten; das Filtern passiert abseits des Hauptthreads.
+        let ownChannels = channels
+        let window = Date().addingTimeInterval(-24 * 3600)...Date().addingTimeInterval(3 * 86_400)
         let result = try await Task.detached(priority: .userInitiated) {
+            let wanted: Set<String>? = {
+                let relevant = ownChannels.filter { accountID == nil || $0.accountID == accountID }
+                var keys = Set<String>()
+                for c in relevant where !c.epgKey.isEmpty { keys.insert(c.epgKey); keys.insert(c.epgKey.normalizedMatchKey) }
+                return keys.isEmpty ? nil : keys
+            }()
             let xmlURL = try GzipDecoder.decompressFileIfNeeded(localURL)
             defer {
                 if xmlURL != localURL { try? FileManager.default.removeItem(at: xmlURL) }
             }
             guard let stream = InputStream(url: xmlURL) else { throw AppError.decoding("EPG-Datei konnte nicht gelesen werden") }
-            return XMLTVParser().parse(stream: stream)
+            return XMLTVParser().parse(stream: stream, wantedChannels: wanted, window: window)
         }.value
-        var imported = shift(result.programs, hours: shiftHours)
-        if let accountID {
-            imported = imported.map { var row = $0; row.accountID = accountID; return row }
-            // Ersatz-Programm (id „fb:“) bleibt bis zur nächsten Drosselung stehen, außer der Anbieter liefert den Sender jetzt selbst.
-            let covered = Set(imported.map(\.channelKey))
-            epgPrograms.removeAll { $0.accountID == accountID && (!$0.id.hasPrefix("fb:") || covered.contains($0.channelKey)) }
-            epgPrograms.append(contentsOf: imported)
-        } else {
-            epgPrograms.removeAll { $0.accountID == nil }
-            epgPrograms.append(contentsOf: imported)
-        }
+        let current = epgPrograms
+        let parsed = result.programs
+        let combined = await Task.detached(priority: .userInitiated) { () -> [EpgProgram] in
+            let delta = TimeInterval(shiftHours * 3600)
+            var imported = parsed
+            if shiftHours != 0 {
+                for i in imported.indices {
+                    imported[i].start = imported[i].start.addingTimeInterval(delta)
+                    imported[i].end = imported[i].end.addingTimeInterval(delta)
+                }
+            }
+            var kept: [EpgProgram]
+            if let accountID {
+                for i in imported.indices { imported[i].accountID = accountID }
+                // Ersatz-Programm (id „fb:“) bleibt bis zur nächsten Drosselung stehen, außer der Anbieter liefert den Sender jetzt selbst.
+                let covered = Set(imported.lazy.map(\.channelKey))
+                kept = current.filter { !($0.accountID == accountID && (!$0.id.hasPrefix("fb:") || covered.contains($0.channelKey))) }
+            } else {
+                kept = current.filter { $0.accountID != nil }
+            }
+            kept.append(contentsOf: imported)
+            return kept
+        }.value
+        epgPrograms = combined
         save([.epg])
         if let accountID { await importFallbackEPG(accountID: accountID) }
     }
@@ -932,7 +964,7 @@ final class AppStore: ObservableObject {
                 let xml = try GzipDecoder.decompressFileIfNeeded(local)
                 defer { if xml != local { try? FileManager.default.removeItem(at: xml) } }
                 guard let stream = InputStream(url: xml) else { throw AppError.decoding("Ersatz-EPG nicht lesbar") }
-                let parsed = XMLTVParser().parse(stream: stream, maxPrograms: 400_000)
+                let parsed = XMLTVParser().parse(stream: stream, maxPrograms: 400_000, window: Date().addingTimeInterval(-24 * 3600)...Date().addingTimeInterval(3 * 86_400))
                 let map = FallbackEpg.match(unmatched: wanted, xmltv: parsed.channels)
                 return (parsed.programs.filter { p in map.values.contains(p.channelKey) }, map)
             }.value

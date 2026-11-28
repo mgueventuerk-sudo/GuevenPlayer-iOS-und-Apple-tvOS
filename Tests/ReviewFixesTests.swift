@@ -126,3 +126,45 @@ final class BackupImportTests: XCTestCase {
         XCTAssertEqual(store.settings.activePlaylistID, keep.id)
     }
 }
+
+final class LargePlaylistTests: XCTestCase {
+    func testSortedByFoldedNameIgnoresCaseAndAccents() {
+        let sorted = ["zebra", "Äpfel", "apfel", "Banane"].sortedByFoldedName { $0 }
+        XCTAssertEqual(sorted.last, "zebra")
+        XCTAssertEqual(sorted[2], "Banane")
+        XCTAssertEqual(Set(sorted.prefix(2)), ["Äpfel", "apfel"])
+    }
+
+    func testSortingHundredThousandNamesIsFast() {
+        let rows = (0..<150_000).map { "Film \($0 * 7919 % 150_000) Äö" }
+        measure { _ = rows.sortedByFoldedName { $0 } }
+    }
+
+    func testXMLTVFilterKeepsOnlyWantedChannelsInWindow() {
+        let now = Date()
+        func stamp(_ d: Date) -> String {
+            let f = DateFormatter(); f.dateFormat = "yyyyMMddHHmmss Z"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: d)
+        }
+        func prog(_ ch: String, _ start: Date, _ title: String, _ desc: String = "") -> String {
+            "<programme start=\"\(stamp(start))\" stop=\"\(stamp(start.addingTimeInterval(3600)))\" channel=\"\(ch)\"><title>\(title)</title><desc>\(desc)</desc></programme>"
+        }
+        let xml = "<tv>" + prog("ard", now, "Jetzt") + prog("zdf", now, "Fremder Sender")
+            + prog("ard", now.addingTimeInterval(-30 * 86_400), "Uralt") + prog("ard", now.addingTimeInterval(30 * 86_400), "Zu weit")
+            + prog("ard", now.addingTimeInterval(3600), "Lang", String(repeating: "x", count: 2000)) + "</tv>"
+        let result = XMLTVParser().parse(stream: InputStream(data: Data(xml.utf8)), wantedChannels: ["ard"], window: now.addingTimeInterval(-86_400)...now.addingTimeInterval(3 * 86_400))
+        XCTAssertEqual(result.programs.map(\.title).sorted(), ["Jetzt", "Lang"])
+        XCTAssertLessThanOrEqual(result.programs.first(where: { $0.title == "Lang" })?.description?.count ?? 0, XMLTVParser.maxDescriptionLength + 1)
+    }
+
+    func testXMLTVCapAppliesAfterFilter() {
+        let now = Date()
+        func stamp(_ d: Date) -> String {
+            let f = DateFormatter(); f.dateFormat = "yyyyMMddHHmmss Z"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: d)
+        }
+        var xml = "<tv>"
+        for i in 0..<50 { xml += "<programme start=\"\(stamp(now))\" stop=\"\(stamp(now.addingTimeInterval(60)))\" channel=\"fremd\(i)\"><title>X</title></programme>" }
+        xml += "<programme start=\"\(stamp(now))\" stop=\"\(stamp(now.addingTimeInterval(60)))\" channel=\"ard\"><title>Mein</title></programme></tv>"
+        let result = XMLTVParser().parse(stream: InputStream(data: Data(xml.utf8)), maxPrograms: 5, wantedChannels: ["ard"])
+        XCTAssertEqual(result.programs.map(\.title), ["Mein"])
+    }
+}
