@@ -224,9 +224,9 @@ struct MovieCard: View {
                 .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 if let year = movie.year { Text(year).foregroundStyle(.secondary) }
-                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
             }
             .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
             .lineLimit(1)
@@ -618,9 +618,9 @@ struct SeriesCard: View {
                 .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 if let year = series.year { Text(year).foregroundStyle(.secondary) }
-                if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
             }
             .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
             .lineLimit(1)
