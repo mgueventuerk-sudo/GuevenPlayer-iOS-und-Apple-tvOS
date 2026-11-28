@@ -43,6 +43,8 @@ final class PlaybackClock: ObservableObject {
 @MainActor
 final class PlaybackManager: NSObject, ObservableObject {
     @Published var player: AVPlayer?
+    /// MKV/AVI-Engine (nur mit VLCKit-Build); ersetzt dann den AVPlayer.
+    @Published var vlcEngine: VLCEngine?
     @Published var currentItem: PlaybackItem?
     @Published var presentationItem: PlaybackItem?
     @Published var isPreviewing = false
@@ -84,7 +86,8 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var lastProgressSave = Date.distantPast
     private var wasPlayingBeforeInterruption = false
     private var supervisor: PlaybackSupervisor?
-    private var variantIndex = 0
+    private var variantIndex = 0 { didSet { if variantIndex != oldValue { activeVariant = variantIndex } } }
+    @Published private(set) var activeVariant = 0
     private var hintClearTask: Task<Void, Never>?
     private let pathMonitor = NWPathMonitor()
     private var lastPathSignature = ""
@@ -237,6 +240,57 @@ final class PlaybackManager: NSObject, ObservableObject {
         start(reloaded)
     }
 
+    // MARK: Quellen und Streaminfo (Android: SourceLabels, StreamInfoPanel)
+
+    /// Bezeichnungen aller Quellen des laufenden Titels (Hauptquelle plus Ausweichadressen).
+    var sourceLabels: [String] {
+        guard let item = currentItem else { return [] }
+        return ([item.streamURL] + item.fallbackStreamURLs).enumerated().map { index, raw in
+            let host = URL(string: raw)?.host ?? "lokal"
+            return "Quelle \(index + 1) · \(host)"
+        }
+    }
+
+    func selectVariant(_ index: Int) {
+        guard let item = currentItem else { return }
+        let count = 1 + item.fallbackStreamURLs.count
+        guard index >= 0, index < count, index != variantIndex else { return }
+        variantIndex = index
+        reload(item, variant: index)
+    }
+
+    /// Technische Daten des laufenden Streams als Anzeigezeilen.
+    func streamInfoLines() -> [(String, String)] {
+        var lines: [(String, String)] = []
+        guard let item = player?.currentItem else { return lines }
+        if !transports.isEmpty { lines.append(("Abspielweg", transports[min(transportIndex, transports.count - 1)].label)) }
+        let size = item.presentationSize
+        if size.width > 0 { lines.append(("Auflösung", "\(Int(size.width))×\(Int(size.height))")) }
+        if let event = item.accessLog()?.events.last {
+            if event.indicatedBitrate > 0 { lines.append(("Angebotene Bitrate", String(format: "%.1f Mbit/s", event.indicatedBitrate / 1_000_000))) }
+            if event.observedBitrate > 0 { lines.append(("Gemessene Bitrate", String(format: "%.1f Mbit/s", event.observedBitrate / 1_000_000))) }
+            if event.numberOfDroppedVideoFrames > 0 { lines.append(("Verworfene Bilder", "\(event.numberOfDroppedVideoFrames)")) }
+            if event.numberOfStalls > 0 { lines.append(("Aussetzer", "\(event.numberOfStalls)")) }
+        }
+        lines.append(("Puffer", String(format: "%.0f s", max(buffered - position, 0))))
+        if let video = item.tracks.first(where: { $0.assetTrack?.mediaType == .video })?.assetTrack,
+           let desc = (video.formatDescriptions as? [CMFormatDescription])?.first {
+            let codec = CMFormatDescriptionGetMediaSubType(desc)
+            lines.append(("Videocodec", fourCC(codec)))
+            if video.nominalFrameRate > 0 { lines.append(("Bildrate", String(format: "%.0f fps", video.nominalFrameRate))) }
+        }
+        if let audio = item.tracks.first(where: { $0.assetTrack?.mediaType == .audio })?.assetTrack,
+           let desc = (audio.formatDescriptions as? [CMFormatDescription])?.first {
+            lines.append(("Audiocodec", fourCC(CMFormatDescriptionGetMediaSubType(desc))))
+        }
+        return lines
+    }
+
+    private func fourCC(_ code: FourCharCode) -> String {
+        let bytes = [UInt8((code >> 24) & 0xFF), UInt8((code >> 16) & 0xFF), UInt8((code >> 8) & 0xFF), UInt8(code & 0xFF)]
+        return String(bytes: bytes, encoding: .ascii)?.trimmingCharacters(in: .whitespaces) ?? "?"
+    }
+
     // MARK: Health-Snapshot
 
     private func healthSnapshot() -> HealthSnapshot? {
@@ -383,6 +437,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = "Stream-Adresse konnte nicht aufgelöst werden"
             return
         }
+        StreamPlan.vlcAvailable = VLCEngine.isAvailable
         transports = source.url.isFileURL ? [.direct(source.url)] : StreamPlan.candidates(for: source.url, isLive: item.isLive)
         transportIndex = 0
         guard !transports.isEmpty else {
@@ -404,6 +459,15 @@ final class PlaybackManager: NSObject, ObservableObject {
             var headers = sourceHeaders
             for (key, value) in item.headers { headers[key] = value }
             switch transport {
+            case .vlc(let u):
+                guard let self, self.playbackGeneration == generation else { return }
+                self.startVLC(item, url: u, headers: headers)
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard !Task.isCancelled, self.playbackGeneration == generation else { return }
+                if self.position < 0.2 && !self.isPlaying {
+                    self.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Keine Wiedergabe nach 20 s")
+                }
+                return
             case .direct(let u): url = u
             case .repackaged(let u):
                 guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers) else {
@@ -477,6 +541,51 @@ final class PlaybackManager: NSObject, ObservableObject {
         player.rate = playbackRate
         isPlaying = true
         if supervisorEnabled { supervisor?.onPrepared() }
+    }
+
+    private func startVLC(_ item: PlaybackItem, url: URL, headers: [String: String]) {
+        let engine = VLCEngine { [weak self] event in
+            Task { @MainActor in self?.handleVLC(event) }
+        }
+        vlcEngine = engine
+        let cushion = Int(store?.settings.liveCushionSeconds ?? 4) * 1000
+        engine.open(url: url, headers: headers, startAt: item.isLive ? 0 : item.startPosition, cacheMs: max(1500, cushion))
+        engine.setRate(playbackRate)
+        isPlaying = true
+        if supervisorEnabled { supervisor?.onPrepared() }
+    }
+
+    private func handleVLC(_ event: VLCEvent) {
+        guard vlcEngine != nil else { return }
+        switch event {
+        case .playing:
+            isPlaying = true
+            errorMessage = nil
+            recoveryMessage = nil
+            if var working = currentItem {
+                let variants = [working.streamURL] + working.fallbackStreamURLs
+                working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
+                store?.recordWorkingStream(working)
+            }
+        case .paused: isPlaying = false
+        case .buffering(let on): isBuffering = on
+        case .ended: handlePlaybackEnded()
+        case .failed:
+            let generation = playbackGeneration
+            if let item = currentItem {
+                advanceTransport(item, headers: [:], generation: generation, reason: "VLC-Fehler")
+            }
+        case .time(let newPosition, let length):
+            if abs(newPosition - position) >= 0.25 { position = newPosition }
+            if length > 0 { duration = length }
+            if Date().timeIntervalSince(lastProgressSave) > 5, let current = currentItem, !current.isLive {
+                lastProgressSave = Date()
+                store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
+            }
+        case .tracks(let audio, let subs):
+            audioTracks = audio
+            subtitleTracks = subs
+        }
     }
 
     private func itemStatusChanged(_ item: AVPlayerItem) {
@@ -578,6 +687,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func selectAudioTrack(id: String, persist: Bool = true) {
+        if let vlcEngine {
+            vlcEngine.selectAudio(id: id)
+            selectedAudioTrackID = id
+            return
+        }
         guard let group = audioGroup, let option = audioOptions[id] else { return }
         player?.currentItem?.select(option, in: group)
         selectedAudioTrackID = id
@@ -588,6 +702,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func selectSubtitleTrack(id: String?, persist: Bool = true) {
+        if let vlcEngine {
+            vlcEngine.selectSubtitle(id: id)
+            selectedSubtitleTrackID = id
+            return
+        }
         guard let group = subtitleGroup else { return }
         if let id, let option = subtitleOptions[id] {
             player?.currentItem?.select(option, in: group)
@@ -606,6 +725,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         playbackGeneration += 1
         if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.pause()
+        vlcEngine?.pause()
         isPlaying = false
         isBuffering = false
         recoveryMessage = nil
@@ -619,6 +739,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.play()
         player?.rate = playbackRate
+        vlcEngine?.play()
         isPlaying = true
     }
 
@@ -627,18 +748,21 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func seek(by seconds: TimeInterval) {
+        if let vlcEngine { vlcEngine.seek(to: max(0, position + seconds)); return }
         guard let player else { return }
         let target = max(0, position + seconds)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func seek(to seconds: TimeInterval) {
+        if let vlcEngine { vlcEngine.seek(to: seconds); return }
         player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func setRate(_ rate: Float) {
         playbackRate = rate
         if isPlaying { player?.rate = rate }
+        vlcEngine?.setRate(rate)
     }
 
     func skipIntro() {
@@ -737,6 +861,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         itemObserver = nil
         player?.pause()
         player = nil
+        vlcEngine?.stop()
+        vlcEngine = nil
     }
 
     private func handlePlaybackEnded() {
@@ -938,12 +1064,14 @@ struct PlayerView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var fillScreen = false
     @State private var showQuickZap = false
+    @State private var sidePanel: PlayerSidePanelKind?
     @State private var lastTransportInteraction = Date.distantPast
     @FocusState private var transportFocus: PlayerControlFocus?
 
     private var useSystemPlayer: Bool {
+        if manager.vlcEngine != nil { return false }
         #if os(tvOS)
-        true
+        return true
         #else
         let isLive = manager.currentItem?.isLive == true
         return (isLive ? store.settings.liveEngine : store.settings.vodEngine) == .system
@@ -977,9 +1105,15 @@ struct PlayerView: View {
                 .zIndex(10)
                 #endif
             } else {
-                PlayerSurface(player: manager.player, gravity: fillScreen ? .resizeAspectFill : .resizeAspect, pipState: manager.pipState)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                if let engine = manager.vlcEngine {
+                    VLCSurface(view: engine.view)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                } else {
+                    PlayerSurface(player: manager.player, gravity: fillScreen ? .resizeAspectFill : .resizeAspect, pipState: manager.pipState)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
                 Color.clear
                     .contentShape(Rectangle())
                     .allowsHitTesting(!controlsVisible)
@@ -1017,6 +1151,10 @@ struct PlayerView: View {
                         manager.play(store.playbackItem(for: channel))
                     }
                     .zIndex(20)
+                }
+                if let kind = sidePanel {
+                    PlayerSidePanel(kind: kind, manager: manager) { sidePanel = nil }
+                        .zIndex(21)
                 }
             }
         }
@@ -1168,6 +1306,20 @@ struct PlayerView: View {
                             .background(.black.opacity(0.55), in: Circle())
                     }
                     .accessibilityLabel("Quick Zap")
+                    Button { sidePanel = .sources } label: {
+                        Image(systemName: "list.bullet.rectangle")
+                            .font(.title3)
+                            .padding(12)
+                            .background(.black.opacity(0.55), in: Circle())
+                    }
+                    .accessibilityLabel("Quellen")
+                    Button { sidePanel = .info } label: {
+                        Image(systemName: "info.circle")
+                            .font(.title3)
+                            .padding(12)
+                            .background(.black.opacity(0.55), in: Circle())
+                    }
+                    .accessibilityLabel("Streaminfo")
                     #if os(iOS)
                     if manager.pictureInPicturePossible {
                         Button { manager.togglePictureInPicture() } label: {
@@ -1280,6 +1432,83 @@ struct PlayerView: View {
     }
 }
 
+
+enum PlayerSidePanelKind { case sources, info }
+
+/// Seitenpanel im Player: Quellenwahl und technische Streaminfo (Android: OptionPanel, StreamInfoPanel).
+struct PlayerSidePanel: View {
+    let kind: PlayerSidePanelKind
+    @ObservedObject var manager: PlaybackManager
+    let close: () -> Void
+    @Environment(\.accentPalette) private var accent
+    @State private var tick = 0
+
+    var body: some View {
+        HStack {
+            Spacer()
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Label(kind == .sources ? "Quellen" : "Streaminfo", systemImage: kind == .sources ? "list.bullet.rectangle" : "info.circle")
+                        .font(.headline)
+                    Spacer()
+                    Button(action: close) { Image(systemName: "xmark") }
+                        .accessibilityLabel("Panel schließen")
+                }
+                .padding()
+                ScrollView {
+                    VStack(spacing: 8) {
+                        switch kind {
+                        case .sources:
+                            let labels = manager.sourceLabels
+                            if labels.count < 2 {
+                                Text("Für diesen Titel gibt es nur eine Quelle.")
+                                    .font(.callout).foregroundStyle(.secondary).padding()
+                            }
+                            ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
+                                Button {
+                                    manager.selectVariant(index)
+                                    close()
+                                } label: {
+                                    HStack {
+                                        Text(label).font(.callout.weight(.semibold)).lineLimit(1)
+                                        Spacer()
+                                        if manager.activeVariant == index { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent.primary) }
+                                    }
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Brand.panelLight.opacity(manager.activeVariant == index ? 0.95 : 0.58), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                                .buttonStyle(GuevenCardButtonStyle())
+                            }
+                        case .info:
+                            let _ = tick
+                            ForEach(Array(manager.streamInfoLines().enumerated()), id: \.offset) { _, line in
+                                HStack {
+                                    Text(line.0).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text(line.1).fontWeight(.semibold)
+                                }
+                                .font(.callout)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                            }
+                        }
+                    }
+                    .padding([.horizontal, .bottom])
+                }
+            }
+            .frame(width: 520)
+            .frame(maxHeight: .infinity)
+            .background(.black.opacity(0.88))
+            .foregroundStyle(.white)
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                tick &+= 1
+            }
+        }
+    }
+}
 
 struct QuickZapPanel: View {
     @EnvironmentObject private var store: AppStore

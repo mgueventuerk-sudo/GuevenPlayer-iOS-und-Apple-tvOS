@@ -728,7 +728,15 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
 }
 
 
+struct CastMember: Identifiable, Hashable, Sendable {
+    var name: String
+    var character: String?
+    var photoURL: String?
+    var id: String { name + (character ?? "") }
+}
+
 struct TMDBMetadata: Sendable {
+    var tmdbID: Int? = nil
     var posterURL: String?
     var backdropURL: String?
     var overview: String?
@@ -738,6 +746,7 @@ struct TMDBMetadata: Sendable {
 
 private struct TMDBSearchResponse: Decodable {
     struct Result: Decodable {
+        var id: Int?
         var posterPath: String?
         var backdropPath: String?
         var overview: String?
@@ -750,7 +759,7 @@ private struct TMDBSearchResponse: Decodable {
         var originalName: String?
 
         enum CodingKeys: String, CodingKey {
-            case title, name
+            case id, title, name
             case originalTitle = "original_title"
             case originalName = "original_name"
             case posterPath = "poster_path"
@@ -787,6 +796,36 @@ final class TMDBService: @unchecked Sendable {
 
     func searchSeries(title: String, year: String?, apiKey: String) async throws -> TMDBMetadata? {
         try await search(kind: "tv", title: title, year: year, apiKey: apiKey)
+    }
+
+    /// Besetzung (bis zu 20 Personen) eines Titels; leer bei Fehlern.
+    func cast(series: Bool, tmdbID: Int, apiKey: String) async -> [CastMember] {
+        var components = URLComponents(string: "https://api.themoviedb.org/3/\(series ? "tv" : "movie")/\(tmdbID)/credits")
+        components?.queryItems = [URLQueryItem(name: "api_key", value: apiKey), URLQueryItem(name: "language", value: "de-DE")]
+        guard let url = components?.url else { return [] }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
+              data.count < 8 * 1024 * 1024,
+              let decoded = try? JSONDecoder().decode(CastResponse.self, from: data) else { return [] }
+        var seen = Set<String>()
+        return decoded.cast.prefix(30).compactMap { person in
+            let key = person.name + (person.character ?? "")
+            guard seen.insert(key).inserted else { return nil }
+            return CastMember(name: person.name, character: person.character?.isEmpty == false ? person.character : nil,
+                              photoURL: person.profilePath.map { "https://image.tmdb.org/t/p/w185\($0)" })
+        }.prefix(20).map { $0 }
+    }
+
+    private struct CastResponse: Decodable {
+        struct Person: Decodable {
+            var name: String
+            var character: String?
+            var profilePath: String?
+            enum CodingKeys: String, CodingKey { case name, character; case profilePath = "profile_path" }
+        }
+        var cast: [Person]
     }
 
     /// Bis zu 10 Treffer für die Handauswahl; Fehler werden geworfen (die Oberfläche zeigt sie an).
@@ -852,6 +891,7 @@ final class TMDBService: @unchecked Sendable {
         let decoded = try JSONDecoder().decode(TMDBSearchResponse.self, from: data)
         guard let first = Self.bestMatch(decoded.results, libraryTitle: title) else { return nil }
         return TMDBMetadata(
+            tmdbID: first.id,
             posterURL: first.posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
             backdropURL: first.backdropPath.map { "https://image.tmdb.org/t/p/w1280\($0)" },
             overview: first.overview?.isEmpty == false ? first.overview : nil,

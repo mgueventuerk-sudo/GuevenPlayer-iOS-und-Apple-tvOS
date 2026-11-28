@@ -241,6 +241,7 @@ struct TmdbRematchView: View {
     @Environment(\.dismiss) private var dismiss
     let isSeries: Bool
     let initialQuery: String
+    var onClose: (() -> Void)? = nil
     let onPick: (TmdbCandidate) -> Void
     @State private var query = ""
     @State private var results: [TmdbCandidate] = []
@@ -257,7 +258,7 @@ struct TmdbRematchView: View {
                 if loading { ProgressView() }
                 if let message { Text(message).foregroundStyle(.secondary) }
                 ForEach(results) { r in
-                    Button { onPick(r); dismiss() } label: {
+                    Button { onPick(r); closePanel() } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(r.title + (r.year.map { " (\($0))" } ?? "")).font(.headline)
                             if let o = r.metadata.overview { Text(o).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
@@ -266,9 +267,13 @@ struct TmdbRematchView: View {
                 }
             }
             .navigationTitle(isSeries ? "TMDB-Serie wählen" : "TMDB-Film wählen")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { closePanel() } } }
         }
         .task { query = initialQuery; await search() }
+    }
+
+    private func closePanel() {
+        if let onClose { onClose() } else { dismiss() }
     }
 
     private func search() async {
@@ -295,6 +300,10 @@ struct MovieDetailView: View {
     #endif
     let movie: Movie
     @State private var showRematch = false
+    /// Fokus-Gedächtnis: letzte Aktion merken und nach Rückkehr (Player, Rematch-Panel) wiederherstellen.
+    enum DetailAction: Hashable { case play, restart, favorite, rematch }
+    @FocusState private var focus: DetailAction?
+    @State private var lastFocus: DetailAction?
 
     private var currentMovie: Movie {
         store.movies.first(where: { $0.id == movie.id }) ?? movie
@@ -330,11 +339,13 @@ struct MovieDetailView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
                     .foregroundStyle(.black)
+                    .focused($focus, equals: .play)
                     #if os(tvOS)
                     .prefersDefaultFocus(in: defaultFocus)
                     #endif
                     if resumeLabel != nil {
                         Button { play(fromStart: true) } label: { Label("Von vorn", systemImage: "arrow.counterclockwise") }
+                            .focused($focus, equals: .restart)
                             #if os(tvOS)
                             .buttonStyle(TVRowButtonStyle())
                             #else
@@ -345,22 +356,19 @@ struct MovieDetailView: View {
                     Button { store.toggleFavorite(movie: currentMovie) } label: {
                         Label(currentMovie.favorite ? "Favorit entfernen" : "Favorit", systemImage: currentMovie.favorite ? "heart.slash" : "heart")
                     }
+                    .focused($focus, equals: .favorite)
                     .buttonStyle(TVRowButtonStyle())
                     #else
                     Button(currentMovie.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(movie: currentMovie) }
                         .buttonStyle(.bordered)
                     #endif
                     Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
+                        .focused($focus, equals: .rematch)
                         #if os(tvOS)
                         .buttonStyle(TVRowButtonStyle())
                         #else
                         .buttonStyle(.bordered)
                         #endif
-                }
-                .sheet(isPresented: $showRematch) {
-                    TmdbRematchView(isSeries: false, initialQuery: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title) {
-                        store.applyTmdb($0, movieID: movie.id)
-                    }
                 }
                 .padding(.horizontal)
                 if let progress = store.progress[PlaybackProgress.movieKey(movie.id)], progress.fraction > 0.02 {
@@ -378,6 +386,9 @@ struct MovieDetailView: View {
                     }
                     .padding(.horizontal)
                 }
+                CastRow(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false)
+                    .padding(.horizontal)
+                    .padding(.bottom, 40)
             }
         }
         .background {
@@ -399,6 +410,19 @@ struct MovieDetailView: View {
         .focusScope(defaultFocus)
         #endif
         .task { await store.enrichMovie(movie) }
+        .onChange(of: focus) { _, new in if let new { lastFocus = new } }
+        .onChange(of: showRematch) { _, open in if !open { restoreFocus() } }
+        .onAppear { restoreFocus() }
+        .sidePanel(isPresented: $showRematch) {
+            TmdbRematchView(isSeries: false, initialQuery: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, onClose: { showRematch = false }) {
+                store.applyTmdb($0, movieID: movie.id)
+            }
+        }
+    }
+
+    private func restoreFocus() {
+        guard let target = lastFocus else { return }
+        DispatchQueue.main.async { focus = (target == .restart && resumeLabel == nil) ? .play : target }
     }
 
     /// „Fortsetzen bei mm:ss“ nur bei echtem Fortschritt (Android: > 30 s und nicht fertig gesehen).
@@ -615,6 +639,9 @@ struct SeriesDetailView: View {
     @State private var errorMessage: String?
     @State private var selectedSeason: Int?
     @State private var showRematch = false
+    enum DetailAction: Hashable { case play, favorite, rematch }
+    @FocusState private var focus: DetailAction?
+    @State private var lastFocus: DetailAction?
     #if os(tvOS)
     @Namespace private var defaultFocus
     #endif
@@ -632,6 +659,7 @@ struct SeriesDetailView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
                         .foregroundStyle(.black)
+                        .focused($focus, equals: .play)
                         #if os(tvOS)
                         .prefersDefaultFocus(in: defaultFocus)
                         #endif
@@ -640,22 +668,19 @@ struct SeriesDetailView: View {
                     Button { store.toggleFavorite(series: currentSeries) } label: {
                         Label(currentSeries.favorite ? "Favorit entfernen" : "Favorit", systemImage: currentSeries.favorite ? "heart.slash" : "heart")
                     }
+                    .focused($focus, equals: .favorite)
                     .buttonStyle(TVRowButtonStyle())
                     #else
                     Button(currentSeries.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(series: currentSeries) }
                         .buttonStyle(.bordered)
                     #endif
                     Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
+                        .focused($focus, equals: .rematch)
                         #if os(tvOS)
                         .buttonStyle(TVRowButtonStyle())
                         #else
                         .buttonStyle(.bordered)
                         #endif
-                }
-                .sheet(isPresented: $showRematch) {
-                    TmdbRematchView(isSeries: true, initialQuery: TitleCleaner.clean(MediaTitle.parse(series.name).title).title) {
-                        store.applyTmdb($0, seriesID: series.id)
-                    }
                 }
                 .padding(.horizontal)
                 if isLoading {
@@ -664,6 +689,14 @@ struct SeriesDetailView: View {
                 if let errorMessage { Text(errorMessage).foregroundStyle(.red).padding(.horizontal) }
                 seasonPicker
                 episodeList
+                CastRow(title: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year, isSeries: true)
+                    .padding(.horizontal)
+                    .padding(.bottom, 40)
+            }
+        }
+        .sidePanel(isPresented: $showRematch) {
+            TmdbRematchView(isSeries: true, initialQuery: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, onClose: { showRematch = false }) {
+                store.applyTmdb($0, seriesID: series.id)
             }
         }
         .background {
@@ -684,6 +717,13 @@ struct SeriesDetailView: View {
         #if os(tvOS)
         .focusScope(defaultFocus)
         #endif
+        .onChange(of: focus) { _, new in if let new { lastFocus = new } }
+        .onChange(of: showRematch) { _, open in
+            if !open, let target = lastFocus { DispatchQueue.main.async { focus = target } }
+        }
+        .onAppear {
+            if let target = lastFocus { DispatchQueue.main.async { focus = target } }
+        }
         .task {
             async let enrichment: () = store.enrichSeries(series)
             async let episodesLoad: () = load()

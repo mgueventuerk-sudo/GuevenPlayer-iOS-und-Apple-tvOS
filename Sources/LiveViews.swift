@@ -1093,7 +1093,7 @@ struct MosaicChannelTile: View {
                     proxySession = opened.id
                     playURL = opened.playlist
                 }
-            case nil: break
+            case .vlc?, nil: break
             }
             guard let playURL, !Task.isCancelled else { closeTile(); return }
             let options = (headers.isEmpty || proxySession != nil) ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]

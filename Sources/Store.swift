@@ -242,12 +242,17 @@ final class AppStore: ObservableObject {
     @Published var channels: [Channel] = [] { didSet { invalidateDerivedCaches() } }
     @Published var movies: [Movie] = [] { didSet { invalidateDerivedCaches() } }
     @Published var series: [Series] = [] { didSet { invalidateDerivedCaches() } }
-    @Published var episodes: [Episode] = []
+    @Published var episodes: [Episode] = [] { didSet { continueCache = nil } }
     @Published var epgPrograms: [EpgProgram] = [] { didSet { rebuildEPGIndex() } }
     @Published var recordings: [RecordingItem] = []
     @Published var reminders: [ReminderItem] = []
     /// Fortschritt wird während der Wiedergabe alle 5 s gespeichert: dann keine Neuzeichnung aller Ansichten (sonst Ruckeln).
-    var progress: [String: PlaybackProgress] = [:] { willSet { if !quietProgress { objectWillChange.send() } } }
+    var progress: [String: PlaybackProgress] = [:] {
+        willSet { if !quietProgress { objectWillChange.send() } }
+        didSet { progressRevision &+= 1 }
+    }
+    private var progressRevision = 0
+    private var continueCache: (progress: Int, derived: Int, value: [(key: String, progress: PlaybackProgress)])?
     private var quietProgress = false
     func setQuietProgress(_ on: Bool) {
         guard quietProgress != on else { return }
@@ -550,22 +555,35 @@ final class AppStore: ObservableObject {
     }
 
     var continueWatching: [(key: String, progress: PlaybackProgress)] {
-        progress.filter { key, value in
-            guard !value.watched && value.fraction > 0.03 && value.fraction < 0.97 else { return false }
-            if key.hasPrefix("movie:"), let movie = movies.first(where: { PlaybackProgress.movieKey($0.id) == key }) {
-                return isCategoryAccessible(movie.categoryID)
+        if let cache = continueCache, cache.progress == progressRevision, cache.derived == derivedRevision { return cache.value }
+        let candidates = progress.filter { _, value in !value.watched && value.fraction > 0.03 && value.fraction < 0.97 }
+        var result: [(key: String, progress: PlaybackProgress)] = []
+        if !candidates.isEmpty {
+            // Einmal indizieren statt je Eintrag den ganzen Katalog zu durchsuchen.
+            var movieCategory: [String: String] = [:]
+            var episodeSeries: [String: String] = [:]
+            var seriesCategory: [String: String] = [:]
+            var channelCategory: [String: String] = [:]
+            if candidates.keys.contains(where: { $0.hasPrefix("movie:") }) {
+                for m in movies { movieCategory[PlaybackProgress.movieKey(m.id)] = m.categoryID }
             }
-            if key.hasPrefix("episode:"), let episode = episodes.first(where: { PlaybackProgress.episodeKey($0.id) == key }),
-               let show = series.first(where: { $0.id == episode.seriesID }) {
-                return isCategoryAccessible(show.categoryID)
+            if candidates.keys.contains(where: { $0.hasPrefix("episode:") }) {
+                for e in episodes { episodeSeries[PlaybackProgress.episodeKey(e.id)] = e.seriesID }
+                for sr in series { seriesCategory[sr.id] = sr.categoryID }
             }
-            if key.hasPrefix("live:"), let channel = channels.first(where: { PlaybackProgress.channelKey($0.id) == key }) {
-                return isCategoryAccessible(channel.categoryID)
+            if candidates.keys.contains(where: { $0.hasPrefix("live:") }) {
+                for c in channels { channelCategory[PlaybackProgress.channelKey(c.id)] = c.categoryID }
             }
-            return true
+            for (key, value) in candidates {
+                if key.hasPrefix("movie:"), let category = movieCategory[key], !isCategoryAccessible(category) { continue }
+                if key.hasPrefix("episode:"), let seriesID = episodeSeries[key], let category = seriesCategory[seriesID], !isCategoryAccessible(category) { continue }
+                if key.hasPrefix("live:"), let category = channelCategory[key], !isCategoryAccessible(category) { continue }
+                result.append((key, value))
+            }
+            result.sort { $0.progress.updatedAt > $1.progress.updatedAt }
         }
-        .sorted { $0.value.updatedAt > $1.value.updatedAt }
-        .map { ($0.key, $0.value) }
+        continueCache = (progressRevision, derivedRevision, result)
+        return result
     }
 
     func addAccount(name: String, type: AccountType, serverURL: String, username: String, password: String, m3uURL: String, epgURL: String, allowHTTP: Bool) async throws {
