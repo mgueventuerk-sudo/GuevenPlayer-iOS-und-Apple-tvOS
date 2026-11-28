@@ -25,9 +25,11 @@ jobs:
         run: sh Tools/LogicCheck/run.sh
       - name: Unit-Tests (tvOS-Simulator)
         run: |
+          set -o pipefail
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
             -sdk appletvsimulator -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
-            test CODE_SIGNING_ALLOWED=NO | tail -60
+            -only-testing:GuevenPlayerTVTests \
+            test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case .*failed|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
       - name: Release-Build (unsigniert)
         run: |
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Release \
