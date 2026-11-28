@@ -75,6 +75,8 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var playbackGeneration = 0
     private var transports: [StreamTransport] = []
+    /// Hosts, deren HLS-Variante (.m3u8 statt .ts) in dieser Sitzung scheiterte.
+    private static var hlsVariantRejectedHosts = Set<String>()
     private var transportIndex = 0
     private var proxySessionID: String?
     private var readinessTask: Task<Void, Never>?
@@ -505,6 +507,11 @@ final class PlaybackManager: NSObject, ObservableObject {
         }
         StreamPlan.vlcAvailable = VLCEngine.isAvailable
         transports = source.url.isFileURL ? [.direct(source.url)] : StreamPlan.candidates(for: source.url, isLive: item.isLive)
+        // Host hat die HLS-Variante schon abgelehnt (z. B. 401): direkt zur Umpackung, spart die Wartezeit.
+        if transports.count > 1, case .direct(let first) = transports[0], first.pathExtension.lowercased() == "m3u8",
+           let host = first.host, Self.hlsVariantRejectedHosts.contains(host) {
+            transports.removeFirst()
+        }
         transportIndex = 0
         guard !transports.isEmpty else {
             let ext = source.url.pathExtension.uppercased()
@@ -534,7 +541,10 @@ final class PlaybackManager: NSObject, ObservableObject {
                     self.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Keine Wiedergabe nach 20 s")
                 }
                 return
-            case .direct(let u): url = u
+            case .direct(let u):
+                url = u
+                // Gleicher Absender wie bei der Umpackung: Manche Anbieter lehnen AppleCoreMedia mit 401 ab.
+                if !u.isFileURL, headers["User-Agent"] == nil { headers["User-Agent"] = "GuevenPlayer" }
             case .repackaged(let u):
                 guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers) else {
                     self?.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Lokaler Server nicht verfügbar")
@@ -559,6 +569,9 @@ final class PlaybackManager: NSObject, ObservableObject {
     private func advanceTransport(_ item: PlaybackItem, headers: [String: String], generation: Int, reason: String) {
         guard playbackGeneration == generation else { return }
         if transportIndex + 1 < transports.count {
+            if case .direct(let failed) = transports[transportIndex], failed.pathExtension.lowercased() == "m3u8", let host = failed.host {
+                Self.hlsVariantRejectedHosts.insert(host)
+            }
             transportIndex += 1
             AppLog.shared.log("Player", "Abspielweg-Wechsel → \(transports[transportIndex].label) (\(reason))")
             launch(item, headers: headers, generation: generation)
