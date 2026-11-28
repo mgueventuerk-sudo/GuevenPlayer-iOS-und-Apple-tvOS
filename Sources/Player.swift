@@ -1125,6 +1125,7 @@ struct PlayerView: View {
                 }
                 if controlsVisible {
                     controls
+                        .disabled(sidePanel != nil)
                         .zIndex(10)
                         .allowsHitTesting(true)
                 } else {
