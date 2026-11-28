@@ -11,6 +11,94 @@ enum PersistedSection: Hashable, Sendable {
     static let all: [PersistedSection] = [.accounts, .settings, .categories, .channels, .movies, .series, .episodes, .epg, .recordings, .reminders, .progress, .favorites, .watchCounts]
 }
 
+private struct StoredLibrarySnapshot: Sendable {
+    var accounts: [PlaylistAccount]
+    var settings: AppSettings
+    var categories: [MediaCategory]
+    var channels: [Channel]
+    var movies: [Movie]
+    var series: [Series]
+    var episodes: [Episode]
+    var epgPrograms: [EpgProgram]
+    var recordings: [RecordingItem]
+    var reminders: [ReminderItem]
+    var progress: [String: PlaybackProgress]
+    var watchCounts: [String: Int]
+    var favoriteKeys: Set<String>
+
+    static func load() -> StoredLibrarySnapshot {
+        StoredLibrarySnapshot(
+            accounts: readPersistedJSON([PlaylistAccount].self, name: "accounts.json") ?? [],
+            settings: readPersistedJSON(AppSettings.self, name: "settings.json") ?? AppSettings(),
+            categories: readPersistedJSON([MediaCategory].self, name: "categories.json") ?? [],
+            channels: readPersistedJSON([Channel].self, name: "channels.json") ?? [],
+            movies: readPersistedJSON([Movie].self, name: "movies.json") ?? [],
+            series: readPersistedJSON([Series].self, name: "series.json") ?? [],
+            episodes: readPersistedJSON([Episode].self, name: "episodes.json") ?? [],
+            epgPrograms: readPersistedJSON([EpgProgram].self, name: "epg.json") ?? [],
+            recordings: readPersistedJSON([RecordingItem].self, name: "recordings.json") ?? [],
+            reminders: readPersistedJSON([ReminderItem].self, name: "reminders.json") ?? [],
+            progress: readPersistedJSON([String: PlaybackProgress].self, name: "progress.json") ?? [:],
+            watchCounts: readPersistedJSON([String: Int].self, name: "watchCounts.json") ?? [:],
+            favoriteKeys: Set(readPersistedJSON([String].self, name: "favorites.json") ?? [])
+        )
+    }
+
+    static func persistedLibraryByteSize() -> Int {
+        let names = ["accounts.json", "settings.json", "categories.json", "channels.json", "movies.json", "series.json", "episodes.json", "epg.json", "recordings.json", "reminders.json", "progress.json", "watchCounts.json", "favorites.json"]
+        var total = 0
+        for name in names {
+            let url = guevenPersistedStorageFolder().appendingPathComponent(name)
+            if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int { total += size }
+        }
+        return total
+    }
+}
+
+private func guevenPersistedStorageFolder() -> URL {
+    #if os(tvOS)
+    let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+    return base.appendingPathComponent("GuevenPlayer", isDirectory: true)
+    #else
+    return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+    #endif
+}
+
+private func guevenLegacyStorageFolder() -> URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+}
+
+private func readPersistedJSON<T: Decodable>(_ type: T.Type, name: String) -> T? {
+    if let data = try? Data(contentsOf: guevenPersistedStorageFolder().appendingPathComponent(name)) {
+        return try? JSONDecoder.gueven.decode(T.self, from: data)
+    }
+    #if os(tvOS)
+    if let legacy = guevenLegacyStorageFolder()?.appendingPathComponent(name),
+       let data = try? Data(contentsOf: legacy) {
+        return try? JSONDecoder.gueven.decode(T.self, from: data)
+    }
+    #endif
+    return nil
+}
+
+private func makeEPGStorageKey(accountID: UUID?, channelKey: String) -> String {
+    (accountID?.uuidString ?? "legacy") + "|" + channelKey
+}
+
+private func buildEPGIndexes(_ programs: [EpgProgram]) -> (index: [String: [EpgProgram]], normalizedKeys: [String: String]) {
+    let index = Dictionary(grouping: programs, by: { makeEPGStorageKey(accountID: $0.accountID, channelKey: $0.channelKey) }).mapValues { $0.sorted { $0.start < $1.start } }
+    let normalized = Dictionary(
+        programs.map { row in
+            let normalizedStorageKey = makeEPGStorageKey(accountID: row.accountID, channelKey: row.channelKey.normalizedMatchKey)
+            let originalStorageKey = makeEPGStorageKey(accountID: row.accountID, channelKey: row.channelKey)
+            return (normalizedStorageKey, originalStorageKey)
+        },
+        uniquingKeysWith: { first, _ in first }
+    )
+    return (index, normalized)
+}
+
+
 final class TimeoutResumeBox<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<T?, Never>?
@@ -27,6 +115,112 @@ final class TimeoutResumeBox<T: Sendable>: @unchecked Sendable {
         self.continuation = nil
         lock.unlock()
         continuation?.resume(returning: value)
+    }
+}
+
+enum DerivedLibraryComputer {
+    private struct Context {
+        let settings: AppSettings
+        let activeAccount: PlaylistAccount?
+        let categoryIndex: [String: MediaCategory]
+        let unlockedCategoryIDs: Set<String>
+        let favoriteKeys: Set<String>
+
+        func categoryAccessible(_ categoryID: String) -> Bool {
+            guard let category = categoryIndex[categoryID] else { return true }
+            guard !category.hidden else { return false }
+            return !category.locked || unlockedCategoryIDs.contains(categoryID)
+        }
+
+        func countryVisible(name: String, categoryID: String) -> Bool {
+            guard !settings.hiddenCountries.isEmpty else { return true }
+            let categoryName = categoryIndex[categoryID]?.name ?? ""
+            let country = name.countryHint ?? categoryName.countryHint
+            return country == nil || !settings.hiddenCountries.contains(country!)
+        }
+
+        func categoryCountryVisible(_ category: MediaCategory) -> Bool {
+            guard !settings.hiddenCountries.isEmpty, let country = category.name.countryHint else { return true }
+            return !settings.hiddenCountries.contains(country)
+        }
+    }
+
+    private static func context(settings: AppSettings, activeAccount: PlaylistAccount?, categories: [MediaCategory], unlockedCategoryIDs: Set<String>, favoriteKeys: Set<String> = []) -> Context {
+        Context(
+            settings: settings,
+            activeAccount: activeAccount,
+            categoryIndex: Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            unlockedCategoryIDs: unlockedCategoryIDs,
+            favoriteKeys: favoriteKeys
+        )
+    }
+
+    static func visibleChannels(channels: [Channel], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>, favoriteKeys: Set<String>) -> [Channel] {
+        let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs, favoriteKeys: favoriteKeys)
+        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
+        struct GroupAggregate {
+            var representative: Channel
+            var favorite: Bool
+            var lastWatchedAt: Date?
+        }
+        var grouped: [String: GroupAggregate] = [:]
+        grouped.reserveCapacity(min(channels.count, 20_000))
+        for channel in channels {
+            guard scopedAccount == nil || channel.accountID == scopedAccount?.id else { continue }
+            guard context.categoryAccessible(channel.categoryID) else { continue }
+            guard context.countryVisible(name: channel.name, categoryID: channel.categoryID) else { continue }
+            let groupKey = channel.groupKey.isEmpty ? channel.name.normalizedChannelGroupKey : channel.groupKey
+            let key = channel.categoryID + "|" + groupKey
+            let favorite = channel.favorite || favoriteKeys.contains(channel.id)
+            if var existing = grouped[key] {
+                existing.favorite = existing.favorite || favorite
+                if let date = channel.lastWatchedAt, date > (existing.lastWatchedAt ?? .distantPast) { existing.lastWatchedAt = date }
+                let existingRank = qualityRank(existing.representative.name)
+                let channelRank = qualityRank(channel.name)
+                if channelRank > existingRank || (channelRank == existingRank && channel.listPosition < existing.representative.listPosition) {
+                    existing.representative = channel
+                }
+                grouped[key] = existing
+            } else {
+                grouped[key] = GroupAggregate(representative: channel, favorite: favorite, lastWatchedAt: channel.lastWatchedAt)
+            }
+        }
+        return grouped.values.map { aggregate -> Channel in
+            var copy = aggregate.representative
+            copy.favorite = aggregate.favorite
+            copy.lastWatchedAt = aggregate.lastWatchedAt
+            return copy
+        }.sorted { lhs, rhs in
+            if lhs.listPosition >= 0 && rhs.listPosition >= 0 { return lhs.listPosition < rhs.listPosition }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    static func visibleMovies(movies: [Movie], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>) -> [Movie] {
+        let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs)
+        if let account = settings.showAllAccounts ? nil : activeAccount {
+            return movies.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
+        }
+        return movies.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
+    }
+
+    static func visibleSeries(series: [Series], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>) -> [Series] {
+        let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs)
+        if let account = settings.showAllAccounts ? nil : activeAccount {
+            return series.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
+        }
+        return series.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.name, categoryID: $0.categoryID) }
+    }
+
+    static func categories(_ categories: [MediaCategory], type: ContentType, settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>, accountCount: Int) -> [MediaCategory] {
+        let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs)
+        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
+        guard scopedAccount != nil || settings.showAllAccounts else { return [] }
+        return categories.filter { $0.type == type && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && context.categoryCountryVisible($0) }
+            .sorted { lhs, rhs in
+                if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
     }
 }
 
@@ -50,6 +244,7 @@ final class AppStore: ObservableObject {
     @Published var progress: [String: PlaybackProgress] = [:]
     @Published var watchCounts: [String: Int] = [:]
     @Published var favoriteKeys: Set<String> = []
+    @Published var isLibraryLoaded = false
     @Published var isImporting = false
     @Published var importMessage = ""
     @Published var lastError: String?
@@ -73,20 +268,96 @@ final class AppStore: ObservableObject {
     private var visibleChannelsCache: [Channel]?
     private var visibleMoviesCache: [Movie]?
     private var visibleSeriesCache: [Series]?
+    private var liveCategoriesCache: [MediaCategory]?
+    private var movieCategoriesCache: [MediaCategory]?
+    private var seriesCategoriesCache: [MediaCategory]?
+    private var channelLookupCache: [String: Channel]?
+    private var derivedRevision = 0
+    private var epgIndexTask: Task<Void, Never>?
     private var normalizedTextCache: [String: String] = [:]
 
     private func invalidateDerivedCaches() {
+        derivedRevision += 1
         visibleChannelsCache = nil
         visibleMoviesCache = nil
         visibleSeriesCache = nil
+        liveCategoriesCache = nil
+        movieCategoriesCache = nil
+        seriesCategoriesCache = nil
+        channelLookupCache = nil
+    }
+
+    private func warmDerivedCaches() async {
+        let revision = derivedRevision
+        let snapshotChannels = channels
+        let snapshotMovies = movies
+        let snapshotSeries = series
+        let snapshotCategories = categories
+        let snapshotSettings = settings
+        let snapshotAccount = activeAccount
+        let snapshotUnlocked = unlockedCategoryIDs
+        let snapshotFavorites = favoriteKeys
+        let accountCount = accounts.count
+        let warmed = await Task.detached(priority: .userInitiated) {
+            let visibleChannels = DerivedLibraryComputer.visibleChannels(
+                channels: snapshotChannels,
+                categories: snapshotCategories,
+                settings: snapshotSettings,
+                activeAccount: snapshotAccount,
+                unlockedCategoryIDs: snapshotUnlocked,
+                favoriteKeys: snapshotFavorites
+            )
+            let visibleMovies = DerivedLibraryComputer.visibleMovies(
+                movies: snapshotMovies,
+                categories: snapshotCategories,
+                settings: snapshotSettings,
+                activeAccount: snapshotAccount,
+                unlockedCategoryIDs: snapshotUnlocked
+            )
+            let visibleSeries = DerivedLibraryComputer.visibleSeries(
+                series: snapshotSeries,
+                categories: snapshotCategories,
+                settings: snapshotSettings,
+                activeAccount: snapshotAccount,
+                unlockedCategoryIDs: snapshotUnlocked
+            )
+            let live = DerivedLibraryComputer.categories(snapshotCategories, type: .live, settings: snapshotSettings, activeAccount: snapshotAccount, unlockedCategoryIDs: snapshotUnlocked, accountCount: accountCount)
+            let movie = DerivedLibraryComputer.categories(snapshotCategories, type: .movie, settings: snapshotSettings, activeAccount: snapshotAccount, unlockedCategoryIDs: snapshotUnlocked, accountCount: accountCount)
+            let series = DerivedLibraryComputer.categories(snapshotCategories, type: .series, settings: snapshotSettings, activeAccount: snapshotAccount, unlockedCategoryIDs: snapshotUnlocked, accountCount: accountCount)
+            return (visibleChannels, visibleMovies, visibleSeries, live, movie, series)
+        }.value
+        guard revision == derivedRevision else { return }
+        visibleChannelsCache = warmed.0
+        visibleMoviesCache = warmed.1
+        visibleSeriesCache = warmed.2
+        liveCategoriesCache = warmed.3
+        movieCategoriesCache = warmed.4
+        seriesCategoriesCache = warmed.5
     }
 
     init() {
-        load()
         if ProcessInfo.processInfo.arguments.contains("-demoData") {
             seedDemoData()
+            isLibraryLoaded = true
+        } else if StoredLibrarySnapshot.persistedLibraryByteSize() < 2_000_000 {
+            load()
+            isLibraryLoaded = true
+            if accounts.isEmpty { showSetup = true }
+        } else {
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let snapshot = StoredLibrarySnapshot.load()
+                await MainActor.run {
+                    guard let self else { return }
+                    self.applyLoadedSnapshot(snapshot)
+                }
+                guard let self else { return }
+                await self.warmDerivedCaches()
+                await MainActor.run {
+                    self.isLibraryLoaded = true
+                    if self.accounts.isEmpty { self.showSetup = true }
+                }
+            }
         }
-        if accounts.isEmpty { showSetup = true }
         Task { await refreshSportIfNeeded() }
     }
 
@@ -126,6 +397,13 @@ final class AppStore: ObservableObject {
         return accounts.first
     }
 
+    func channel(withID id: String) -> Channel? {
+        if channelLookupCache == nil {
+            channelLookupCache = Dictionary(channels.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+        return channelLookupCache?[id]
+    }
+
     var isLocked: Bool {
         guard settings.appLock, settings.parentalPinHash != nil else { return false }
         guard let unlockedUntil else { return true }
@@ -156,87 +434,84 @@ final class AppStore: ObservableObject {
 
     var visibleChannels: [Channel] {
         if let visibleChannelsCache { return visibleChannelsCache }
-        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
-        struct GroupAggregate {
-            var representative: Channel
-            var favorite: Bool
-            var lastWatchedAt: Date?
-        }
-        var grouped: [String: GroupAggregate] = [:]
-        grouped.reserveCapacity(min(channels.count, 20_000))
-        for channel in channels {
-            guard scopedAccount == nil || channel.accountID == scopedAccount?.id else { continue }
-            guard isCategoryAccessible(channel.categoryID) else { continue }
-            guard isCountryVisible(name: channel.name, categoryID: channel.categoryID) else { continue }
-            let groupKey = channel.groupKey.isEmpty ? channel.name.normalizedChannelGroupKey : channel.groupKey
-            let key = channel.categoryID + "|" + groupKey
-            let favorite = channel.favorite || favoriteKeys.contains(channel.id)
-            if var existing = grouped[key] {
-                existing.favorite = existing.favorite || favorite
-                if let date = channel.lastWatchedAt, date > (existing.lastWatchedAt ?? .distantPast) { existing.lastWatchedAt = date }
-                let existingRank = qualityRank(existing.representative.name)
-                let channelRank = qualityRank(channel.name)
-                if channelRank > existingRank || (channelRank == existingRank && channel.listPosition < existing.representative.listPosition) {
-                    existing.representative = channel
-                }
-                grouped[key] = existing
-            } else {
-                grouped[key] = GroupAggregate(representative: channel, favorite: favorite, lastWatchedAt: channel.lastWatchedAt)
-            }
-        }
-        let result = grouped.values.map { aggregate -> Channel in
-            var copy = aggregate.representative
-            copy.favorite = aggregate.favorite
-            copy.lastWatchedAt = aggregate.lastWatchedAt
-            return copy
-        }.sorted { lhs, rhs in
-            if lhs.listPosition >= 0 && rhs.listPosition >= 0 { return lhs.listPosition < rhs.listPosition }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-        }
+        let result = DerivedLibraryComputer.visibleChannels(
+            channels: channels,
+            categories: categories,
+            settings: settings,
+            activeAccount: activeAccount,
+            unlockedCategoryIDs: unlockedCategoryIDs,
+            favoriteKeys: favoriteKeys
+        )
         visibleChannelsCache = result
         return result
     }
 
     var visibleMovies: [Movie] {
         if let visibleMoviesCache { return visibleMoviesCache }
-        let result: [Movie]
-        if let account = settings.showAllAccounts ? nil : activeAccount {
-            result = movies.filter { $0.accountID == account.id && isCategoryAccessible($0.categoryID) && isCountryVisible(name: $0.name, categoryID: $0.categoryID) }
-        } else {
-            result = movies.filter { isCategoryAccessible($0.categoryID) && isCountryVisible(name: $0.name, categoryID: $0.categoryID) }
-        }
+        let result = DerivedLibraryComputer.visibleMovies(
+            movies: movies,
+            categories: categories,
+            settings: settings,
+            activeAccount: activeAccount,
+            unlockedCategoryIDs: unlockedCategoryIDs
+        )
         visibleMoviesCache = result
         return result
     }
 
     var visibleSeries: [Series] {
         if let visibleSeriesCache { return visibleSeriesCache }
-        let result: [Series]
-        if let account = settings.showAllAccounts ? nil : activeAccount {
-            result = series.filter { $0.accountID == account.id && isCategoryAccessible($0.categoryID) && isCountryVisible(name: $0.name, categoryID: $0.categoryID) }
-        } else {
-            result = series.filter { isCategoryAccessible($0.categoryID) && isCountryVisible(name: $0.name, categoryID: $0.categoryID) }
-        }
+        let result = DerivedLibraryComputer.visibleSeries(
+            series: series,
+            categories: categories,
+            settings: settings,
+            activeAccount: activeAccount,
+            unlockedCategoryIDs: unlockedCategoryIDs
+        )
         visibleSeriesCache = result
         return result
     }
 
     var liveCategories: [MediaCategory] {
-        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
-        guard scopedAccount != nil || settings.showAllAccounts else { return [] }
-        return sortCategories(categories.filter { $0.type == .live && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && isCategoryCountryVisible($0) })
+        if let liveCategoriesCache { return liveCategoriesCache }
+        let result = DerivedLibraryComputer.categories(
+            categories,
+            type: .live,
+            settings: settings,
+            activeAccount: activeAccount,
+            unlockedCategoryIDs: unlockedCategoryIDs,
+            accountCount: accounts.count
+        )
+        liveCategoriesCache = result
+        return result
     }
 
     var movieCategories: [MediaCategory] {
-        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
-        guard scopedAccount != nil || settings.showAllAccounts else { return [] }
-        return sortCategories(categories.filter { $0.type == .movie && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && isCategoryCountryVisible($0) })
+        if let movieCategoriesCache { return movieCategoriesCache }
+        let result = DerivedLibraryComputer.categories(
+            categories,
+            type: .movie,
+            settings: settings,
+            activeAccount: activeAccount,
+            unlockedCategoryIDs: unlockedCategoryIDs,
+            accountCount: accounts.count
+        )
+        movieCategoriesCache = result
+        return result
     }
 
     var seriesCategories: [MediaCategory] {
-        let scopedAccount = settings.showAllAccounts ? nil : activeAccount
-        guard scopedAccount != nil || settings.showAllAccounts else { return [] }
-        return sortCategories(categories.filter { $0.type == .series && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && isCategoryCountryVisible($0) })
+        if let seriesCategoriesCache { return seriesCategoriesCache }
+        let result = DerivedLibraryComputer.categories(
+            categories,
+            type: .series,
+            settings: settings,
+            activeAccount: activeAccount,
+            unlockedCategoryIDs: unlockedCategoryIDs,
+            accountCount: accounts.count
+        )
+        seriesCategoriesCache = result
+        return result
     }
 
     private func sortCategories(_ rows: [MediaCategory]) -> [MediaCategory] {
@@ -389,6 +664,7 @@ final class AppStore: ObservableObject {
                 accounts[index].expiresAt = status.expires
             }
         }
+        await warmDerivedCaches()
         save([.accounts, .categories, .channels, .movies, .series, .episodes])
     }
 
@@ -702,19 +978,26 @@ final class AppStore: ObservableObject {
     }
 
     private func epgStorageKey(accountID: UUID?, channelKey: String) -> String {
-        (accountID?.uuidString ?? "legacy") + "|" + channelKey
+        makeEPGStorageKey(accountID: accountID, channelKey: channelKey)
     }
 
     private func rebuildEPGIndex() {
-        epgIndex = Dictionary(grouping: epgPrograms, by: { epgStorageKey(accountID: $0.accountID, channelKey: $0.channelKey) }).mapValues { $0.sorted { $0.start < $1.start } }
-        epgNormalizedKeys = Dictionary(
-            epgPrograms.map { row in
-                let normalizedStorageKey = epgStorageKey(accountID: row.accountID, channelKey: row.channelKey.normalizedMatchKey)
-                let originalStorageKey = epgStorageKey(accountID: row.accountID, channelKey: row.channelKey)
-                return (normalizedStorageKey, originalStorageKey)
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
+        let programs = epgPrograms
+        guard programs.count >= 1_000 else {
+            let built = buildEPGIndexes(programs)
+            epgIndex = built.index
+            epgNormalizedKeys = built.normalizedKeys
+            return
+        }
+        epgIndexTask?.cancel()
+        epgIndexTask = Task.detached(priority: .utility) { [weak self] in
+            let built = buildEPGIndexes(programs)
+            await MainActor.run {
+                guard let self, self.epgPrograms.count == programs.count else { return }
+                self.epgIndex = built.index
+                self.epgNormalizedKeys = built.normalizedKeys
+            }
+        }
     }
 
     private func epgRows(for channel: Channel) -> [EpgProgram] {
@@ -1051,6 +1334,7 @@ final class AppStore: ObservableObject {
     }
 
     func flushSave() {
+        guard isLibraryLoaded else { return }
         saveTask?.cancel()
         saveTask = nil
         writePersistedFiles()
@@ -1082,6 +1366,7 @@ final class AppStore: ObservableObject {
     }
 
     func save(_ sections: [PersistedSection] = PersistedSection.all) {
+        guard isLibraryLoaded else { return }
         dirtySections.formUnion(sections)
         saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
@@ -1137,6 +1422,28 @@ final class AppStore: ObservableObject {
         }
     }
 
+    private func applyLoadedSnapshot(_ snapshot: StoredLibrarySnapshot) {
+        accounts = snapshot.accounts
+        settings = snapshot.settings
+        migrateSensitiveSettings()
+        categories = snapshot.categories
+        favoriteKeys = snapshot.favoriteKeys
+        channels = snapshot.channels.map { row in
+            var copy = row
+            copy.favorite = favoriteKeys.contains(copy.id)
+            if copy.groupKey.isEmpty { copy.groupKey = copy.name.normalizedChannelGroupKey }
+            return copy
+        }
+        movies = snapshot.movies.map { var row = $0; row.favorite = favoriteKeys.contains(row.id); return row }
+        series = snapshot.series.map { var row = $0; row.favorite = favoriteKeys.contains(row.id); return row }
+        episodes = snapshot.episodes
+        recordings = snapshot.recordings
+        reminders = snapshot.reminders
+        progress = snapshot.progress
+        watchCounts = snapshot.watchCounts
+        epgPrograms = snapshot.epgPrograms
+    }
+
     private func load() {
         accounts = readJSON([PlaylistAccount].self, name: "accounts.json") ?? []
         settings = readJSON(AppSettings.self, name: "settings.json") ?? AppSettings()
@@ -1165,12 +1472,7 @@ final class AppStore: ObservableObject {
     }
 
     private func storageFolder() -> URL {
-        #if os(tvOS)
-        let base = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fileManager.temporaryDirectory
-        return base.appendingPathComponent("GuevenPlayer", isDirectory: true)
-        #else
-        return fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fileManager.temporaryDirectory
-        #endif
+        guevenPersistedStorageFolder()
     }
 
     private func legacyStorageFolder() -> URL? {
@@ -1194,16 +1496,7 @@ final class AppStore: ObservableObject {
     }
 
     private func readJSON<T: Decodable>(_ type: T.Type, name: String) -> T? {
-        if let data = try? Data(contentsOf: storeURL(name)) {
-            return try? JSONDecoder.gueven.decode(T.self, from: data)
-        }
-        #if os(tvOS)
-        if let legacy = legacyStorageFolder()?.appendingPathComponent(name),
-           let data = try? Data(contentsOf: legacy) {
-            return try? JSONDecoder.gueven.decode(T.self, from: data)
-        }
-        #endif
-        return nil
+        readPersistedJSON(type, name: name)
     }
 }
 

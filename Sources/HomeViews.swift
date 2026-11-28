@@ -60,9 +60,9 @@ struct HomeView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             VStack(alignment: .leading, spacing: 7) {
                 Text("GuevenPlayer")
-                    .font(.guevenDisplay(34, relativeTo: .largeTitle))
+                    .font(PlatformLayout.posterWidth > 150 ? .guevenDisplay(58, relativeTo: .largeTitle) : .guevenDisplay(34, relativeTo: .largeTitle))
                 Text("Live-TV, Filme, Serien und Sport – über alle Zugänge")
-                    .font(.subheadline)
+                    .font(PlatformLayout.posterWidth > 150 ? .title3 : .subheadline)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     stat(icon: "tv", value: store.visibleChannels.count, label: "Sender")
@@ -218,29 +218,32 @@ struct ChannelCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    LogoImage(urlString: channel.logoURL, size: 52)
+                    LogoImage(urlString: channel.logoURL, size: PlatformLayout.posterWidth > 150 ? 74 : 52)
                     Spacer()
                     if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red) }
                 }
                 Text(channel.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.bold) : .subheadline.weight(.semibold))
                     .lineLimit(1)
                 if let now = store.nowNext(for: channel).now {
                     Text(now.title)
-                        .font(.caption2)
+                        .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else {
                     Text(store.categoryName(for: channel.categoryID))
-                        .font(.caption2)
+                        .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 BadgeRow(badges: channel.name.qualityBadges)
             }
-            .padding(10)
+            .padding(PlatformLayout.posterWidth > 150 ? 14 : 10)
             .frame(width: PlatformLayout.channelCardWidth, height: PlatformLayout.channelCardHeight, alignment: .topLeading)
-            .background(Brand.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(
+                LinearGradient(colors: [Brand.panelLight.opacity(0.82), Brand.panel], startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: PlatformLayout.posterWidth > 150 ? 24 : 16, style: .continuous)
+            )
         }
         .buttonStyle(GuevenCardButtonStyle())
         .contextMenu {

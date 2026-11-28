@@ -209,12 +209,27 @@ struct CompatibleStepper: View {
 
     var body: some View {
         #if os(tvOS)
-        HStack {
+        HStack(spacing: 16) {
             Text(title)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
             Spacer()
-            Button("−") { value = max(range.lowerBound, value - step) }
-            Button("+") { value = min(range.upperBound, value + step) }
+            Button {
+                value = max(range.lowerBound, value - step)
+            } label: {
+                Image(systemName: "minus")
+            }
+            .buttonStyle(TVStepperButtonStyle())
+            .accessibilityLabel("Wert verringern")
+            Button {
+                value = min(range.upperBound, value + step)
+            } label: {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(TVStepperButtonStyle())
+            .accessibilityLabel("Wert erhöhen")
         }
+        .focusSection()
         #else
         Stepper(title, value: $value, in: range, step: step)
         #endif
@@ -366,7 +381,7 @@ struct SectionHeader: View {
     var action: (() -> Void)? = nil
     var body: some View {
         HStack {
-            Text(title).font(.guevenDisplay(24, weight: "SemiBold", relativeTo: .title2))
+            Text(title).font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 34 : 24, weight: "SemiBold", relativeTo: .title2))
             Spacer()
             if let actionTitle, let action {
                 Button(actionTitle, action: action).font(.subheadline.weight(.semibold))
@@ -491,6 +506,35 @@ struct ProgressBar: View {
 }
 
 
+struct TVInlineActionButtonStyle: ButtonStyle {
+    #if os(tvOS)
+    @Environment(\.isFocused) private var isFocused
+    #endif
+
+    func makeBody(configuration: Configuration) -> some View {
+        #if os(tvOS)
+        configuration.label
+            .font(.headline.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(isFocused ? Color.white.opacity(0.96) : Color.white.opacity(0.13), in: Capsule())
+            .foregroundStyle(isFocused ? .black : .white)
+            .scaleEffect(isFocused ? 1.045 : 1)
+            .animation(.easeOut(duration: 0.12), value: isFocused)
+        #else
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(.thinMaterial, in: Capsule())
+        #endif
+    }
+}
+
+
 #if os(tvOS)
 struct TVPreviewButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
@@ -505,6 +549,21 @@ struct TVPreviewButtonStyle: ButtonStyle {
             .scaleEffect(isFocused ? 1.025 : 1)
             .shadow(color: .black.opacity(isFocused ? 0.45 : 0.22), radius: isFocused ? 22 : 10, y: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)
+    }
+}
+
+
+struct TVStepperButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline.weight(.bold))
+            .frame(width: 54, height: 42)
+            .background(isFocused ? Color.white.opacity(0.96) : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .foregroundStyle(isFocused ? .black : .white)
+            .scaleEffect(isFocused ? 1.08 : 1)
+            .animation(.easeOut(duration: 0.12), value: isFocused)
     }
 }
 

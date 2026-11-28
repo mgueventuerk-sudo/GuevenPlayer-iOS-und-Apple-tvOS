@@ -18,6 +18,9 @@ struct LiveView: View {
     @State private var previewChannelID: String?
     @State private var previewTask: Task<Void, Never>?
     @State private var visibleLimit = 120
+    @State private var filteredChannelsState: [Channel] = []
+    @State private var filtersReady = false
+    @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
     @FocusState private var focusedChannelID: String?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -70,6 +73,22 @@ struct LiveView: View {
         .sheet(item: $recordingChannel) { channel in
             RecordingScheduleView(channel: channel)
                 .environmentObject(store)
+        }
+        .onAppear { refreshFilteredChannels() }
+        .onReceive(store.$channels) { _ in
+            Task { @MainActor in refreshFilteredChannels() }
+        }
+        .onReceive(store.$categories) { _ in
+            Task { @MainActor in refreshFilteredChannels() }
+        }
+        .onReceive(store.$settings) { _ in
+            Task { @MainActor in refreshFilteredChannels() }
+        }
+        .onReceive(store.$favoriteKeys) { _ in
+            Task { @MainActor in refreshFilteredChannels() }
+        }
+        .onReceive(store.$unlockedCategoryIDs) { _ in
+            Task { @MainActor in refreshFilteredChannels() }
         }
     }
 
@@ -133,7 +152,7 @@ struct LiveView: View {
             }
         }
         .overlay {
-            if filteredChannels.isEmpty {
+            if filtersReady && filteredChannels.isEmpty {
                 EmptyState(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.")
             }
         }
@@ -142,9 +161,9 @@ struct LiveView: View {
 
 #if os(tvOS)
     private var tvLiveLayout: some View {
-        HStack(alignment: .top, spacing: 28) {
+        HStack(alignment: .top, spacing: 24) {
             tvLiveSidebar
-                .frame(width: 330)
+                .frame(width: 320)
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("\(filteredChannels.count) Sender")
@@ -191,11 +210,11 @@ struct LiveView: View {
                     .padding(.vertical, 2)
                 }
             }
-            .frame(width: 650)
+            .frame(maxWidth: .infinity)
             tvLivePreview
-                .frame(maxWidth: 560)
+                .frame(width: 500)
         }
-        .padding(.horizontal, 48)
+        .padding(.horizontal, 28)
         .padding(.top, 18)
         .onChange(of: focusedChannelID) { _, newValue in
             if let newValue { schedulePreview(channelID: newValue) }
@@ -204,12 +223,24 @@ struct LiveView: View {
             previewTask?.cancel()
             if player.isPreviewing { player.stop() }
         }
-        .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120 }
-        .onChange(of: searchText) { _, _ in visibleLimit = 120 }
-        .onChange(of: showFavoritesOnly) { _, _ in visibleLimit = 120 }
-        .onChange(of: specialFilter) { _, _ in visibleLimit = 120 }
+        .onChange(of: selectedCategoryID) { _, _ in
+            visibleLimit = 120
+            refreshFilteredChannels()
+        }
+        .onChange(of: searchText) { _, _ in
+            visibleLimit = 120
+            refreshFilteredChannels()
+        }
+        .onChange(of: showFavoritesOnly) { _, _ in
+            visibleLimit = 120
+            refreshFilteredChannels()
+        }
+        .onChange(of: specialFilter) { _, _ in
+            visibleLimit = 120
+            refreshFilteredChannels()
+        }
         .overlay {
-            if filteredChannels.isEmpty {
+            if filtersReady && filteredChannels.isEmpty {
                 EmptyState(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.")
             }
         }
@@ -217,7 +248,7 @@ struct LiveView: View {
 
     private var tvLiveSidebar: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
+            LazyVStack(alignment: .leading, spacing: 9) {
                 Button {
                     selectedCategoryID = nil
                     showFavoritesOnly = false
@@ -345,9 +376,9 @@ struct LiveView: View {
         previewChannelID = channelID
         previewTask?.cancel()
         previewTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            try? await Task.sleep(nanoseconds: 700_000_000)
             guard !Task.isCancelled, previewChannelID == channelID,
-                  let channel = store.visibleChannels.first(where: { $0.id == channelID }) else { return }
+                  let channel = store.channel(withID: channelID) else { return }
             player.playPreview(store.playbackItem(for: channel))
         }
     }
@@ -392,21 +423,39 @@ struct LiveView: View {
     }
 
     private var filteredChannels: [Channel] {
-        var rows = store.visibleChannels
-        switch specialFilter {
-        case .recent:
-            rows = rows.filter { $0.lastWatchedAt != nil }.sorted { ($0.lastWatchedAt ?? .distantPast) > ($1.lastWatchedAt ?? .distantPast) }
-        case .often:
-            rows = rows.filter { (store.watchCounts[$0.id] ?? 0) > 0 }.sorted { (store.watchCounts[$0.id] ?? 0) > (store.watchCounts[$1.id] ?? 0) }
-        case .none:
-            if showFavoritesOnly { rows = rows.filter(\.favorite) }
+        filteredChannelsState
+    }
+
+    private func refreshFilteredChannels() {
+        filterTask?.cancel()
+        let rowsInput = store.visibleChannels
+        let watchCounts = store.watchCounts
+        let categoryNames = Dictionary(store.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let special = specialFilter
+        let favoritesOnly = showFavoritesOnly
+        let categoryID = selectedCategoryID
+        let query = searchText.normalizedSearchText
+        filterTask = Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) {
+                var rows = rowsInput
+                switch special {
+                case .recent:
+                    rows = rows.filter { $0.lastWatchedAt != nil }.sorted { ($0.lastWatchedAt ?? .distantPast) > ($1.lastWatchedAt ?? .distantPast) }
+                case .often:
+                    rows = rows.filter { (watchCounts[$0.id] ?? 0) > 0 }.sorted { (watchCounts[$0.id] ?? 0) > (watchCounts[$1.id] ?? 0) }
+                case .none:
+                    if favoritesOnly { rows = rows.filter(\.favorite) }
+                }
+                if let categoryID { rows = rows.filter { $0.categoryID == categoryID } }
+                if !query.isEmpty {
+                    rows = rows.filter { $0.name.normalizedSearchText.contains(query) || (categoryNames[$0.categoryID] ?? "").normalizedSearchText.contains(query) }
+                }
+                return rows
+            }.value
+            guard !Task.isCancelled else { return }
+            filteredChannelsState = result
+            filtersReady = true
         }
-        if let selectedCategoryID { rows = rows.filter { $0.categoryID == selectedCategoryID } }
-        if !searchText.isEmpty {
-            let q = searchText.normalizedSearchText
-            rows = rows.filter { $0.name.normalizedSearchText.contains(q) || store.categoryName(for: $0.categoryID).normalizedSearchText.contains(q) }
-        }
-        return rows
     }
 
     @ViewBuilder

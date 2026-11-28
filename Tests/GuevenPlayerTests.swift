@@ -400,6 +400,35 @@ final class StoreLogicTests: XCTestCase {
     }
 
     @MainActor
+    func testVisibleChannelAggregationHandles150kEntries() {
+        let store = AppStore()
+        let account = PlaylistAccount(name: "Stress", type: .m3u, m3uURL: "https://example.com/stress.m3u", allowInsecureHTTP: true)
+        store.accounts = [account]
+        store.settings.showAllAccounts = true
+        store.categories = [MediaCategory(id: "stress-cat", name: "DE", type: .live, accountID: account.id)]
+        var rows: [Channel] = []
+        rows.reserveCapacity(150_000)
+        for index in 0..<150_000 {
+            rows.append(Channel(
+                id: "stress-\(index)",
+                accountID: account.id,
+                name: "DE | Stress Sender \(index % 7_500) HD",
+                originalName: "DE | Stress Sender \(index % 7_500) HD",
+                streamURL: "https://example.com/\(index)",
+                categoryID: "stress-cat",
+                epgKey: "stress",
+                listPosition: index
+            ))
+        }
+        store.channels = rows
+        let started = Date()
+        let visible = store.visibleChannels
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertFalse(visible.isEmpty)
+        XCTAssertLessThan(elapsed, 15)
+    }
+
+    @MainActor
     func testEPGProgramsAreScopedByAccount() {
         let store = AppStore()
         let first = UUID()

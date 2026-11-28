@@ -109,6 +109,11 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Einstellungen")
+        #if os(tvOS)
+        .navigationBarHidden(true)
+        .padding(.horizontal, 42)
+        .padding(.top, 8)
+        #endif
         .onChange(of: store.settings) { _, _ in store.save([.settings]) }
         .sheet(isPresented: $showPINSetup) { PINSetupView() }
         #if os(iOS)
@@ -289,28 +294,144 @@ struct SportLeagueSelectionView: View {
 
 struct CountryFilterView: View {
     @EnvironmentObject private var store: AppStore
-    private let countries = ["DE", "AT", "CH", "TR", "UK", "US", "FR", "IT", "ES", "NL", "AR", "PL", "GR", "PT", "BE"]
+    private let countries: [CountryOption] = [
+        CountryOption(code: "DE", name: "Deutschland", flag: "🇩🇪"),
+        CountryOption(code: "AT", name: "Österreich", flag: "🇦🇹"),
+        CountryOption(code: "CH", name: "Schweiz", flag: "🇨🇭"),
+        CountryOption(code: "TR", name: "Türkei", flag: "🇹🇷"),
+        CountryOption(code: "UK", name: "Großbritannien", flag: "🇬🇧"),
+        CountryOption(code: "US", name: "USA", flag: "🇺🇸"),
+        CountryOption(code: "FR", name: "Frankreich", flag: "🇫🇷"),
+        CountryOption(code: "IT", name: "Italien", flag: "🇮🇹"),
+        CountryOption(code: "ES", name: "Spanien", flag: "🇪🇸"),
+        CountryOption(code: "NL", name: "Niederlande", flag: "🇳🇱"),
+        CountryOption(code: "AR", name: "Arabische Länder", flag: "🌍"),
+        CountryOption(code: "PL", name: "Polen", flag: "🇵🇱"),
+        CountryOption(code: "GR", name: "Griechenland", flag: "🇬🇷"),
+        CountryOption(code: "PT", name: "Portugal", flag: "🇵🇹"),
+        CountryOption(code: "BE", name: "Belgien", flag: "🇧🇪")
+    ]
 
     var body: some View {
+        Group {
+        #if os(tvOS)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Länderfilter")
+                        .font(.largeTitle.weight(.bold))
+                    Text("Wähle groß und übersichtlich aus, welche Länder in Live-TV, Guide, Filmen und Serien angezeigt werden.")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 24)], spacing: 24) {
+                    ForEach(countries) { country in
+                        Button { toggle(country.code) } label: {
+                            CountryCard(country: country, visible: !store.settings.hiddenCountries.contains(country.code))
+                        }
+                        .buttonStyle(TVCountryCardButtonStyle())
+                    }
+                }
+            }
+            .padding(.horizontal, 42)
+            .padding(.vertical, 18)
+        }
+        #else
         List {
             Section {
                 Text("Ausgeblendete Länder erscheinen weder in Live-TV, Guide, Filmen noch Serien.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(countries, id: \.self) { country in
-                Toggle(country, isOn: Binding(
-                    get: { !store.settings.hiddenCountries.contains(country) },
-                    set: { visible in
-                        if visible { store.settings.hiddenCountries.removeAll { $0 == country } }
-                        else if !store.settings.hiddenCountries.contains(country) { store.settings.hiddenCountries.append(country) }
-                        store.save([.settings])
+            ForEach(countries) { country in
+                Toggle(isOn: Binding(
+                    get: { !store.settings.hiddenCountries.contains(country.code) },
+                    set: { _ in toggle(country.code) }
+                )) {
+                    HStack(spacing: 14) {
+                        Text(country.flag).font(.title)
+                        VStack(alignment: .leading) {
+                            Text(country.name).font(.headline)
+                            Text(country.code).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
-                ))
+                }
             }
         }
+        #endif
+        }
         .navigationTitle("Länder & Sprachen")
+        #if os(tvOS)
+        .navigationBarHidden(true)
+        #endif
+    }
+
+    private func toggle(_ country: String) {
+        if store.settings.hiddenCountries.contains(country) {
+            store.settings.hiddenCountries.removeAll { $0 == country }
+        } else {
+            store.settings.hiddenCountries.append(country)
+        }
+        store.save([.settings])
     }
 }
+
+private struct CountryOption: Identifiable {
+    let code: String
+    let name: String
+    let flag: String
+    var id: String { code }
+}
+
+#if os(tvOS)
+private struct CountryCard: View {
+    let country: CountryOption
+    let visible: Bool
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(country.flag)
+                .font(.system(size: 78))
+                .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+            VStack(spacing: 4) {
+                Text(country.name)
+                    .font(.title3.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Text(country.code)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+            Text(visible ? "Sichtbar" : "Ausgeblendet")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(visible ? .green : .red)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background((visible ? Color.green : Color.red).opacity(0.16), in: Capsule())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+    }
+}
+
+private struct TVCountryCardButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(10)
+            .background(isFocused ? Color.white.opacity(0.96) : Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .foregroundStyle(isFocused ? .black : .white)
+            .overlay {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .stroke(isFocused ? Color.white.opacity(0.28) : Color.white.opacity(0.08), lineWidth: 2)
+            }
+            .scaleEffect(isFocused ? 1.055 : 1)
+            .shadow(color: isFocused ? .black.opacity(0.38) : .clear, radius: 20, y: 8)
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+    }
+}
+#endif
+
 
 struct DeviationsView: View {
     var body: some View {

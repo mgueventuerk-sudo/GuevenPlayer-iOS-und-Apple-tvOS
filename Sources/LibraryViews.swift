@@ -10,6 +10,8 @@ struct MoviesView: View {
     @State private var showSearch = false
     @State private var selectedMovie: Movie?
     @State private var visibleLimit = 120
+    @State private var filteredState: [Movie] = []
+    @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
 
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth), spacing: PlatformLayout.posterWidth > 150 ? 28 : 14)] }
@@ -43,7 +45,7 @@ struct MoviesView: View {
                             .frame(width: 320)
                         movieGrid
                     }
-                    .padding(.horizontal, 42)
+                    .padding(.horizontal, 28)
                     #else
                     VStack(spacing: 0) {
                         CategoryChips(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
@@ -54,6 +56,11 @@ struct MoviesView: View {
             }
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
+        .onAppear { refreshFiltered() }
+        .onReceive(store.$movies) { _ in Task { @MainActor in refreshFiltered() } }
+        .onReceive(store.$categories) { _ in Task { @MainActor in refreshFiltered() } }
+        .onReceive(store.$settings) { _ in Task { @MainActor in refreshFiltered() } }
+        .onReceive(store.$unlockedCategoryIDs) { _ in Task { @MainActor in refreshFiltered() } }
     }
 
     private var movieGrid: some View {
@@ -114,9 +121,18 @@ struct MoviesView: View {
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "film", title: "Keine Filme", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
         }
-        .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120 }
-        .onChange(of: searchText) { _, _ in visibleLimit = 120 }
-        .onChange(of: favoritesOnly) { _, _ in visibleLimit = 120 }
+        .onChange(of: selectedCategoryID) { _, _ in
+            visibleLimit = 120
+            refreshFiltered()
+        }
+        .onChange(of: searchText) { _, _ in
+            visibleLimit = 120
+            refreshFiltered()
+        }
+        .onChange(of: favoritesOnly) { _, _ in
+            visibleLimit = 120
+            refreshFiltered()
+        }
     }
 
     private var selectedCategoryName: String {
@@ -129,15 +145,28 @@ struct MoviesView: View {
     }
 
     private var filtered: [Movie] {
-        guard store.activeAccount != nil else { return [] }
-        var rows = store.visibleMovies
-        if favoritesOnly { rows = rows.filter(\.favorite) }
-        if let selectedCategoryID { rows = rows.filter { $0.categoryID == selectedCategoryID } }
-        if !searchText.isEmpty {
-            let q = searchText.normalizedSearchText
-            rows = rows.filter { $0.name.normalizedSearchText.contains(q) }
+        filteredState
+    }
+
+    private func refreshFiltered() {
+        filterTask?.cancel()
+        let rowsInput = store.visibleMovies
+        let favorites = favoritesOnly
+        let categoryID = selectedCategoryID
+        let query = searchText.normalizedSearchText
+        filterTask = Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) {
+                var rows = rowsInput
+                if favorites { rows = rows.filter(\.favorite) }
+                if let categoryID { rows = rows.filter { $0.categoryID == categoryID } }
+                if !query.isEmpty {
+                    rows = rows.filter { $0.name.normalizedSearchText.contains(query) }
+                }
+                return rows.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            }.value
+            guard !Task.isCancelled else { return }
+            filteredState = result
         }
-        return rows.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
 
@@ -150,7 +179,7 @@ struct TVLibrarySidebar: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
+            LazyVStack(alignment: .leading, spacing: 9) {
                 Button {
                     selectedID = nil
                     favoritesOnly = false
@@ -311,6 +340,8 @@ struct SeriesView: View {
     @State private var showSearch = false
     @State private var selectedSeries: Series?
     @State private var visibleLimit = 120
+    @State private var filteredState: [Series] = []
+    @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth), spacing: PlatformLayout.posterWidth > 150 ? 28 : 14)] }
     private var useSplitNavigation: Bool {
@@ -352,6 +383,12 @@ struct SeriesView: View {
             }
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
+        .onAppear { refreshFiltered() }
+        .onReceive(store.$series) { _ in Task { @MainActor in refreshFiltered() } }
+        .onReceive(store.$categories) { _ in Task { @MainActor in refreshFiltered() } }
+        .onReceive(store.$settings) { _ in Task { @MainActor in refreshFiltered() } }
+        .onReceive(store.$unlockedCategoryIDs) { _ in Task { @MainActor in refreshFiltered() } }
+
     }
 
     private var seriesGrid: some View {
@@ -412,9 +449,18 @@ struct SeriesView: View {
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "tv.inset.filled", title: "Keine Serien", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
         }
-        .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120 }
-        .onChange(of: searchText) { _, _ in visibleLimit = 120 }
-        .onChange(of: favoritesOnly) { _, _ in visibleLimit = 120 }
+        .onChange(of: selectedCategoryID) { _, _ in
+            visibleLimit = 120
+            refreshFiltered()
+        }
+        .onChange(of: searchText) { _, _ in
+            visibleLimit = 120
+            refreshFiltered()
+        }
+        .onChange(of: favoritesOnly) { _, _ in
+            visibleLimit = 120
+            refreshFiltered()
+        }
     }
 
     private var selectedCategoryName: String {
@@ -427,15 +473,28 @@ struct SeriesView: View {
     }
 
     private var filtered: [Series] {
-        guard store.activeAccount != nil else { return [] }
-        var rows = store.visibleSeries
-        if favoritesOnly { rows = rows.filter(\.favorite) }
-        if let selectedCategoryID { rows = rows.filter { $0.categoryID == selectedCategoryID } }
-        if !searchText.isEmpty {
-            let q = searchText.normalizedSearchText
-            rows = rows.filter { $0.name.normalizedSearchText.contains(q) }
+        filteredState
+    }
+
+    private func refreshFiltered() {
+        filterTask?.cancel()
+        let rowsInput = store.visibleSeries
+        let favorites = favoritesOnly
+        let categoryID = selectedCategoryID
+        let query = searchText.normalizedSearchText
+        filterTask = Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) {
+                var rows = rowsInput
+                if favorites { rows = rows.filter(\.favorite) }
+                if let categoryID { rows = rows.filter { $0.categoryID == categoryID } }
+                if !query.isEmpty {
+                    rows = rows.filter { $0.name.normalizedSearchText.contains(query) }
+                }
+                return rows.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            }.value
+            guard !Task.isCancelled else { return }
+            filteredState = result
         }
-        return rows.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
 

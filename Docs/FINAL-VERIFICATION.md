@@ -1,4 +1,4 @@
-# Finale Verifikation – 27. November 2026
+# Finale Verifikation – 28. November 2026
 
 ## Ergebnis
 
@@ -7,7 +7,7 @@ Der aktuelle Stand wurde für iOS und tvOS gebaut und einer erweiterten Simulato
 ## Automatisierte Prüfung
 
 - `xcodebuild analyze`: bestanden, ohne Analyzer-Fehler
-- Unit-Tests: **42/42 bestanden**
+- Unit-Tests: **43/43 bestanden**
 - iPhone-UI-Tests: **7/7 bestanden**
 - iOS Release arm64: erfolgreich ohne Codesigning gebaut
 - tvOS Release arm64: erfolgreich ohne Codesigning gebaut
@@ -23,6 +23,22 @@ Der aktuelle Stand wurde für iOS und tvOS gebaut und einer erweiterten Simulato
 - Live-TV und Guide ließen sich öffnen.
 - Kritischer Footprint nach Guide: ca. **205 MB** statt früher über 1,5 GB.
 - Umsetzung: Streaming-Parser, weniger Zwischen-Duplikate, Hintergrundpersistenz, lineare Gruppenaggregation und paginierte Anzeige.
+
+## Hardware-Hotfix tvOS – 28. November
+
+Zusätzlich behoben und im Apple-TV-4K-Simulator zustandsgeprüft:
+
+- Kein schwarzer leerer Startbildschirm mehr bei großer gespeicherter Mediathek; asynchrones Laden zeigt einen klaren Ladezustand.
+- tvOS konfiguriert die `AVAudioSession` nicht mehr mit iOS-spezifischen Parametern; der gemeldete `OSStatus -50`-Pfad ist entfernt.
+- Live-TV, Filme und Serien nutzen die Bildschirmbreite flexibler; Kopfbereiche in Einstellungen/Zugangsdetails sind kompakter.
+- Sichtbare Sender-, Film-, Serien- und Kategorienlisten werden im Hintergrund vorberechnet und gecacht.
+- Filterung in Live-TV, Filmen und Serien läuft asynchron statt bei jeder Fokusbewegung erneut auf dem Main-Thread.
+- Kategorien-Sidebars verwenden lazy Rendering.
+- Plus/Minus-Stepper sind auf tvOS separat fokussierbar; Simulatornachweis: Werte wurden sichtbar erhöht und verringert.
+- Länderfilter verwendet große Flaggenkarten; Zustandswechsel `Sichtbar`/`Ausgeblendet` wurde angeklickt und sichtbar bestätigt.
+- Mehr-Menü ist ein tvOS-Karten-Dashboard ohne zerrissene Titel.
+- Zugangsaktionen sind ohne Fokus lesbar; das Ellipsis-Menü ist sichtbar und öffnet `Aktualisieren`/`Löschen`.
+- Zusätzlicher automatisierter 150.000-Einträge-Aggregationstest bestanden.
 
 ## Endabnahme Kernbereiche
 
@@ -53,6 +69,6 @@ Bestanden im Simulator:
 ## Build-Artefakte
 
 - `Artifacts/GuevenPlayer-iOS-unsigned.ipa`
-  - SHA-256: `676babbd53e452bac3b2927a7cc2b1e2f3ee7df88bc1c17adcf0d5063a6ebb98`
+  - SHA-256: `609031087d3c8c802efda0229d7355b3af5d523afb30f3a696cad7ff22467c38`
 - `Artifacts/GuevenPlayer-tvOS-unsigned.ipa`
-  - SHA-256: `8f7447527d188c727f347dd879c4a98062914daed95f29a918a82a8a8a9dd6cf`
+  - SHA-256: `a427401ae0a4659514dced26ff941685d973890da7cc5a19b0b8ef4614f25de0`

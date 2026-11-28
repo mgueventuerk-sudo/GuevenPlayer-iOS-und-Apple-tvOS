@@ -89,8 +89,33 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
+            #if os(tvOS)
+            ZStack {
+                Brand.background
+                LinearGradient(colors: [Color(red: 0.03, green: 0.05, blue: 0.12), Color.black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .opacity(0.9)
+                RadialGradient(colors: [Brand.yellow.opacity(0.13), .clear], center: .topLeading, startRadius: 20, endRadius: 680)
+                RadialGradient(colors: [Color(red: 0.08, green: 0.25, blue: 0.65).opacity(0.22), .clear], center: .bottomTrailing, startRadius: 80, endRadius: 900)
+            }
+            .ignoresSafeArea()
+            #else
             Brand.background.ignoresSafeArea()
-            if store.isLocked {
+            #endif
+            if !store.isLibraryLoaded {
+                VStack(spacing: 22) {
+                    Image(systemName: "play.tv.fill")
+                        .font(.system(size: 64, weight: .semibold))
+                        .foregroundStyle(Brand.yellow)
+                    Text("GuevenPlayer")
+                        .font(.title.weight(.bold))
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Mediathek wird geladen…")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if store.isLocked {
                 PinGate()
             } else {
                 TabView(selection: $selection) {
@@ -119,8 +144,8 @@ struct RootView: View {
                 } message: {
                     Text(store.lastError ?? "")
                 }
-                .task {
-                    guard !startupDone else { return }
+                .task(id: store.isLibraryLoaded) {
+                    guard store.isLibraryLoaded, !startupDone else { return }
                     startupDone = true
                     await store.performStartupMaintenance()
                     await store.refreshConnectionStatuses()
@@ -167,18 +192,39 @@ struct RootView: View {
 struct MoreView: View {
     var body: some View {
         #if os(tvOS)
-        HStack(alignment: .top) {
-            List {
-                NavigationLink { SearchView() } label: { Label("Suche", systemImage: "magnifyingglass") }
-                NavigationLink { SportView() } label: { Label("Sport", systemImage: "sportscourt.fill") }
-                NavigationLink { RecordingsView() } label: { Label("Aufnahmen", systemImage: "record.circle") }
-                NavigationLink { SettingsView() } label: { Label("Einstellungen", systemImage: "gearshape.fill") }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Mehr")
+                        .font(.largeTitle.weight(.bold))
+                    Text("Suche, Sport, Aufnahmen und Einstellungen")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 24)], spacing: 24) {
+                    NavigationLink { SearchView() } label: {
+                        TVMoreCard(icon: "magnifyingglass", title: "Suche", subtitle: "Sender, Filme und Serien finden")
+                    }
+                    .buttonStyle(TVMoreCardButtonStyle())
+                    NavigationLink { SportView() } label: {
+                        TVMoreCard(icon: "sportscourt.fill", title: "Sport", subtitle: "Live-Spiele und Sportprogramm")
+                    }
+                    .buttonStyle(TVMoreCardButtonStyle())
+                    NavigationLink { RecordingsView() } label: {
+                        TVMoreCard(icon: "record.circle", title: "Aufnahmen", subtitle: "Geplante und fertige Aufnahmen")
+                    }
+                    .buttonStyle(TVMoreCardButtonStyle())
+                    NavigationLink { SettingsView() } label: {
+                        TVMoreCard(icon: "gearshape.fill", title: "Einstellungen", subtitle: "Player, Oberfläche und Filter")
+                    }
+                    .buttonStyle(TVMoreCardButtonStyle())
+                }
             }
-            .frame(width: 720)
-            Spacer()
+            .padding(.horizontal, 42)
+            .padding(.vertical, 18)
         }
-        .padding(.leading, 42)
         .navigationTitle("Mehr")
+        .navigationBarHidden(true)
         #else
         List {
             NavigationLink { SeriesView() } label: { Label("Serien", systemImage: "tv.inset.filled") }
@@ -191,3 +237,48 @@ struct MoreView: View {
         #endif
     }
 }
+
+#if os(tvOS)
+private struct TVMoreCard: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: 22) {
+            Image(systemName: icon)
+                .font(.system(size: 42, weight: .semibold))
+                .frame(width: 72, height: 72)
+                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            VStack(alignment: .leading, spacing: 7) {
+                Text(title)
+                    .font(.title3.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.82)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: 126)
+    }
+}
+
+private struct TVMoreCardButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(isFocused ? Color.white.opacity(0.96) : Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .foregroundStyle(isFocused ? .black : .white)
+            .scaleEffect(isFocused ? 1.04 : 1)
+            .shadow(color: isFocused ? .black.opacity(0.34) : .clear, radius: 18, y: 8)
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+    }
+}
+#endif

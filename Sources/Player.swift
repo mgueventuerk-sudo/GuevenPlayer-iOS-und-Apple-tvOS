@@ -442,12 +442,14 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func activateAudioSession() {
+        #if os(iOS)
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.allowAirPlay])
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             store?.lastError = "Audioausgabe konnte nicht aktiviert werden: \(error.localizedDescription)"
         }
+        #endif
     }
 
     private func handleAudioInterruption(_ note: Notification) {

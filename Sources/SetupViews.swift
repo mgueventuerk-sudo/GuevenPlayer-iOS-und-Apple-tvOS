@@ -125,6 +125,7 @@ struct AccountManagementView: View {
     @EnvironmentObject private var store: AppStore
     @State private var showSetup = false
     @State private var accountToDelete: PlaylistAccount?
+    @State private var accountActionTarget: PlaylistAccount?
 
     var body: some View {
         List {
@@ -152,21 +153,21 @@ struct AccountManagementView: View {
                     .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
                         Button("Aktivieren") { store.switchAccount(account) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(TVInlineActionButtonStyle())
                             .lineLimit(1)
                         NavigationLink("Details") { AccountDetailView(account: account) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(TVInlineActionButtonStyle())
                             .lineLimit(1)
                         Spacer()
-                        Menu {
-                            Button("Aktualisieren") { Task { do { try await store.refresh(account: account) } catch { store.lastError = error.localizedDescription } } }
-                            Button("Löschen", role: .destructive) { accountToDelete = account }
+                        Button {
+                            accountActionTarget = account
                         } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.title3)
-                                .frame(width: 44, height: 44)
+                            Image(systemName: "ellipsis")
+                                .font(.headline.weight(.bold))
+                                .frame(width: 28, height: 20)
                                 .contentShape(Rectangle())
                         }
+                        .buttonStyle(TVInlineActionButtonStyle())
                         .accessibilityLabel("Weitere Aktionen für \(account.name)")
                     }
                 }
@@ -181,6 +182,20 @@ struct AccountManagementView: View {
             .accessibilityLabel("Zugang hinzufügen")
         }
         .sheet(isPresented: $showSetup) { SetupView().environmentObject(store) }
+        .confirmationDialog("Zugangsaktion", isPresented: Binding(get: { accountActionTarget != nil }, set: { if !$0 { accountActionTarget = nil } })) {
+            if let accountActionTarget {
+                Button("Aktualisieren") {
+                    Task {
+                        do { try await store.refresh(account: accountActionTarget) }
+                        catch { store.lastError = error.localizedDescription }
+                    }
+                }
+                Button("Löschen", role: .destructive) {
+                    accountToDelete = accountActionTarget
+                }
+                Button("Abbrechen", role: .cancel) {}
+            }
+        }
         .confirmationDialog("Zugang löschen?", isPresented: Binding(get: { accountToDelete != nil }, set: { if !$0 { accountToDelete = nil } })) {
             Button("Löschen", role: .destructive) {
                 if let accountToDelete { store.deleteAccount(accountToDelete) }
@@ -226,6 +241,11 @@ struct AccountDetailView: View {
             }
         }
         .navigationTitle(account.name)
+        #if os(tvOS)
+        .navigationBarHidden(true)
+        .padding(.horizontal, 42)
+        .padding(.top, 8)
+        #endif
     }
 
     private var current: PlaylistAccount {
