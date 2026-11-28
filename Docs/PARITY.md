@@ -36,3 +36,7 @@ SourceStats/ProofStore/KickoffCheck/SportChannelFinder/Bzzoiro/Sportmonks · EPG
 ## Sport-Beweisschicht (teilweise)
 - Umgesetzt: `KickoffCheck` (Urteil bestätigt / anderes Spiel / unbekannt, Score 105 bzw. 30, aus dem bereits geladenen EPG), `SourceStats` (Trefferquote je Quelle mit Wilson-Intervall, Erkundung jedes 8. Spiels, Zeitfenster-Gedächtnis 88), Einbindung in `AppStore.scoredChannels`.
 - Nicht umgesetzt: ProofStore/ProofHunter/ProofShare (Bild-/Online-Beweise, Datenbank), Bzzoiro/Sportmonks (API-Schlüssel nötig), `get_short_epg`-Nachfrage und Gruppen-Neuabfrage 15 min vor Anstoß (Hintergrunddienst), SportChannelFinder (Sport-Sender-Index; iOS nutzt die vorhandene Kanalliste direkt). Grund: keine Spiel-Datenbank und keine Schlüssel auf iOS; ungetestet ohne echte Anbieterdaten.
+
+## EPG-Ersatzquelle
+- Umgesetzt: `FallbackEpg` + `FallbackEpgGate` (öffentliche XMLTV-Liste nach Region, nur bei Abdeckung < 60 %, 24 h bzw. 7 Tage Drosselung, eindeutiger Namensabgleich), `AppStore.importFallbackEPG`.
+- Unterschied zu Android: nur exakter Treffer der bereinigten Namen, kein Fuzzy-Matching (Fehlzuordnung wäre schlimmer als eine Lücke). Ungetestet gegen die echte Quelle.

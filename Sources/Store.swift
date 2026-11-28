@@ -838,13 +838,62 @@ final class AppStore: ObservableObject {
         var imported = shift(result.programs, hours: shiftHours)
         if let accountID {
             imported = imported.map { var row = $0; row.accountID = accountID; return row }
-            epgPrograms.removeAll { $0.accountID == accountID }
+            // Ersatz-Programm (id „fb:“) bleibt bis zur nächsten Drosselung stehen, außer der Anbieter liefert den Sender jetzt selbst.
+            let covered = Set(imported.map(\.channelKey))
+            epgPrograms.removeAll { $0.accountID == accountID && (!$0.id.hasPrefix("fb:") || covered.contains($0.channelKey)) }
             epgPrograms.append(contentsOf: imported)
         } else {
             epgPrograms.removeAll { $0.accountID == nil }
             epgPrograms.append(contentsOf: imported)
         }
         save([.epg])
+        if let accountID { await importFallbackEPG(accountID: accountID) }
+    }
+
+    /// Ersatzquelle: Sender ohne Programm (Abdeckung < 60 %) aus einer öffentlichen XMLTV-Liste füllen, gedrosselt.
+    func importFallbackEPG(accountID: UUID) async {
+        let mine = channels.filter { $0.accountID == accountID && !$0.epgKey.isEmpty }
+        guard !mine.isEmpty else { return }
+        let have = Set(epgPrograms.lazy.filter { $0.accountID == accountID }.map(\.channelKey))
+        let unmatched = mine.filter { !have.contains($0.epgKey) }
+        guard !unmatched.isEmpty, Double(mine.count - unmatched.count) / Double(mine.count) < FallbackEpg.threshold else { return }
+        let signature = FallbackEpg.signature(unmatched.map(\.id))
+        let gate = FallbackEpgGate()
+        let now = Date()
+        guard gate.allowed(account: accountID.uuidString, signature: signature, now: now),
+              let url = URL(string: FallbackEpg.sourceURL(country: Locale.current.region?.identifier ?? "", language: Locale.current.language.languageCode?.identifier ?? "")) else { return }
+        var matched: Int?
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 90
+            let (downloaded, response) = try await URLSession.shared.download(for: request)
+            let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".xmltv-fallback")
+            try FileManager.default.moveItem(at: downloaded, to: local)
+            defer { try? FileManager.default.removeItem(at: local) }
+            guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true else { throw AppError.network("Ersatz-EPG nicht erreichbar") }
+            let wanted = unmatched.map { (id: $0.id, name: $0.name) }
+            let result = try await Task.detached(priority: .utility) { () -> ([EpgProgram], [String: String]) in
+                let xml = try GzipDecoder.decompressFileIfNeeded(local)
+                defer { if xml != local { try? FileManager.default.removeItem(at: xml) } }
+                guard let stream = InputStream(url: xml) else { throw AppError.decoding("Ersatz-EPG nicht lesbar") }
+                let parsed = XMLTVParser().parse(stream: stream, maxPrograms: 400_000)
+                let map = FallbackEpg.match(unmatched: wanted, xmltv: parsed.channels)
+                return (parsed.programs.filter { p in map.values.contains(p.channelKey) }, map)
+            }.value
+            let byKey = Dictionary(grouping: result.0, by: \.channelKey)
+            var added: [EpgProgram] = []
+            var count = 0
+            for channel in unmatched {
+                guard let key = result.1[channel.id], let rows = byKey[key] else { continue }
+                count += 1
+                added += rows.map { var r = $0; r.accountID = accountID; r.channelKey = channel.epgKey; r.id = "fb:\(r.id):\(channel.epgKey)"; return r }
+            }
+            if !added.isEmpty { epgPrograms.append(contentsOf: added); save([.epg]) }
+            matched = count
+        } catch {
+            AppLog.shared.error("EPG", "Ersatzquelle", error)
+        }
+        gate.record(account: accountID.uuidString, signature: signature, now: now, matched: matched)
     }
 
     private func shift(_ rows: [EpgProgram], hours: Int) -> [EpgProgram] {
