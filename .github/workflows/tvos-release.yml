@@ -59,11 +59,11 @@ jobs:
           path: |
             GuevenPlayer-tvOS-unsigned.ipa
             GuevenPlayer-tvOS-unsigned.ipa.sha256
-      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.6.1-tvos)
+      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.7.0-tvos)
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.6.1-tvos' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.7.0-tvos' }}
           target_commitish: ${{ github.sha }}
           files: |
             GuevenPlayer-tvOS-unsigned.ipa
@@ -110,7 +110,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.6.1-tvos' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.7.0-tvos' }}
           files: |
             GuevenPlayer-tvOS-VLC-unsigned.ipa
             GuevenPlayer-tvOS-VLC-unsigned.ipa.sha256
