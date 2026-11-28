@@ -23,9 +23,9 @@ struct SetupView: View {
             Form {
                 Section {
                     Button { showQRSetup = true } label: {
-                        Label("Mit dem Handy einrichten (QR-Code)", systemImage: "qrcode")
+                        Label("Per QR-Code am Handy koppeln", systemImage: "qrcode")
                     }
-                } footer: { Text("Am Fernseher tippst du nichts ein: Scanne den Code, gib die Daten am Handy ein, fertig.") }
+                } footer: { Text("Am Fernseher musst du nichts eingeben: Scanne den Code, gib die Daten am Handy ein, fertig.") }
 
                 Section {
                     Picker("Art", selection: $type) {
@@ -41,8 +41,8 @@ struct SetupView: View {
                 }
 
                 if type == .xtream {
-                    Section("Xtream Codes") {
-                        TextField("Server, z. B. http://server:8080", text: $serverURL)
+                    Section {
+                        TextField("Server-Adresse", text: $serverURL)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -50,7 +50,7 @@ struct SetupView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         SecureField("Passwort", text: $password)
-                    }
+                    } header: { Text("Xtream Codes") } footer: { Text(verbatim: "Beispiel für die Server-Adresse: http://server:8080") }
                 } else {
                     Section("M3U") {
                         TextField("M3U-Adresse", text: $m3uURL)
@@ -126,9 +126,14 @@ struct SetupView: View {
                 .buttonStyle(GuevenCardButtonStyle())
             }
             Spacer()
-            Text("Zugang einrichten")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(.white)
+            VStack(spacing: 4) {
+                Text("Zugang einrichten")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                if let hint = missingHint {
+                    Text(hint).font(.callout).foregroundStyle(Color.white.opacity(0.75))
+                }
+            }
             Spacer()
             Button { Task { await save() } } label: {
                 Group {
@@ -167,6 +172,19 @@ struct SetupView: View {
     private var valid: Bool {
         if type == .xtream { return !serverURL.isEmpty && !username.isEmpty && !password.isEmpty && !insecureWarning }
         return !m3uURL.isEmpty && !insecureWarning
+    }
+
+    /// Warum „Speichern“ gesperrt ist – statt einer stummen Abblendung.
+    private var missingHint: String? {
+        guard !isSaving, !valid else { return nil }
+        if insecureWarning { return "HTTP ist gesperrt – erlaube es unter „Sicherheit“ oder nutze https." }
+        var missing: [String] = []
+        if type == .xtream {
+            if serverURL.isEmpty { missing.append("Server") }
+            if username.isEmpty { missing.append("Benutzername") }
+            if password.isEmpty { missing.append("Passwort") }
+        } else if m3uURL.isEmpty { missing.append("M3U-Adresse") }
+        return missing.isEmpty ? nil : "Es fehlen: " + missing.joined(separator: ", ")
     }
 
     private var insecureWarning: Bool {
@@ -216,7 +234,7 @@ struct CountryOnboardingView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Welche Länder möchtest du?")
                             .font(.title.weight(.bold))
-                        Text("Tippe ein Land an, um es ein- oder auszublenden. Ausgeblendete Länder erscheinen nirgends. Das lässt sich später unter Einstellungen → Länderfilter ändern.")
+                        Text("Wähle ein Land aus, um es ein- oder auszublenden. Ausgeblendete Länder erscheinen nirgends. Das lässt sich später unter Einstellungen → Länderfilter ändern.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }

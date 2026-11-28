@@ -152,6 +152,11 @@ struct RootView: View {
                     tab(.more) { NavigationStack { MoreView().rootBack() } }
                 }
                 .environment(\.rootBack, selection == .home ? nil : { selection = .home })
+                #if os(tvOS)
+                .toggleStyle(GuevenToggleStyle())
+                // Studio: Sekundärtext hell genug (≥ 4,5:1 auf #0A0C12), statt des dunklen Systemgrau.
+                .foregroundStyle(.primary, Color.white.opacity(0.72))
+                #endif
                 .onChange(of: selection) { _, newValue in
                     if newValue != .live, playback.isPreviewing { playback.stop() }
                 }

@@ -607,6 +607,25 @@ struct TVStepperButtonStyle: ButtonStyle {
     }
 }
 
+/// Der System-Schalter zeigt je nach Sprache „On/Off", füllt den Fokus gelb-weiß und färbt den Text um.
+/// Eigene Zeile: deutsches „An/Aus", gleiche Studio-Zeile wie überall.
+struct GuevenToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 16) {
+                configuration.label
+                Spacer(minLength: 12)
+                Text(configuration.isOn ? "An" : "Aus")
+                    .font(.headline)
+                    .padding(.horizontal, 18).padding(.vertical, 6)
+                    .background(Color.white.opacity(configuration.isOn ? 0.22 : 0.10), in: Capsule())
+            }
+        }
+        .buttonStyle(TVRowButtonStyle())
+        .accessibilityValue(configuration.isOn ? "An" : "Aus")
+    }
+}
+
 struct TVRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accentPalette) private var accent
@@ -926,7 +945,7 @@ extension View {
     func appSheet<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(tvOS)
         fullScreenCover(isPresented: isPresented) {
-            content().background(Brand.background.ignoresSafeArea())
+            content().background(Brand.background.ignoresSafeArea()).toggleStyle(GuevenToggleStyle())
         }
         #else
         sheet(isPresented: isPresented, content: content)
@@ -936,7 +955,7 @@ extension View {
     func appSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         #if os(tvOS)
         fullScreenCover(item: item) { value in
-            content(value).background(Brand.background.ignoresSafeArea())
+            content(value).background(Brand.background.ignoresSafeArea()).toggleStyle(GuevenToggleStyle())
         }
         #else
         sheet(item: item, content: content)
