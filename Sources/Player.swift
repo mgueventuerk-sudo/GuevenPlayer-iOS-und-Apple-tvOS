@@ -92,6 +92,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var variantIndex = 0 { didSet { if variantIndex != oldValue { activeVariant = variantIndex } } }
     @Published private(set) var activeVariant = 0
     private var hintClearTask: Task<Void, Never>?
+    // Quellen-Failover (Android LiveFailover): unabhängig vom Wächter-Schalter.
+    private var failoverStartedAt = Date()
+    private var failoverPlayedOnce = false
+    private var failoverStallSince: Date?
+    private var failoverRemember = true
     private let pathMonitor = NWPathMonitor()
     private var lastPathSignature = ""
     private var lastPathSatisfied = true
@@ -233,6 +238,50 @@ final class PlaybackManager: NSObject, ObservableObject {
         }
     }
 
+    private func resetFailoverClock() {
+        failoverStartedAt = Date()
+        failoverPlayedOnce = false
+        failoverStallSince = nil
+    }
+
+    /// Android `LiveFailover`: kein Bild nach der Startfrist oder Puffern über der Hängerfrist → nächste Quelle
+    /// (Reihenfolge der Quellenliste, ohne Wiederholung). Ohne Netz wird nicht umgeschaltet.
+    private func failoverTick() {
+        guard let item = currentItem, !item.fallbackStreamURLs.isEmpty, lastPathSatisfied, errorMessage == nil else { return }
+        let now = Date()
+        if !failoverPlayedOnce {
+            if now.timeIntervalSince(failoverStartedAt) > SourceFailover.startTimeout(isLive: item.isLive) {
+                _ = failOver(reason: "Start-Zeitüberschreitung", remember: true)
+            }
+            return
+        }
+        guard isBuffering, isPlaying else { failoverStallSince = nil; return }
+        let since = failoverStallSince ?? now
+        failoverStallSince = since
+        if now.timeIntervalSince(since) > SourceFailover.stallTimeout(isLive: item.isLive) {
+            _ = failOver(reason: "Hänger", remember: false)
+        }
+    }
+
+    /// Wechselt zur nächsten ungetesteten Quelle. false = keine weitere Quelle (normale Fehlerbehandlung folgt).
+    @discardableResult
+    private func failOver(reason: String, remember: Bool) -> Bool {
+        guard let item = currentItem, let next = SourceFailover.nextIndex(current: variantIndex, count: 1 + item.fallbackStreamURLs.count) else { return false }
+        AppLog.shared.log("Player", "Quellenwechsel \(variantIndex + 1) → \(next + 1) (\(reason))")
+        if !remember { failoverRemember = false }
+        variantIndex = next
+        reload(item, variant: next)
+        let label = sourceLabels.indices.contains(next) ? sourceLabels[next] : "Quelle \(next + 1)"
+        recoveryMessage = "Quelle nicht erreichbar – wechsle automatisch zu \(label) …"
+        hintClearTask?.cancel()
+        hintClearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { if self?.errorMessage == nil { self?.recoveryMessage = nil } }
+        }
+        return true
+    }
+
     private func reload(_ item: PlaybackItem, variant: Int) {
         var reloaded = item
         let variants = [item.streamURL] + item.fallbackStreamURLs
@@ -242,6 +291,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         readinessTask?.cancel()
         teardownEngineOnly()
         errorMessage = nil
+        resetFailoverClock()
         start(reloaded)
     }
 
@@ -414,6 +464,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         errorMessage = nil
         recoveryMessage = nil
         variantIndex = 0
+        failoverRemember = true
+        resetFailoverClock()
         autoIntroSkippedKey = nil
         autoAdvanceFired = false
         didReachEnd = false
@@ -435,6 +487,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard let self, !Task.isCancelled else { return }
                 if self.supervisorEnabled, self.currentItem != nil { self.supervisor?.onTick(self.healthSnapshot()) }
+                self.failoverTick()
             }
         }
         start(item)
@@ -584,7 +637,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             isPlaying = true
             errorMessage = nil
             recoveryMessage = nil
-            if var working = currentItem {
+            failoverPlayedOnce = true
+            if failoverRemember, var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
                 store?.recordWorkingStream(working)
@@ -618,7 +672,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .readyToPlay:
             errorMessage = nil
             recoveryMessage = nil
-            if var working = currentItem {
+            failoverPlayedOnce = true
+            if failoverRemember, var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
                 store?.recordWorkingStream(working)
@@ -915,6 +970,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             advanceTransport(item, headers: headers, generation: playbackGeneration, reason: message)
             return
         }
+        if lastPathSatisfied, failOver(reason: message, remember: true) { return }
         if supervisorEnabled {
             supervisor?.onEngineState(state)
             // Ohne eigene Meldung des Wächters (Maßnahme läuft) bleibt die Fehlermeldung leer; sie erscheint erst beim Aufgeben.
@@ -1092,12 +1148,16 @@ struct PlayerView: View {
     @State private var showQuickZap = false
     @State private var sidePanel: PlayerSidePanelKind?
     @State private var lastTransportInteraction = Date.distantPast
+    @State private var zapBanner: ZapBannerInfo?
+    @State private var zapTask: Task<Void, Never>?
+    @State private var bannerHideTask: Task<Void, Never>?
     @FocusState private var transportFocus: PlayerControlFocus?
 
     private var useSystemPlayer: Bool {
         if manager.vlcEngine != nil { return false }
         #if os(tvOS)
-        return true
+        // Live braucht eigene Bedienung (Hoch/Runter = Sender, OK = Overlay); Filme/Serien nutzen den Apple-Player.
+        return manager.currentItem?.isLive != true
         #else
         let isLive = manager.currentItem?.isLive == true
         return (isLive ? store.settings.liveEngine : store.settings.vodEngine) == .system
@@ -1145,8 +1205,8 @@ struct PlayerView: View {
                     .allowsHitTesting(!controlsVisible)
                     .onTapGesture { revealControls() }
                     #if os(tvOS)
-                    .focusable(!controlsVisible)
-                    .onMoveCommand { _ in revealControls() }
+                    .focusable(!controlsVisible && !showQuickZap && sidePanel == nil)
+                    .onMoveCommand { direction in handleMove(direction) }
                     #endif
                 if manager.isBuffering {
                     ProgressView()
@@ -1178,6 +1238,15 @@ struct PlayerView: View {
                     }
                     .zIndex(11)
                     #endif
+                }
+                if let banner = zapBanner, !controlsVisible {
+                    VStack {
+                        Spacer()
+                        ZapBanner(info: banner, store: store)
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .zIndex(9)
                 }
                 if showQuickZap {
                     QuickZapPanel(isPresented: $showQuickZap) { channel in
@@ -1219,7 +1288,7 @@ struct PlayerView: View {
             transportPlayPause()
         }
         #endif
-        .onDisappear { hideTask?.cancel() }
+        .onDisappear { hideTask?.cancel(); zapTask?.cancel(); bannerHideTask?.cancel() }
         .alert("Wiedergabeproblem", isPresented: Binding(get: { manager.errorMessage != nil }, set: { if !$0 { manager.errorMessage = nil } })) {
             Button("Schließen") { manager.errorMessage = nil }
             Button("Erneut versuchen") {
@@ -1231,6 +1300,44 @@ struct PlayerView: View {
     }
 
 
+    private func handleMove(_ direction: MoveCommandDirection) {
+        guard manager.currentItem?.isLive == true else {
+            switch direction {
+            case .left: manager.seek(by: -10); revealControls()
+            case .right: manager.seek(by: 10); revealControls()
+            default: revealControls()
+            }
+            return
+        }
+        switch direction {
+        case .up: zap(-1)
+        case .down: zap(1)
+        case .left: showQuickZap = true
+        default: revealControls()
+        }
+    }
+
+    /// Wie Android: Name und Nummer erscheinen sofort, der Stream startet nach kurzer Pause (schnelles Durchzappen).
+    private func zap(_ delta: Int) {
+        let baseID = zapBanner?.channel.id ?? manager.currentItem?.id
+        guard let baseID, let target = store.zapChannel(from: baseID, delta: delta) else { return }
+        zapBanner = ZapBannerInfo(channel: target.channel, number: target.number)
+        bannerHideTask?.cancel()
+        zapTask?.cancel()
+        let channel = target.channel
+        zapTask = Task {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                store.markChannelWatched(channel)
+                manager.play(store.playbackItem(for: channel))
+            }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { zapBanner = nil }
+        }
+    }
+
     private func transportPlayPause() {
         let now = Date()
         guard now.timeIntervalSince(lastTransportInteraction) > 0.35 else { return }
@@ -1238,6 +1345,20 @@ struct PlayerView: View {
         manager.toggle()
         revealControls()
     }
+
+    #if os(tvOS)
+    private var controlIconFont: Font { .title2 }
+    private var controlTitleFont: Font { .title2.weight(.semibold) }
+    private var controlPad: CGFloat { 22 }
+    private var controlTransportSmall: CGFloat { 84 }
+    private var controlTransportBig: CGFloat { 104 }
+    #else
+    private var controlIconFont: Font { .title3 }
+    private var controlTitleFont: Font { .headline }
+    private var controlPad: CGFloat { 12 }
+    private var controlTransportSmall: CGFloat { 52 }
+    private var controlTransportBig: CGFloat { 64 }
+    #endif
 
     private var controls: some View {
         VStack {
@@ -1254,7 +1375,7 @@ struct PlayerView: View {
                 .focused($transportFocus, equals: .close)
                 VStack(alignment: .leading) {
                     Text(manager.currentItem?.title ?? "")
-                        .font(.headline)
+                        .font(controlTitleFont)
                         .lineLimit(1)
                     if let subtitle = manager.currentItem?.subtitle {
                         Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -1264,8 +1385,8 @@ struct PlayerView: View {
                 HStack(spacing: 8) {
                     Button { fillScreen.toggle() } label: {
                         Image(systemName: fillScreen ? "arrow.down.right.and.arrow.up.left.rectangle" : "arrow.up.left.and.arrow.down.right.rectangle")
-                            .font(.title3)
-                            .padding(12)
+                            .font(controlIconFont)
+                            .padding(controlPad)
                             .background(.black.opacity(0.55), in: Circle())
                     }
                     .accessibilityLabel(fillScreen ? "Vollbildfüllung aus" : "Vollbildfüllung ein")
@@ -1275,8 +1396,8 @@ struct PlayerView: View {
                         }
                     } label: {
                         Image(systemName: "gauge.with.dots.needle.33percent")
-                            .font(.title3)
-                            .padding(12)
+                            .font(controlIconFont)
+                            .padding(controlPad)
                             .background(.black.opacity(0.55), in: Circle())
                     }
                     .accessibilityLabel("Wiedergabegeschwindigkeit")
@@ -1294,7 +1415,7 @@ struct PlayerView: View {
                             }
                         } label: {
                             Image(systemName: "waveform")
-                                .font(.title3)
+                                .font(controlIconFont)
                                 .padding(12)
                                 .background(.black.opacity(0.55), in: Circle())
                         }
@@ -1315,7 +1436,7 @@ struct PlayerView: View {
                             }
                         } label: {
                             Image(systemName: "captions.bubble")
-                                .font(.title3)
+                                .font(controlIconFont)
                                 .padding(12)
                                 .background(.black.opacity(0.55), in: Circle())
                         }
@@ -1328,29 +1449,29 @@ struct PlayerView: View {
                         }
                     } label: {
                         Image(systemName: manager.sleepTimerEnd == nil ? "moon" : "moon.fill")
-                            .font(.title3)
-                            .padding(12)
+                            .font(controlIconFont)
+                            .padding(controlPad)
                             .background(.black.opacity(0.55), in: Circle())
                     }
                     .accessibilityLabel("Sleep-Timer")
                     Button { showQuickZap.toggle() } label: {
                         Image(systemName: "bolt.fill")
-                            .font(.title3)
-                            .padding(12)
+                            .font(controlIconFont)
+                            .padding(controlPad)
                             .background(.black.opacity(0.55), in: Circle())
                     }
                     .accessibilityLabel("Quick Zap")
                     Button { sidePanel = .sources } label: {
                         Image(systemName: "list.bullet.rectangle")
-                            .font(.title3)
-                            .padding(12)
+                            .font(controlIconFont)
+                            .padding(controlPad)
                             .background(.black.opacity(0.55), in: Circle())
                     }
                     .accessibilityLabel("Quellen")
                     Button { sidePanel = .info } label: {
                         Image(systemName: "info.circle")
-                            .font(.title3)
-                            .padding(12)
+                            .font(controlIconFont)
+                            .padding(controlPad)
                             .background(.black.opacity(0.55), in: Circle())
                     }
                     .accessibilityLabel("Streaminfo")
@@ -1358,7 +1479,7 @@ struct PlayerView: View {
                     if manager.pictureInPicturePossible {
                         Button { manager.togglePictureInPicture() } label: {
                             Image(systemName: "pip.enter")
-                                .font(.title3)
+                                .font(controlIconFont)
                                 .padding(12)
                                 .background(.black.opacity(0.55), in: Circle())
                         }
@@ -1390,23 +1511,23 @@ struct PlayerView: View {
                     }
                 }
                 HStack(spacing: 24) {
-                    PlayerTransportButton(systemImage: "gobackward.15", label: "15 Sekunden zurück", size: 52) {
+                    PlayerTransportButton(systemImage: "gobackward.15", label: "15 Sekunden zurück", size: controlTransportSmall) {
                         manager.seek(by: -15)
                         revealControls()
                     }
                     .focused($transportFocus, equals: .back15)
                     if manager.isPlaying {
-                        PlayerTransportButton(systemImage: "pause.fill", label: "Wiedergabe pausieren", size: 64) {
+                        PlayerTransportButton(systemImage: "pause.fill", label: "Wiedergabe pausieren", size: controlTransportBig) {
                             transportPlayPause()
                         }
                         .focused($transportFocus, equals: .playPause)
                     } else {
-                        PlayerTransportButton(systemImage: "play.fill", label: "Wiedergabe fortsetzen", size: 64) {
+                        PlayerTransportButton(systemImage: "play.fill", label: "Wiedergabe fortsetzen", size: controlTransportBig) {
                             transportPlayPause()
                         }
                         .focused($transportFocus, equals: .playPause)
                     }
-                    PlayerTransportButton(systemImage: "goforward.15", label: "15 Sekunden vor", size: 52) {
+                    PlayerTransportButton(systemImage: "goforward.15", label: "15 Sekunden vor", size: controlTransportSmall) {
                         manager.seek(by: 15)
                         revealControls()
                     }
@@ -1466,6 +1587,57 @@ struct PlayerView: View {
     }
 }
 
+
+struct ZapBannerInfo: Equatable {
+    let channel: Channel
+    let number: Int
+}
+
+/// Sender-Banner beim Zappen (Nummer, Logo, Name, Jetzt/Danach mit Fortschritt) – für den Blick aus 3 m ausgelegt.
+struct ZapBanner: View {
+    let info: ZapBannerInfo
+    let store: AppStore
+    @Environment(\.accentPalette) private var accent
+
+    var body: some View {
+        let epg = store.nowNext(for: info.channel)
+        HStack(spacing: 28) {
+            Text("\(info.number)")
+                .font(.system(size: 64, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(accent.primary)
+                .frame(minWidth: 120)
+            LogoImage(urlString: info.channel.logoURL, size: 96)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(info.channel.name).font(.title.weight(.bold)).lineLimit(1)
+                if let now = epg.now {
+                    Text("Jetzt: \(now.title)").font(.title3).lineLimit(1)
+                    ProgressView(value: min(max(Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1), 0), 1))
+                        .tint(accent.primary)
+                }
+                if let next = epg.next {
+                    Text("Danach: \(next.title)").font(.headline).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 48)
+        .padding(.vertical, 28)
+        .frame(maxWidth: .infinity)
+        .background(.linearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+    }
+}
+
+enum SourceFailover {
+    /// Wie Android `LiveFailover`: 3 s Live, 8 s Film/Serie (Start und Hänger).
+    static func startTimeout(isLive: Bool) -> TimeInterval { isLive ? 3 : 8 }
+    static func stallTimeout(isLive: Bool) -> TimeInterval { isLive ? 3 : 8 }
+
+    /// Nächste Quelle in Listenreihenfolge, ohne Umbruch (Android `nextSourceIndex`).
+    static func nextIndex(current: Int, count: Int) -> Int? {
+        current + 1 < count ? current + 1 : nil
+    }
+}
 
 enum PlayerSidePanelKind { case sources, info }
 
@@ -1551,6 +1723,18 @@ struct QuickZapPanel: View {
     @Binding var isPresented: Bool
     let playChannel: (Channel) -> Void
 
+    #if os(tvOS)
+    private var quickWidth: CGFloat { 760 }
+    private var quickLogo: CGFloat { 72 }
+    private var quickFont: Font { .title3 }
+    private var quickSubFont: Font { .callout }
+    #else
+    private var quickWidth: CGFloat { 390 }
+    private var quickLogo: CGFloat { 38 }
+    private var quickFont: Font { .caption }
+    private var quickSubFont: Font { .caption2 }
+    #endif
+
     var body: some View {
         HStack {
             Spacer()
@@ -1571,13 +1755,13 @@ struct QuickZapPanel: View {
                                 isPresented = false
                             } label: {
                                 HStack(spacing: 9) {
-                                    LogoImage(urlString: channel.logoURL, size: 38)
+                                    LogoImage(urlString: channel.logoURL, size: quickLogo)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(channel.name)
-                                            .font(.caption.weight(.semibold))
+                                            .font(quickFont.weight(.semibold))
                                             .lineLimit(1)
                                         if let now = store.nowNext(for: channel).now {
-                                            Text(now.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(now.title).font(quickSubFont).foregroundStyle(.secondary).lineLimit(1)
                                         }
                                     }
                                     Spacer()
@@ -1595,7 +1779,7 @@ struct QuickZapPanel: View {
                     .padding([.horizontal, .bottom])
                 }
             }
-            .frame(width: 390)
+            .frame(width: quickWidth)
             .frame(maxHeight: .infinity)
             .background(.black.opacity(0.9))
         }

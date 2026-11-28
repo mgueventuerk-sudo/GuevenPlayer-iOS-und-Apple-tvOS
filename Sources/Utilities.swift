@@ -590,3 +590,47 @@ extension Array {
         return keyed.map(\.row)
     }
 }
+
+
+/// Länderfilter: Pseudo-Eintrag für alle Gruppen/Inhalte, denen kein Land zugeordnet werden kann („Sonstige Länder“).
+enum CountryFilter {
+    static let other = "OTHER"
+}
+
+enum ZapOrder {
+    /// Zielindex beim Zappen mit Umbruch; nil bei leerer/einelementiger Liste oder unbekanntem Sender.
+    static func target(ids: [String], current: String, delta: Int) -> Int? {
+        guard ids.count > 1, let index = ids.firstIndex(of: current) else { return nil }
+        let n = ids.count
+        return ((index + delta) % n + n) % n
+    }
+}
+
+/// Saubere Namen und native Qualität (SD/HD/FHD/4K) für Sender, Filme und Serien.
+enum NameCleaning {
+    struct Result: Sendable {
+        let name: String
+        /// Rohname, nur wenn er vom bereinigten abweicht (Länderhinweis und Zusammenführung brauchen ihn).
+        let original: String?
+        /// Genau eine native Auflösung ("8K", "4K", "FHD", "HD", "SD") oder nil.
+        let resolution: String?
+    }
+
+    static func clean(_ raw: String) -> Result {
+        let info = MediaTitle.parse(raw)
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Result(name: info.title, original: info.title == trimmed ? nil : raw, resolution: info.resolution)
+    }
+
+    /// Alte Speicherstände: Kürzel wie "UHD"/"HEVC" auf eine Auflösung abbilden.
+    static func resolution(fromStored badge: String?) -> String? {
+        switch badge?.uppercased() {
+        case "8K": return "8K"
+        case "4K", "UHD": return "4K"
+        case "FHD", "FULLHD": return "FHD"
+        case "HD": return "HD"
+        case "SD": return "SD"
+        default: return nil
+        }
+    }
+}

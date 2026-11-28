@@ -426,7 +426,7 @@ struct ChannelCard: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                BadgeRow(badges: channel.name.qualityBadges)
+                BadgeRow(badges: channel.qualityBadges)
             }
             .padding(PlatformLayout.posterWidth > 150 ? 14 : 10)
             .frame(width: PlatformLayout.channelCardWidth, height: PlatformLayout.channelCardHeight, alignment: .topLeading)

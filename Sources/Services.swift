@@ -217,10 +217,11 @@ struct M3UImportBuilder {
         let kind = M3uClassifier.classify(entry: entry, extension: M3uClassifier.fileExtension(entry.url))
         switch kind {
         case .live:
+            let cleanedName = NameCleaning.clean(entry.name)
             channels.append(Channel(
                 id: "\(accountID.uuidString):L:\(stableHash(entry.url, entry.name))",
                 accountID: accountID,
-                name: entry.name,
+                name: cleanedName.name,
                 originalName: entry.name,
                 logoURL: entry.logo,
                 streamURL: storedEntryURL,
@@ -231,14 +232,15 @@ struct M3UImportBuilder {
                 catchupSource: entry.catchupSource,
                 headers: entry.headers,
                 groupKey: entry.name.normalizedChannelGroupKey,
-                quality: entry.name.qualityBadges.first,
+                quality: cleanedName.resolution,
                 listPosition: channels.count
             ))
         case .movie:
+            let cleanedName = NameCleaning.clean(entry.name)
             movies.append(Movie(
                 id: "\(accountID.uuidString):M:\(stableHash(entry.url))",
                 accountID: accountID,
-                name: entry.name,
+                name: cleanedName.name,
                 posterURL: entry.logo,
                 backdropURL: nil,
                 rating: nil,
@@ -248,8 +250,9 @@ struct M3UImportBuilder {
                 durationSec: nil,
                 remoteID: "",
                 categoryID: categoryID(for: .movie, group: entry.group),
-                badges: entry.name.qualityBadges,
-                headers: entry.headers
+                badges: cleanedName.resolution.map { [$0] } ?? [],
+                headers: entry.headers,
+                originalName: cleanedName.original
             ))
         case .series:
             let info = M3uClassifier.seriesInfo(entry.name) ?? M3uSeriesInfo(seriesName: entry.name, season: 1, episode: episodeRows.count + 1)
@@ -257,10 +260,13 @@ struct M3UImportBuilder {
             let seriesID = seriesIDs[seriesLookup] ?? "\(accountID.uuidString):S:\(stableHash(entry.group, info.seriesName))"
             if seriesIDs[seriesLookup] == nil {
                 seriesIDs[seriesLookup] = seriesID
+                let cleanedSeries = NameCleaning.clean(entry.name)
+                let cleanedSeriesName = NameCleaning.clean(info.seriesName)
                 seriesRows.append(Series(
                     id: seriesID,
                     accountID: accountID,
-                    name: info.seriesName,
+                    name: cleanedSeriesName.name,
+                    originalName: cleanedSeriesName.original,
                     posterURL: entry.logo,
                     backdropURL: nil,
                     rating: nil,
@@ -268,7 +274,7 @@ struct M3UImportBuilder {
                     plot: nil,
                     remoteID: "",
                     categoryID: categoryID(for: .series, group: entry.group),
-                    badges: entry.name.qualityBadges
+                    badges: cleanedSeries.resolution.map { [$0] } ?? []
                 ))
             }
             episodeRows.append(Episode(
@@ -383,10 +389,11 @@ final class XtreamService: @unchecked Sendable {
                 let id = stringValue(row["stream_id"])
                 let name = stringValue(row["name"])
                 let category = stringValue(row["category_id"])
+                let cleanedName = NameCleaning.clean(name)
                 return Channel(
                     id: "\(account.id.uuidString):live:\(id)",
                     accountID: account.id,
-                    name: name,
+                    name: cleanedName.name,
                     originalName: name,
                     logoURL: nonEmpty(stringValue(row["stream_icon"])),
                     streamURL: "xt://\(account.id.uuidString)/live/\(id).ts",
@@ -394,7 +401,7 @@ final class XtreamService: @unchecked Sendable {
                     epgKey: stringValue(row["epg_channel_id"]),
                     catchupDays: intValue(row["tv_archive_duration"]) ?? 0,
                     groupKey: name.normalizedChannelGroupKey,
-                    quality: name.qualityBadges.first,
+                    quality: cleanedName.resolution,
                     listPosition: index
                 )
             }
@@ -413,10 +420,11 @@ final class XtreamService: @unchecked Sendable {
                 let id = stringValue(row["stream_id"])
                 let ext = nonEmpty(stringValue(row["container_extension"])) ?? "mp4"
                 let name = stringValue(row["name"])
+                let cleanedName = NameCleaning.clean(name)
                 return Movie(
                     id: "\(account.id.uuidString):movie:\(id)",
                     accountID: account.id,
-                    name: name,
+                    name: cleanedName.name,
                     posterURL: nonEmpty(stringValue(row["stream_icon"])),
                     backdropURL: nil,
                     rating: doubleValue(row["rating"]),
@@ -426,7 +434,8 @@ final class XtreamService: @unchecked Sendable {
                     durationSec: nil,
                     remoteID: id,
                     categoryID: "\(account.id.uuidString):movie.\(stringValue(row["category_id"]))",
-                    badges: name.qualityBadges
+                    badges: cleanedName.resolution.map { [$0] } ?? [],
+                    originalName: cleanedName.original
                 )
             }
         } catch { warnings.append("Filme konnten nicht geladen werden"); failed.insert(.movie) }
@@ -443,10 +452,12 @@ final class XtreamService: @unchecked Sendable {
             series = rows.map { row in
                 let id = stringValue(row["series_id"])
                 let name = stringValue(row["name"])
+                let cleanedName = NameCleaning.clean(name)
                 return Series(
                     id: "\(account.id.uuidString):series:\(id)",
                     accountID: account.id,
-                    name: name,
+                    name: cleanedName.name,
+                    originalName: cleanedName.original,
                     posterURL: nonEmpty(stringValue(row["cover"])),
                     backdropURL: nonEmpty(stringValue(row["backdrop_path"])),
                     rating: doubleValue(row["rating"]),
@@ -454,7 +465,7 @@ final class XtreamService: @unchecked Sendable {
                     plot: nonEmpty(stringValue(row["plot"])),
                     remoteID: id,
                     categoryID: "\(account.id.uuidString):series.\(stringValue(row["category_id"]))",
-                    badges: name.qualityBadges
+                    badges: cleanedName.resolution.map { [$0] } ?? []
                 )
             }
         } catch { warnings.append("Serien konnten nicht geladen werden"); failed.insert(.series) }

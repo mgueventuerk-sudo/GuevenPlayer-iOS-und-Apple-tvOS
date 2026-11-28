@@ -102,3 +102,8 @@ Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek u
 - Trailer: Android bettet YouTube per WebView ein; tvOS hat kein WebKit. Neu: TMDB liefert den YouTube-Schlüssel (nur echter Trailer, DE bevorzugt, wie Android), ein vom Nutzer eingetragener Invidious-Server (https) liefert eine MP4-Mischspur, AVPlayer spielt sie. Ohne Server-Eintrag kein Trailer-Knopf. Abhängig von der Verfügbarkeit des Servers; öffentliche Instanzen sind oft instabil. Nicht auf einem Gerät geprüft.
 - EPG: Datumsumrechnung ohne DateFormatter und nur für Treffer; 150 000 Sendungen im CI-Simulator 38,4 s → 1,4 s.
 - Speicher: 180 000 Sender belegen ca. 64 MB (CI-Simulator).
+
+## Nachtrag 9 (v1.8.0)
+- Länderfilter: Eintrag „Sonstige Länder“ (Code `OTHER`) blendet Gruppen/Inhalte ohne erkanntes Land aus (Listen und optional Import).
+- tvOS Live: eigener Player statt Apple-Player; Hoch/Runter = Sender (Android `LiveSession.zap`, Umbruch, Reihenfolge = zuletzt geöffnete Liste), Links = Quick Zap, OK/Rechts = Overlay, Sender-Banner mit Jetzt/Danach, 450 ms Entprellung. Filme/Serien bleiben im Apple-Player (Scrubbing, Tonspuren, Untertitel nativ).
+- tvOS UI: große Schrift fest (xxxLarge), breitere Seitenleiste/Vorschau, größere Zeilen. Nicht auf echtem Apple TV geprüft.

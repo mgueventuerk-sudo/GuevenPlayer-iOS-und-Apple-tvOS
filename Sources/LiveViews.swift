@@ -165,9 +165,9 @@ struct LiveView: View {
 
 #if os(tvOS)
     private var tvLiveLayout: some View {
-        HStack(alignment: .top, spacing: 24) {
+        HStack(alignment: .top, spacing: 28) {
             tvLiveSidebar
-                .frame(width: 320)
+                .frame(width: 520)
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("\(filteredChannels.count) Sender")
@@ -216,10 +216,10 @@ struct LiveView: View {
             }
             .frame(maxWidth: .infinity)
             tvLivePreview
-                .frame(width: 500)
+                .frame(width: 640)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 18)
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
         .onChange(of: focusedChannelID) { _, newValue in
             if let newValue { schedulePreview(channelID: newValue) }
         }
@@ -293,6 +293,8 @@ struct LiveView: View {
                     } label: {
                         HStack {
                             Label(category.name, systemImage: category.locked ? "lock" : "folder")
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
                             Spacer()
                         }
                     }
@@ -300,6 +302,7 @@ struct LiveView: View {
                 }
             }
             .padding(8)
+            .font(.title3.weight(.semibold))
         }
         .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
@@ -385,8 +388,8 @@ struct LiveView: View {
                 Text("\(number)")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
-                LogoImage(urlString: channel.logoURL, size: 52)
+                    .frame(width: 64, alignment: .trailing)
+                LogoImage(urlString: channel.logoURL, size: 68)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(channel.name).font(.headline).lineLimit(1)
@@ -401,7 +404,7 @@ struct LiveView: View {
                     }
                 }
                 Spacer()
-                BadgeRow(badges: channel.name.qualityBadges)
+                BadgeRow(badges: channel.qualityBadges)
             }
         }
     }
@@ -544,6 +547,7 @@ struct LiveView: View {
 
     private func play(_ channel: Channel) {
         store.markChannelWatched(channel)
+        store.zapIDs = filteredChannels.map(\.id)
         let item = store.playbackItem(for: channel)
         if player.hasActivePlayback(for: item) {
             player.presentCurrentPlayback()
@@ -619,7 +623,7 @@ struct ChannelRow: View {
                 }
             }
             Spacer()
-            BadgeRow(badges: channel.name.qualityBadges)
+            BadgeRow(badges: channel.qualityBadges)
         }
         .padding(.vertical, 4)
     }

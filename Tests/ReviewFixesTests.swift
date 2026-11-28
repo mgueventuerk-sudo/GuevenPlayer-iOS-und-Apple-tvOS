@@ -405,3 +405,68 @@ final class EmptyListActionTests: XCTestCase {
         XCTAssertEqual(store.emptyListAction?.title, "Zugang aktualisieren")
     }
 }
+
+final class ZapAndOtherCountryTests: XCTestCase {
+    func testZapWrapsBothWays() {
+        let ids = ["a", "b", "c"]
+        XCTAssertEqual(ZapOrder.target(ids: ids, current: "c", delta: 1), 0)
+        XCTAssertEqual(ZapOrder.target(ids: ids, current: "a", delta: -1), 2)
+        XCTAssertEqual(ZapOrder.target(ids: ids, current: "b", delta: 1), 2)
+    }
+
+    func testZapRejectsDegenerateLists() {
+        XCTAssertNil(ZapOrder.target(ids: [], current: "a", delta: 1))
+        XCTAssertNil(ZapOrder.target(ids: ["a"], current: "a", delta: 1))
+        XCTAssertNil(ZapOrder.target(ids: ["a", "b"], current: "x", delta: 1))
+    }
+
+    func testOtherCodeIsNotARealCountry() {
+        XCTAssertNil("Irgendwas Unbekanntes XYZ".countryHint)
+        XCTAssertEqual(CountryFilter.other, "OTHER")
+    }
+}
+
+final class NameCleaningTests: XCTestCase {
+    func testChannelQualityTagsRemovedAndResolutionKept() {
+        for (raw, name, res) in [("TRT 1 FHD", "TRT 1", "FHD"), ("TRT 1 HD", "TRT 1", "HD"), ("TRT 1 4K", "TRT 1", "4K"), ("DE: ZDF UHD", "ZDF", "4K"), ("Das Erste SD", "Das Erste", "SD")] {
+            let r = NameCleaning.clean(raw)
+            XCTAssertEqual(r.name, name, raw)
+            XCTAssertEqual(r.resolution, res, raw)
+        }
+    }
+
+    func testMovieTitleKeepsRealWordsAndYearIsNotInName() {
+        let r = NameCleaning.clean("Avatar (2009) [4K] [HEVC]")
+        XCTAssertEqual(r.name, "Avatar")
+        XCTAssertEqual(r.resolution, "4K")
+        XCTAssertEqual(NameCleaning.clean("Rawhide").name, "Rawhide")
+        XCTAssertNil(NameCleaning.clean("Rawhide").resolution)
+    }
+
+    func testChannelBadgesShowOnlyNativeResolution() {
+        let c = Channel(id: "1", accountID: UUID(), name: "TRT 1", originalName: "TRT 1 FHD HEVC", logoURL: nil, streamURL: "", categoryID: "c", epgKey: "")
+        XCTAssertEqual(c.qualityBadges, ["FHD"])
+        XCTAssertEqual(c.rawName, "TRT 1 FHD HEVC")
+    }
+
+    func testOriginalKeptOnlyWhenDifferent() {
+        XCTAssertNil(NameCleaning.clean("Tatort").original)
+        XCTAssertEqual(NameCleaning.clean("Tatort HD").original, "Tatort HD")
+    }
+}
+
+final class SourceFailoverTests: XCTestCase {
+    func testNextIndexWalksListOnceWithoutWrap() {
+        XCTAssertEqual(SourceFailover.nextIndex(current: 0, count: 3), 1)
+        XCTAssertEqual(SourceFailover.nextIndex(current: 1, count: 3), 2)
+        XCTAssertNil(SourceFailover.nextIndex(current: 2, count: 3))
+        XCTAssertNil(SourceFailover.nextIndex(current: 0, count: 1))
+    }
+
+    func testTimeoutsMatchAndroid() {
+        XCTAssertEqual(SourceFailover.startTimeout(isLive: true), 3)
+        XCTAssertEqual(SourceFailover.stallTimeout(isLive: true), 3)
+        XCTAssertEqual(SourceFailover.startTimeout(isLive: false), 8)
+        XCTAssertEqual(SourceFailover.stallTimeout(isLive: false), 8)
+    }
+}
