@@ -373,3 +373,14 @@ final class CountryDetectorTests: XCTestCase {
         XCTAssertEqual(groups.map(\.id), ["de"])
     }
 }
+
+final class CountryDetectPerfTests: XCTestCase {
+    func testDetect180kNames() {
+        let names = (0..<180_000).map { i in i % 2 == 0 ? "Kanal \(i) HD Sport" : "DE | Kanal \(i)" }
+        let t0 = Date()
+        var hits = 0
+        for n in names where CountryDetector.detect(n) != nil { hits += 1 }
+        print("STRESS detect180k=\(Date().timeIntervalSince(t0))s hits=\(hits)")
+        XCTAssertEqual(hits, 90_000)
+    }
+}

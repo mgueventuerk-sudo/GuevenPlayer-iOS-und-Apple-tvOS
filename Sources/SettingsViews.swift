@@ -497,8 +497,8 @@ struct CountryFilterView: View {
         var counts: [String: Int] = [:]
         for category in store.categories { if let code = category.name.countryHint { counts[code, default: 0] += 1 } }
         for code in store.settings.hiddenCountries where counts[code] == nil { counts[code] = 0 }
-        let codes = counts.isEmpty ? CountryDetector.countries.map(\.code) : counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
-        return codes.map { CountryOption(code: $0, name: CountryDetector.label(for: $0), flag: Self.flag($0)) }
+        let codes = counts.isEmpty ? CountryDetector.countryList.map(\.0) : counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+        return codes.map { CountryOption(code: $0, name: CountryDetector.info($0).label, flag: Self.flag($0)) }
     }
 
     private static func flag(_ code: String) -> String {
