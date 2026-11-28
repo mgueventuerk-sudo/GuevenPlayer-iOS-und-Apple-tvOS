@@ -291,7 +291,11 @@ final class AppStore: ObservableObject {
     private var epgIndexTask: Task<Void, Never>?
     private var normalizedTextCache: [String: String] = [:]
 
+    /// Während reiner Verlaufs-Schreibzugriffe (zuletzt gesehen) bleiben die gefilterten Listen gültig.
+    private var holdCacheInvalidation = false
+
     private func invalidateDerivedCaches() {
+        if holdCacheInvalidation { return }
         derivedRevision += 1
         visibleChannelsCache = nil
         visibleMoviesCache = nil
@@ -1256,6 +1260,13 @@ final class AppStore: ObservableObject {
         return Array(ordered.prefix(limit))
     }
 
+    /// Zeilen für ein Zeitfenster (Android: GuideViewModel.loadPrograms je Fenster).
+    func guideRows(channels: [Channel], from: Date, to: Date) -> [(channel: Channel, programs: [EpgProgram])] {
+        channels.map { channel in
+            (channel, epgRows(for: channel).filter { $0.end > from && $0.start < to })
+        }
+    }
+
     func guideRows(for date: Date = Date(), limit: Int? = nil) -> [(channel: Channel, programs: [EpgProgram])] {
         let dayStart = Calendar.current.startOfDay(for: date)
         let dayEnd = Calendar.current.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
@@ -1369,10 +1380,17 @@ final class AppStore: ObservableObject {
 
     func markChannelWatched(_ channel: Channel) {
         guard !settings.noHistory else { return }
+        holdCacheInvalidation = true
+        defer { holdCacheInvalidation = false }
         settings.lastChannelID = channel.id
         settings.lastChannelCategoryID = channel.categoryID
+        let now = Date()
         if let index = channels.firstIndex(where: { $0.id == channel.id }) {
-            channels[index].lastWatchedAt = Date()
+            channels[index].lastWatchedAt = now
+        }
+        if var cached = visibleChannelsCache, let i = cached.firstIndex(where: { $0.id == channel.id }) {
+            cached[i].lastWatchedAt = now
+            visibleChannelsCache = cached
         }
         watchCounts[channel.id, default: 0] += 1
         save([.settings, .channels, .watchCounts])
