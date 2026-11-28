@@ -11,7 +11,7 @@ final class LocalHTTPServer: @unchecked Sendable {
     private static let tokenAlphabet = Array("abcdefghjkmnpqrstuvwxyz23456789")
 
     let token: String
-    private let maxBody: Int
+    private let maxBody: @Sendable (String) -> Int
     private let deadline: TimeInterval
     private let queue = DispatchQueue(label: "gueven.localhttp")
     private let lock = NSLock()
@@ -21,7 +21,8 @@ final class LocalHTTPServer: @unchecked Sendable {
     private var ownAddress: [UInt8]?
     private var handler: Handler?
 
-    init(maxBody: Int = 16 * 1024, deadline: TimeInterval = 20) {
+    /// `maxBody`: Obergrenze je Pfad (nur die Wiederherstellung darf groß sein).
+    init(maxBody: @escaping @Sendable (String) -> Int = { _ in 16 * 1024 }, deadline: TimeInterval = 20) {
         self.maxBody = maxBody
         self.deadline = deadline
         var rng = SystemRandomNumberGenerator()

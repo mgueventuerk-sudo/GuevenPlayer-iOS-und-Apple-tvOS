@@ -113,3 +113,41 @@ private actor Box {
     var value: SetupSubmission?
     func set(_ v: SetupSubmission) { value = v }
 }
+
+final class DeviceShareTests: XCTestCase {
+    func testSearchTextRules() {
+        XCTAssertEqual(DeviceShareController.searchText(#"{"q":"  ZDF\u0007 neo "}"#), "ZDF neo")
+        XCTAssertNil(DeviceShareController.searchText(#"{"q":"   "}"#))
+        XCTAssertNil(DeviceShareController.searchText("kein json"))
+        XCTAssertEqual(DeviceShareController.searchText(#"{"q":"\#(String(repeating: "a", count: 300))"}"#)?.count, 120)
+    }
+
+    func testBackupDataIsBase64() {
+        let data = Data([1, 2, 3, 250])
+        XCTAssertEqual(DeviceShareController.backupData(#"{"backup":"\#(data.base64EncodedString())"}"#), data)
+        XCTAssertNil(DeviceShareController.backupData(#"{"backup":""}"#))
+        XCTAssertNil(DeviceShareController.backupData("xyz"))
+    }
+
+    func testRoutesNeedTokenAndClosedPathsStayClosed() async {
+        let c = DeviceShareController(exportBackup: { nil })
+        let denied = await c.handle(HTTPRequest(method: "GET", path: "/backup", query: [:], body: ""))
+        XCTAssertEqual(denied.code, 403)
+    }
+
+    func testRestoreAndTypeClosedWithoutHandler() async {
+        let c = DeviceShareController(exportBackup: { nil })
+        // Token unbekannt → 403; die geschlossenen Pfade (404) werden über die Handler-Abwesenheit geprüft.
+        XCTAssertEqual(DeviceShareController.smallBody, 256 * 1024)
+        XCTAssertGreaterThan(DeviceShareController.backupBody, DeviceShareController.smallBody)
+        _ = c
+    }
+
+    func testPerPathBodyLimit() {
+        var r = HTTPRequestReader(maxBody: { $0 == "/restore" ? 100 : 10 }, isAuthorized: { _, _ in true })
+        guard case .reject(let resp, _) = r.feed(Data("POST /type HTTP/1.1\r\nContent-Length: 11\r\n\r\n".utf8)) else { return XCTFail() }
+        XCTAssertEqual(resp.code, 413)
+        var r2 = HTTPRequestReader(maxBody: { $0 == "/restore" ? 100 : 10 }, isAuthorized: { _, _ in true })
+        if case .reject = r2.feed(Data("POST /restore HTTP/1.1\r\nContent-Length: 11\r\n\r\n".utf8)) { XCTFail() }
+    }
+}

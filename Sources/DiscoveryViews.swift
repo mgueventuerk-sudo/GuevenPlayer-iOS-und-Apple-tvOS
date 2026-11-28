@@ -7,6 +7,7 @@ struct SearchView: View {
     @State private var debouncedQuery = ""
     @State private var selectedType: ContentType?
     @State private var openedSeries: Series?
+    @State private var showPhoneTyping = false
 
     var body: some View {
         List {
@@ -22,6 +23,9 @@ struct SearchView: View {
                             .buttonStyle(GuevenCardButtonStyle())
                             .foregroundStyle(.secondary)
                     }
+                    Button { showPhoneTyping = true } label: { Image(systemName: "iphone.and.arrow.forward") }
+                        .buttonStyle(GuevenCardButtonStyle())
+                        .accessibilityLabel("Mit Handy tippen")
                 }
             }
             if debouncedQuery.count < 2 {
@@ -58,6 +62,12 @@ struct SearchView: View {
         }
         .navigationTitle("Suche")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { VoiceSearchButton(query: $query) } }
+        .sheet(isPresented: $showPhoneTyping) {
+            PhoneTypeView { text in
+                query = text
+                showPhoneTyping = false
+            }
+        }
         .sheet(item: $openedSeries) { series in
             NavigationStack { SeriesDetailView(series: series) }
         }

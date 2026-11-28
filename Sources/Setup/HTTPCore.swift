@@ -63,16 +63,20 @@ struct HTTPRequestReader: Sendable {
     static let maxHeaderBytes = 16 * 1024
     static let maxLineBytes = 8 * 1024
 
-    let maxBody: Int
+    let maxBody: @Sendable (_ path: String) -> Int
     let isAuthorized: @Sendable (_ path: String, _ query: [String: String]) -> Bool
     private var buffer = Data()
     private var line: (method: String, path: String, query: [String: String])?
     private var contentLength: Int?
     private var bodyStart = 0
 
-    init(maxBody: Int, isAuthorized: @escaping @Sendable (String, [String: String]) -> Bool) {
+    init(maxBody: @escaping @Sendable (String) -> Int, isAuthorized: @escaping @Sendable (String, [String: String]) -> Bool) {
         self.maxBody = maxBody
         self.isAuthorized = isAuthorized
+    }
+
+    init(maxBody: Int, isAuthorized: @escaping @Sendable (String, [String: String]) -> Bool) {
+        self.init(maxBody: { _ in maxBody }, isAuthorized: isAuthorized)
     }
 
     static func denied() -> HTTPResponse { .html(403, "<h1>Abgelehnt</h1><p>Bitte den QR-Code am Fernseher erneut scannen.</p>") }
@@ -105,7 +109,7 @@ struct HTTPRequestReader: Sendable {
                 length = parseContentLength(String(header.dropFirst("content-length:".count)))
             }
             // Zu groß: ablehnen statt abschneiden – ein abgeschnittenes Backup darf nie beim Handler ankommen.
-            if length > maxBody { return .reject(.html(413, "<h1>Zu groß</h1><p>Die Datei ist zu groß für den Fernseher.</p>"), authFailure: false) }
+            if length > maxBody(line?.path ?? "/") { return .reject(.html(413, "<h1>Zu groß</h1><p>Die Datei ist zu groß für den Fernseher.</p>"), authFailure: false) }
             contentLength = length
             bodyStart = end.upperBound
         }

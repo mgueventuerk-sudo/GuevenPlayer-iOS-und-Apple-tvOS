@@ -5,6 +5,8 @@ struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var showPINSetup = false
     @State private var showBackup = false
+    @State private var showPhoneBackup = false
+    @State private var showPhoneRestore = false
     @State private var showRestore = false
 
     var body: some View {
@@ -80,6 +82,15 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            #if os(tvOS)
+            Section("Sicherung") {
+                Button("Sicherung aufs Handy laden") { showPhoneBackup = true }
+                Button("Sicherung vom Handy wiederherstellen") { showPhoneRestore = true }
+                Text("Das Handy holt bzw. liefert die verschlüsselte Datei im selben WLAN; das Kennwort gibst du nur am Fernseher ein.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            #endif
             #if os(iOS)
             Section("Sicherung") {
                 Button("Verschlüsselte Sicherung erstellen") { showBackup = true }
@@ -116,6 +127,10 @@ struct SettingsView: View {
         #endif
         .onChange(of: store.settings) { _, _ in store.save([.settings]) }
         .sheet(isPresented: $showPINSetup) { PINSetupView() }
+        #if os(tvOS)
+        .sheet(isPresented: $showPhoneBackup) { PhoneBackupView() }
+        .sheet(isPresented: $showPhoneRestore) { PhoneRestoreView() }
+        #endif
         #if os(iOS)
         .sheet(isPresented: $showBackup) { BackupExportView() }
         .sheet(isPresented: $showRestore) { BackupImportView() }
@@ -445,7 +460,7 @@ struct DeviationsView: View {
                 deviation("Screenshot-Schutz", "Vollständiger Screenshot-Schutz ist auf iOS nicht zuverlässig erzwingbar.")
                 deviation("Picture-in-Picture", "Systemweites PiP ist auf iOS über AVPictureInPictureController integriert, sofern das Gerät und die signierte Installation es zulassen; auf tvOS steht diese iOS-Funktion nicht zur Verfügung.")
                 deviation("HTTP-Streams", "HTTP bleibt nur für ausdrücklich freigegebene Zugänge aktiviert. Wegen dynamischer IPTV-Server muss ATS global geöffnet werden; HTTPS ist weiterhin die sichere Empfehlung.")
-                deviation("Backups auf tvOS", "tvOS stellt keine iOS-Datei-/Teilen-Picker bereit; verschlüsselte Backups sind daher aktuell auf iPhone und iPad verfügbar und auf tvOS bewusst ausgeblendet.")
+                deviation("Backups auf tvOS", "tvOS hat keinen Datei-/Teilen-Dialog. Die Sicherung läuft deshalb über das Handy im selben WLAN (wie bei Android): Der Fernseher stellt die verschlüsselte Datei bereit bzw. nimmt sie an, das Kennwort wird nur am Fernseher eingegeben.")
             }
             Section("Umgesetzte Kernfunktionen") {
                 implemented("Xtream- und M3U-Zugänge mit Schnellwechsel und Verbindungsanzeige")
