@@ -42,7 +42,7 @@ struct MoviesView: View {
                     #if os(tvOS)
                     HStack(alignment: .top, spacing: 24) {
                         TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
-                            .frame(width: 440)
+                            .frame(width: 360)
                         movieGrid
                     }
                     .padding(.horizontal, 28)
@@ -106,9 +106,9 @@ struct MoviesView: View {
                     }
                 } label: {
                     Label("Filme suchen", systemImage: "magnifyingglass")
-                        .font(.title3.weight(.semibold))
+                        .font(.headline.weight(.semibold))
                         .lineLimit(1)
-                        .frame(width: 400)
+                        .frame(width: 300)
                 }
                 .buttonStyle(TVRowButtonStyle())
                 .padding(.horizontal, 28)
@@ -203,7 +203,7 @@ struct TVLibrarySidebar: View {
                 }
             }
             .padding(8)
-            .font(.title3.weight(.semibold))
+            .font(.body.weight(.semibold))
         }
         .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
@@ -483,7 +483,7 @@ struct SeriesView: View {
                 #if os(tvOS)
                 HStack(alignment: .top, spacing: 24) {
                     TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
-                        .frame(width: 440)
+                        .frame(width: 360)
                     seriesGrid
                 }
                 .padding(.horizontal, 42)
@@ -547,9 +547,9 @@ struct SeriesView: View {
                     }
                 } label: {
                     Label("Serien suchen", systemImage: "magnifyingglass")
-                        .font(.title3.weight(.semibold))
+                        .font(.headline.weight(.semibold))
                         .lineLimit(1)
-                        .frame(width: 400)
+                        .frame(width: 300)
                 }
                 .buttonStyle(TVRowButtonStyle())
                 .padding(.horizontal, 28)

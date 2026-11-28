@@ -1347,11 +1347,11 @@ struct PlayerView: View {
     }
 
     #if os(tvOS)
-    private var controlIconFont: Font { .title2 }
-    private var controlTitleFont: Font { .title2.weight(.semibold) }
-    private var controlPad: CGFloat { 22 }
-    private var controlTransportSmall: CGFloat { 84 }
-    private var controlTransportBig: CGFloat { 104 }
+    private var controlIconFont: Font { .title3 }
+    private var controlTitleFont: Font { .title3.weight(.semibold) }
+    private var controlPad: CGFloat { 16 }
+    private var controlTransportSmall: CGFloat { 72 }
+    private var controlTransportBig: CGFloat { 88 }
     #else
     private var controlIconFont: Font { .title3 }
     private var controlTitleFont: Font { .headline }
@@ -1724,10 +1724,10 @@ struct QuickZapPanel: View {
     let playChannel: (Channel) -> Void
 
     #if os(tvOS)
-    private var quickWidth: CGFloat { 760 }
-    private var quickLogo: CGFloat { 72 }
-    private var quickFont: Font { .title3 }
-    private var quickSubFont: Font { .callout }
+    private var quickWidth: CGFloat { 560 }
+    private var quickLogo: CGFloat { 56 }
+    private var quickFont: Font { .body }
+    private var quickSubFont: Font { .caption }
     #else
     private var quickWidth: CGFloat { 390 }
     private var quickLogo: CGFloat { 38 }

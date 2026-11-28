@@ -106,4 +106,4 @@ Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek u
 ## Nachtrag 9 (v1.8.0)
 - Länderfilter: Eintrag „Sonstige Länder“ (Code `OTHER`) blendet Gruppen/Inhalte ohne erkanntes Land aus (Listen und optional Import).
 - tvOS Live: eigener Player statt Apple-Player; Hoch/Runter = Sender (Android `LiveSession.zap`, Umbruch, Reihenfolge = zuletzt geöffnete Liste), Links = Quick Zap, OK/Rechts = Overlay, Sender-Banner mit Jetzt/Danach, 450 ms Entprellung. Filme/Serien bleiben im Apple-Player (Scrubbing, Tonspuren, Untertitel nativ).
-- tvOS UI: große Schrift fest (xxxLarge), breitere Seitenleiste/Vorschau, größere Zeilen. Nicht auf echtem Apple TV geprüft.
+- tvOS UI: Standardschrift (Android-TV-Proportionen: 960×540 dp ≈ 1920×1080 pt), moderat breitere Seitenleisten, größere Karten. Ein erzwungenes xxxLarge (v1.8.0) war auf dem Gerät zu groß und wurde zurückgenommen.

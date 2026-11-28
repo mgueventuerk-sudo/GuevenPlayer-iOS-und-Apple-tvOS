@@ -22,12 +22,12 @@ extension View {
 
 enum PlatformLayout {
     #if os(tvOS)
-    static let posterWidth: CGFloat = 250
-    static let episodeCardWidth: CGFloat = 380
-    static let channelCardWidth: CGFloat = 320
-    static let channelCardHeight: CGFloat = 230
-    static let heroHeight: CGFloat = 480
-    static let detailPosterWidth: CGFloat = 300
+    static let posterWidth: CGFloat = 220
+    static let episodeCardWidth: CGFloat = 320
+    static let channelCardWidth: CGFloat = 270
+    static let channelCardHeight: CGFloat = 200
+    static let heroHeight: CGFloat = 420
+    static let detailPosterWidth: CGFloat = 250
     static let primaryActionUsesWhite = true
     #else
     static let posterWidth: CGFloat = 120
@@ -166,16 +166,11 @@ enum Brand {
 extension View {
     @ViewBuilder
     func largeTextIfEnabled(_ enabled: Bool) -> some View {
-        #if os(tvOS)
-        // Wohnzimmer-Abstand: auf dem Fernseher immer die große Schrift (Aus-Schalter gibt es nur auf iOS).
-        self.environment(\.dynamicTypeSize, .xxxLarge)
-        #else
         if enabled {
             self.environment(\.dynamicTypeSize, .xxxLarge)
         } else {
             self
         }
-        #endif
     }
 }
 
@@ -352,8 +347,8 @@ struct BadgeRow: View {
             HStack(spacing: 4) {
                 ForEach(badges.prefix(4), id: \.self) { badge in
                     Text(badge)
-                        .font(.system(size: PlatformLayout.posterWidth > 150 ? 20 : 9, weight: .bold))
-                        .padding(.horizontal, PlatformLayout.posterWidth > 150 ? 10 : 5)
+                        .font(.system(size: PlatformLayout.posterWidth > 150 ? 16 : 9, weight: .bold))
+                        .padding(.horizontal, PlatformLayout.posterWidth > 150 ? 8 : 5)
                         .padding(.vertical, PlatformLayout.posterWidth > 150 ? 4 : 2)
                         .background(accent.gradient, in: Capsule())
                         .foregroundStyle(.black)
@@ -589,8 +584,8 @@ struct TVRowButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, alignment: .leading)
             .lineLimit(2)
             .minimumScaleFactor(0.85)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
             .background(
                 isFocused ? Color.white.opacity(0.96) : (selected ? Color.white.opacity(0.16) : Color.white.opacity(0.065)),
                 in: RoundedRectangle(cornerRadius: 20, style: .continuous)
