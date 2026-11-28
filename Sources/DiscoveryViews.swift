@@ -94,12 +94,9 @@ struct SearchView: View {
                 showPhoneTyping = false
             }
         }
-        .appSheet(item: $openedSeries) { series in
-            NavigationStack { SeriesDetailView(series: series) }
-        }
-        .appSheet(item: $openedMovie) { movie in
-            NavigationStack { MovieDetailView(movie: movie) }
-        }
+        // Gepusht statt als Vollbild-Cover: Der Player hängt am Wurzel-Cover und erscheint sonst erst nach dem Schließen des Details.
+        .navigationDestination(item: $openedSeries) { series in SeriesDetailView(series: series) }
+        .navigationDestination(item: $openedMovie) { movie in MovieDetailView(movie: movie) }
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {

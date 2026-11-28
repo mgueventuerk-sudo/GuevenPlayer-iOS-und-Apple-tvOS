@@ -86,25 +86,34 @@ enum BackupCrypto {
     static func encrypt(_ payload: BackupPayload, password: String) throws -> Data {
         let plain = try JSONEncoder.gueven.encode(payload)
         let salt = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
-        let key = try keyFromPassword(password, salt: salt)
-        let sealed = try AES.GCM.seal(plain, using: key)
+        let key = try keyFromPassword(password, salt: salt, rounds: currentRounds)
+        // Kopfdaten als AAD: Wer die Kennung ändert, bricht die Prüfsumme.
+        let sealed = try AES.GCM.seal(plain, using: key, authenticating: Data(currentMagic.utf8))
         guard let combined = sealed.combined else { throw AppError.unsupported("Verschlüsselung fehlgeschlagen") }
-        return Data("GPIB1".utf8) + salt + combined
+        return Data(currentMagic.utf8) + salt + combined
     }
 
     static func decrypt(_ data: Data, password: String) throws -> BackupPayload {
-        guard data.count > 21 + 28, data.prefix(5) == Data("GPIB1".utf8) else {
-            throw AppError.invalidInput("Das ist keine GuevenPlayer-Sicherung")
-        }
+        guard data.count > 21 + 28 else { throw AppError.invalidInput("Das ist keine GuevenPlayer-Sicherung") }
+        let magic = data.prefix(5)
+        let isV2 = magic == Data(currentMagic.utf8)
+        // GPIB1 (100.000 Runden, ohne AAD) wird weiter gelesen, aber nicht mehr geschrieben.
+        guard isV2 || magic == Data(legacyMagic.utf8) else { throw AppError.invalidInput("Das ist keine GuevenPlayer-Sicherung") }
         let salt = data.subdata(in: 5..<21)
         let boxData = data.subdata(in: 21..<data.count)
-        let key = try keyFromPassword(password, salt: salt)
+        let key = try keyFromPassword(password, salt: salt, rounds: isV2 ? currentRounds : legacyRounds)
         let box = try AES.GCM.SealedBox(combined: boxData)
-        let plain = try AES.GCM.open(box, using: key)
+        let plain = isV2 ? try AES.GCM.open(box, using: key, authenticating: Data(currentMagic.utf8)) : try AES.GCM.open(box, using: key)
         return try JSONDecoder.gueven.decode(BackupPayload.self, from: plain)
     }
 
-    private static func keyFromPassword(_ password: String, salt: Data) throws -> SymmetricKey {
+    private static let currentMagic = "GPIB2"
+    private static let legacyMagic = "GPIB1"
+    /// OWASP-Empfehlung für PBKDF2-HMAC-SHA256; gleiche Größe wie in der Android-App (Format 2).
+    static let currentRounds: UInt32 = 600_000
+    static let legacyRounds: UInt32 = 100_000
+
+    private static func keyFromPassword(_ password: String, salt: Data, rounds: UInt32) throws -> SymmetricKey {
         var derived = Data(repeating: 0, count: 32)
         var status = Int32(kCCSuccess)
         let passwordData = Data(password.utf8)
@@ -118,7 +127,7 @@ enum BackupCrypto {
                         saltBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         salt.count,
                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
-                        100_000,
+                        rounds,
                         output.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         32
                     )
