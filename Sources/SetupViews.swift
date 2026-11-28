@@ -13,10 +13,17 @@ struct SetupView: View {
     @State private var allowHTTP = false
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var showQRSetup = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button { showQRSetup = true } label: {
+                        Label("Mit dem Handy einrichten (QR-Code)", systemImage: "qrcode")
+                    }
+                } footer: { Text("Am Fernseher tippst du nichts ein: Scanne den Code, gib die Daten am Handy ein, fertig.") }
+
                 Section {
                     Picker("Art", selection: $type) {
                         ForEach(AccountType.allCases) { type in
@@ -72,6 +79,7 @@ struct SetupView: View {
             .onChange(of: serverURL) { _, _ in errorMessage = nil }
             .onChange(of: m3uURL) { _, _ in errorMessage = nil }
             .onChange(of: type) { _, _ in errorMessage = nil }
+            .sheet(isPresented: $showQRSetup) { QRSetupView() }
             .navigationTitle("Zugang einrichten")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
