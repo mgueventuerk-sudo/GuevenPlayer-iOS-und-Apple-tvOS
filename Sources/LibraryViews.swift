@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct MoviesView: View {
     @EnvironmentObject private var store: AppStore
@@ -58,10 +59,16 @@ struct MoviesView: View {
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
         .onAppear { refreshFiltered() }
-        .onReceive(store.$movies) { _ in Task { @MainActor in refreshFiltered() } }
-        .onReceive(store.$categories) { _ in Task { @MainActor in refreshFiltered() } }
-        .onReceive(store.$settings) { _ in Task { @MainActor in refreshFiltered() } }
-        .onReceive(store.$unlockedCategoryIDs) { _ in Task { @MainActor in refreshFiltered() } }
+        .onReceive(
+            Publishers.MergeMany([
+                store.$movies.map { _ in () }.eraseToAnyPublisher(),
+                store.$categories.map { _ in () }.eraseToAnyPublisher(),
+                store.$settings.map { _ in () }.eraseToAnyPublisher(),
+                store.$unlockedCategoryIDs.map { _ in () }.eraseToAnyPublisher()
+            ])
+            .dropFirst()
+            .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
+        ) { _ in refreshFiltered() }
     }
 
     private var movieGrid: some View {
@@ -498,10 +505,16 @@ struct SeriesView: View {
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
         .onAppear { refreshFiltered() }
-        .onReceive(store.$series) { _ in Task { @MainActor in refreshFiltered() } }
-        .onReceive(store.$categories) { _ in Task { @MainActor in refreshFiltered() } }
-        .onReceive(store.$settings) { _ in Task { @MainActor in refreshFiltered() } }
-        .onReceive(store.$unlockedCategoryIDs) { _ in Task { @MainActor in refreshFiltered() } }
+        .onReceive(
+            Publishers.MergeMany([
+                store.$series.map { _ in () }.eraseToAnyPublisher(),
+                store.$categories.map { _ in () }.eraseToAnyPublisher(),
+                store.$settings.map { _ in () }.eraseToAnyPublisher(),
+                store.$unlockedCategoryIDs.map { _ in () }.eraseToAnyPublisher()
+            ])
+            .dropFirst()
+            .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
+        ) { _ in refreshFiltered() }
 
     }
 
