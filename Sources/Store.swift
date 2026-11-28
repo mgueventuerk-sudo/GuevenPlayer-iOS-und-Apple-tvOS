@@ -610,7 +610,66 @@ final class AppStore: ObservableObject {
         }
     }
 
+    private var epgOverrides = EpgOverrides()
+    private static let epgDefaults = UserDefaults.standard
+
+    /// EPG nachladen, wenn es fehlt oder veraltet ist (Zeitplan wie Android, `EpgSchedule`).
+    func performEpgMaintenance() async {
+        for account in accounts {
+            let hasSource = account.type == .xtream || !account.customEpgURL.isEmpty
+            guard hasSource else { continue }
+            let key = "epg_attempt." + account.id.uuidString
+            let defaults = Self.epgDefaults
+            let has = epgPrograms.contains { $0.accountID == account.id }
+            let due = EpgSchedule.shouldLoad(
+                hasPrograms: has,
+                lastAttempt: defaults.object(forKey: key) as? Date,
+                lastSuccess: defaults.object(forKey: key + ".ok") as? Date,
+                now: Date(),
+                attemptedFormat: defaults.object(forKey: key + ".fmt") as? Int ?? 1
+            )
+            guard due, !isImporting else { continue }
+            defaults.set(Date(), forKey: key)
+            defaults.set(EpgSchedule.format, forKey: key + ".fmt")
+            do {
+                if account.type == .xtream { try await importEPG(account: account) }
+                else { try await importEPG(urlString: account.customEpgURL, shiftHours: account.epgShiftHours, accountID: account.id) }
+                defaults.set(Date(), forKey: key + ".ok")
+            } catch {
+                // Stiller Fehlschlag: der nächste Versuch folgt nach der Pause aus dem Zeitplan.
+            }
+        }
+    }
+
+    /// Programmdaten eines anderen Senders für `channel` wählen; `source == nil` = zurück zur Automatik.
+    func useEpg(of source: Channel?, for channel: Channel) {
+        if let source {
+            guard !source.epgKey.isEmpty else { return }
+            let before = epgOverrides.get(channel.id)
+            epgOverrides.set(channel.id, .init(key: source.epgKey, original: before?.original ?? channel.epgKey))
+        } else {
+            epgOverrides.clear(channel.id)
+        }
+        objectWillChange.send()
+    }
+
+    func hasEpgOverride(_ channel: Channel) -> Bool { epgOverrides.get(channel.id) != nil }
+
+    /// Andere Sender mit EPG und ähnlichem Namen (zum Wählen der Programmdaten), höchstens 12.
+    func epgChoices(for channel: Channel) -> [Channel] {
+        let name = SearchText.words(channel.name).joined()
+        guard !name.isEmpty else { return [] }
+        let prefix = String(name.prefix(6))
+        func hit(_ c: Channel, _ needle: String) -> Bool {
+            c.id != channel.id && !c.epgKey.isEmpty && SearchText.words(c.name).joined().contains(needle)
+        }
+        var rows = visibleChannels.filter { hit($0, name) }
+        if rows.isEmpty, name.count > 6 { rows = visibleChannels.filter { hit($0, prefix) } }
+        return Array(rows.prefix(12))
+    }
+
     func performStartupMaintenance() async {
+        await performEpgMaintenance()
         for account in accounts where account.autoRefreshDays > 0 {
             let age = Date().timeIntervalSince(account.lastUpdated ?? .distantPast)
             if age >= TimeInterval(account.autoRefreshDays * 86_400) {
@@ -1010,6 +1069,8 @@ final class AppStore: ObservableObject {
     }
 
     private func epgRows(for channel: Channel) -> [EpgProgram] {
+        var channel = channel
+        if let chosen = epgOverrides.get(channel.id) { channel.epgKey = chosen.key }
         if let rows = epgIndex[epgStorageKey(accountID: channel.accountID, channelKey: channel.epgKey)] { return rows }
         if let rows = epgIndex[epgStorageKey(accountID: nil, channelKey: channel.epgKey)] { return rows }
         let normalizedKey = epgStorageKey(accountID: channel.accountID, channelKey: channel.epgKey.normalizedMatchKey)

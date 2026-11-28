@@ -362,7 +362,7 @@ struct LiveView: View {
                                 .lineLimit(2)
                         }
                     } else {
-                        Text("Keine Programminfo")
+                        Text(epgGapText(loadFailed: false, short: true))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -403,7 +403,7 @@ struct LiveView: View {
                     if let now = store.nowNext(for: channel).now {
                         Text(now.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     } else {
-                        Text("Keine Programminfo").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(epgGapText(loadFailed: false, short: true)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer()
