@@ -744,8 +744,15 @@ private struct TMDBSearchResponse: Decodable {
         var voteAverage: Double?
         var releaseDate: String?
         var firstAirDate: String?
+        var title: String?
+        var name: String?
+        var originalTitle: String?
+        var originalName: String?
 
         enum CodingKeys: String, CodingKey {
+            case title, name
+            case originalTitle = "original_title"
+            case originalName = "original_name"
             case posterPath = "poster_path"
             case backdropPath = "backdrop_path"
             case overview
@@ -772,6 +779,20 @@ final class TMDBService: @unchecked Sendable {
         try await search(kind: "tv", title: title, year: year, apiKey: apiKey)
     }
 
+    /// Erster exakter Treffer, sonst erster ähnlicher – nie blind das erste Ergebnis (Port von TmdbTitleMatcher).
+    fileprivate static func bestMatch(_ results: [TMDBSearchResponse.Result], libraryTitle: String) -> TMDBSearchResponse.Result? {
+        var approximate: TMDBSearchResponse.Result?
+        for result in results.prefix(8) {
+            let names = [result.title, result.name, result.originalTitle, result.originalName].compactMap { $0 }.filter { !$0.isEmpty }
+            switch TmdbTitleMatcher.compare(catalogTitles: names, libraryTitle: libraryTitle) {
+            case .exact?: return result
+            case .approximate?: if approximate == nil { approximate = result }
+            case nil: break
+            }
+        }
+        return approximate
+    }
+
     private func search(kind: String, title: String, year: String?, apiKey: String) async throws -> TMDBMetadata? {
         var components = URLComponents(string: "https://api.themoviedb.org/3/search/\(kind)")
         components?.queryItems = [
@@ -791,7 +812,7 @@ final class TMDBService: @unchecked Sendable {
         guard (200..<300).contains(http.statusCode) else { throw AppError.network("TMDB antwortet mit HTTP \(http.statusCode)") }
         guard data.count < 8 * 1024 * 1024 else { throw AppError.network("TMDB-Antwort ist zu groß") }
         let decoded = try JSONDecoder().decode(TMDBSearchResponse.self, from: data)
-        guard let first = decoded.results.first else { return nil }
+        guard let first = Self.bestMatch(decoded.results, libraryTitle: title) else { return nil }
         return TMDBMetadata(
             posterURL: first.posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
             backdropURL: first.backdropPath.map { "https://image.tmdb.org/t/p/w1280\($0)" },

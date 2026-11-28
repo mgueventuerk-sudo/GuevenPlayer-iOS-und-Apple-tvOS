@@ -923,9 +923,7 @@ final class AppStore: ObservableObject {
     }
 
     private func searchableTitle(_ title: String) -> String {
-        var value = title.replacingOccurrences(of: #"[(\[].*?[)\]]"#, with: "", options: .regularExpression)
-        value = value.replacingOccurrences(of: #"(?i)\b(UHD|FHD|FULLHD|HD|SD|4K|HEVC|H265)\b"#, with: "", options: .regularExpression)
-        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+        TitleCleaner.clean(MediaTitle.parse(title).title).title
     }
 
     func loadEpisodes(for series: Series) async throws -> [Episode] {
