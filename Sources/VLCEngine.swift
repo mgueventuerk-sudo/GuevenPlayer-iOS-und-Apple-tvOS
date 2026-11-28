@@ -21,8 +21,9 @@ import TVVLCKit
 import MobileVLCKit
 #endif
 
-final class VLCEngine: NSObject, VLCMediaPlayerDelegate, @unchecked Sendable {
-    static let isAvailable = true
+@MainActor
+final class VLCEngine: NSObject, VLCMediaPlayerDelegate {
+    nonisolated static let isAvailable = true
     let view: UIView = {
         let v = UIView()
         v.backgroundColor = .black
@@ -66,7 +67,11 @@ final class VLCEngine: NSObject, VLCMediaPlayerDelegate, @unchecked Sendable {
 
     // MARK: VLCMediaPlayerDelegate
 
-    func mediaPlayerStateChanged(_ aNotification: Notification) {
+    nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
+        MainActor.assumeIsolated { handleState() }
+    }
+
+    private func handleState() {
         switch mediaPlayer.state {
         case .playing: onEvent(.buffering(false)); onEvent(.playing); publishTracks()
         case .paused: onEvent(.paused)
@@ -77,7 +82,11 @@ final class VLCEngine: NSObject, VLCMediaPlayerDelegate, @unchecked Sendable {
         }
     }
 
-    func mediaPlayerTimeChanged(_ aNotification: Notification) {
+    nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        MainActor.assumeIsolated { handleTime() }
+    }
+
+    private func handleTime() {
         let position = TimeInterval(mediaPlayer.time.intValue) / 1000
         let length = TimeInterval(mediaPlayer.media?.length.intValue ?? 0) / 1000
         onEvent(.time(position: max(position, 0), duration: max(length, 0)))
@@ -101,8 +110,9 @@ final class VLCEngine: NSObject, VLCMediaPlayerDelegate, @unchecked Sendable {
 #else
 
 /// Ohne VLCKit (Standard-Build): Engine nicht verfügbar, MKV/AVI zeigen die Fehlermeldung.
-final class VLCEngine: NSObject, @unchecked Sendable {
-    static let isAvailable = false
+@MainActor
+final class VLCEngine: NSObject {
+    nonisolated static let isAvailable = false
     let view = UIView()
     init(onEvent: @escaping @Sendable (VLCEvent) -> Void) { super.init() }
     func open(url: URL, headers: [String: String], startAt: TimeInterval, cacheMs: Int) {}
@@ -117,6 +127,7 @@ final class VLCEngine: NSObject, @unchecked Sendable {
 
 #endif
 
+@MainActor
 struct VLCSurface: UIViewRepresentable {
     let view: UIView
     func makeUIView(context: Context) -> UIView { view }
