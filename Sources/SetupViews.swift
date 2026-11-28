@@ -16,6 +16,7 @@ struct SetupView: View {
     @State private var showQRSetup = false
     @State private var showCountryStep = false
     @State private var accountSaved = false
+    @State private var isFinishing = false
 
     var body: some View {
         NavigationStack {
@@ -86,7 +87,7 @@ struct SetupView: View {
                 CountryOnboardingView().environmentObject(store)
             }
             .onChange(of: showCountryStep) { _, shown in
-                if !shown && accountSaved { dismiss() }
+                if !shown && accountSaved { Task { await finishSetup() } }
             }
             .navigationTitle("Zugang einrichten")
             .toolbar {
@@ -103,6 +104,22 @@ struct SetupView: View {
                 }
             }
         }
+    }
+
+    /// Nach der Länderwahl: Inhalte laden (Xtream) bzw. bei „gar nicht laden“ ohne die ausgeblendeten Länder neu importieren.
+    private func finishSetup() async {
+        guard !isFinishing else { return }
+        isFinishing = true
+        isSaving = true
+        defer { isSaving = false }
+        if let account = store.accounts.last {
+            let needsImport = account.type == .xtream
+                || (store.settings.dropHiddenCountriesOnImport && !store.settings.hiddenCountries.isEmpty)
+            if needsImport {
+                do { try await store.refresh(account: account) } catch { store.lastError = error.localizedDescription }
+            }
+        }
+        dismiss()
     }
 
     private var valid: Bool {
@@ -128,14 +145,16 @@ struct SetupView: View {
                 password: password,
                 m3uURL: m3uURL,
                 epgURL: epgURL,
-                allowHTTP: allowHTTP
+                allowHTTP: allowHTTP,
+                importNow: type == .m3u
             )
             accountSaved = true
-            // Erst nach dem Laden der Gruppen fragen, welche Länder gewünscht sind (nur wenn Länder erkennbar sind).
+            // Xtream: erst nur Gruppen laden und nach den Ländern fragen, danach der volle Import.
+            // M3U: Gruppen sind nur im Download enthalten, dort liegt der Import zwangsläufig davor.
             if store.categories.contains(where: { $0.name.countryHint != nil }) {
                 showCountryStep = true
             } else {
-                dismiss()
+                await finishSetup()
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -170,13 +189,7 @@ struct CountryOnboardingView: View {
         }
     }
 
-    private func finish() {
-        // Sollen ausgeblendete Länder gar nicht geladen werden, die Daten jetzt neu importieren.
-        if store.settings.dropHiddenCountriesOnImport, !store.settings.hiddenCountries.isEmpty, let account = store.accounts.last {
-            Task { try? await store.refresh(account: account) }
-        }
-        dismiss()
-    }
+    private func finish() { dismiss() }
 }
 
 struct AccountManagementView: View {
