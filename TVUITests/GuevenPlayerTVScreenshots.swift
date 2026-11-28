@@ -70,7 +70,8 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
             app.launchEnvironment["UITEST_OPEN"] = open
             app.launch()
             _ = app.wait(for: .runningForeground, timeout: 10)
-            Thread.sleep(forTimeInterval: 2)
+            let marker = open == "setup" ? "Zugang einrichten" : "Welche Länder möchtest du?"
+            _ = app.staticTexts[marker].waitForExistence(timeout: 10)
             shot(name)
             app.terminate()
         }
@@ -86,8 +87,10 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
             app.launch()
             _ = app.wait(for: .runningForeground, timeout: 10)
             let remote = XCUIRemote.shared
+            remote.press(.down)
             for _ in 0..<3 { remote.press(.right) }
             remote.press(.select)
+            _ = app.staticTexts["Einstellungen"].waitForExistence(timeout: 5)
             shot("12-Einstellungen-\(index + 1)-\(page)")
             app.terminate()
         }
@@ -99,8 +102,10 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
             let app = launch(tab: "Mehr")
             _ = app.wait(for: .runningForeground, timeout: 10)
             let remote = XCUIRemote.shared
+            remote.press(.down)
             for _ in 0..<rights { remote.press(.right) }
             remote.press(.select)
+            Thread.sleep(forTimeInterval: 1)
             shot(name)
             app.terminate()
         }

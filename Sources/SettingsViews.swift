@@ -18,6 +18,14 @@ struct SettingsView: View {
     @State private var checkProgress: String?
     @State private var checkResult: String?
 
+    private static func initialPage() -> Page {
+        #if os(tvOS) && DEBUG
+        return Page(rawValue: ProcessInfo.processInfo.environment["UITEST_SETTINGS_PAGE"] ?? "") ?? .accounts
+        #else
+        return .accounts
+        #endif
+    }
+
     var body: some View {
         Group {
             #if os(tvOS)
@@ -121,7 +129,7 @@ struct SettingsView: View {
         }
     }
 
-    @State private var page: Page = Page(rawValue: ProcessInfo.processInfo.environment["UITEST_SETTINGS_PAGE"] ?? "") ?? .accounts
+    @State private var page: Page = SettingsView.initialPage()
 
     private func status(_ page: Page) -> String {
         switch page {

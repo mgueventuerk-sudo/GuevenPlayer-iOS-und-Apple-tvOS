@@ -21,7 +21,7 @@ struct GuevenPlayerApp: App {
                 .appSheet(isPresented: $store.showSetup) {
                     SetupView().environmentObject(store)
                 }
-                #if os(tvOS)
+                #if os(tvOS) && DEBUG
                 // Nur für die Screenshot-Tests: Dialog direkt öffnen (UITEST_OPEN=setup|countries).
                 .appSheet(isPresented: $uiTestShowCountries) {
                     CountryOnboardingView().environmentObject(store)
