@@ -303,33 +303,28 @@ struct MovieDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                ZStack(alignment: .bottomLeading) {
-                    PosterImage(urlString: currentMovie.backdropURL ?? currentMovie.posterURL, aspect: 16/9, corner: 0)
-                        .frame(maxWidth: .infinity, maxHeight: PlatformLayout.heroHeight)
-                        .clipped()
-                        .opacity(0.8)
-                    LinearGradient(colors: [.clear, Brand.background], startPoint: .top, endPoint: .bottom)
-                    HStack(alignment: .bottom, spacing: 18) {
-                        PosterImage(urlString: currentMovie.posterURL).frame(width: PlatformLayout.detailPosterWidth)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(movie.name).font(.largeTitle.weight(.bold)).lineLimit(2)
-                            HStack {
-                                if let year = currentMovie.year { Text(year) }
-                                if let rating = currentMovie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
-                                if let duration = mediaDurationText(seconds: movie.durationSec) { Text(duration) }
-                            }
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            BadgeRow(badges: movie.badges)
-                        }
+                // Wie Android (MovieDetailScreen): Bild füllt den Hintergrund, Titel und Angaben stehen im unteren Teil.
+                Color.clear.frame(height: PlatformLayout.posterWidth > 150 ? 260 : 120)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(movie.name).font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 54 : 32, relativeTo: .largeTitle)).lineLimit(2)
+                    HStack(spacing: 14) {
+                        if let year = currentMovie.year { Text(year) }
+                        if let duration = mediaDurationText(seconds: movie.durationSec) { Text(duration) }
+                        if let rating = currentMovie.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                        BadgeRow(badges: movie.badges)
                     }
-                    .padding()
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    Text(currentMovie.plot?.isEmpty == false ? currentMovie.plot! : "Keine Beschreibung verfügbar.")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(8)
                 }
-                .frame(maxWidth: .infinity, minHeight: PlatformLayout.heroHeight, maxHeight: PlatformLayout.heroHeight, alignment: .bottomLeading)
-                .clipped()
+                .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1000 : .infinity, alignment: .leading)
+                .padding(.horizontal)
                 HStack(spacing: 12) {
                     Button { play() } label: {
-                        Label("Abspielen", systemImage: "play.fill")
+                        Label(resumeLabel ?? "Abspielen", systemImage: "play.fill")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -338,6 +333,14 @@ struct MovieDetailView: View {
                     #if os(tvOS)
                     .prefersDefaultFocus(in: defaultFocus)
                     #endif
+                    if resumeLabel != nil {
+                        Button { play(fromStart: true) } label: { Label("Von vorn", systemImage: "arrow.counterclockwise") }
+                            #if os(tvOS)
+                            .buttonStyle(TVRowButtonStyle())
+                            #else
+                            .buttonStyle(.bordered)
+                            #endif
+                    }
                     #if os(tvOS)
                     Button { store.toggleFavorite(movie: currentMovie) } label: {
                         Label(currentMovie.favorite ? "Favorit entfernen" : "Favorit", systemImage: currentMovie.favorite ? "heart.slash" : "heart")
@@ -377,6 +380,17 @@ struct MovieDetailView: View {
                 }
             }
         }
+        .background {
+            ZStack {
+                Brand.background
+                PosterImage(urlString: currentMovie.backdropURL ?? currentMovie.posterURL, aspect: 16 / 9, corner: 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .opacity(0.85)
+                LinearGradient(colors: [.black.opacity(0.1), Brand.background.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+            }
+            .ignoresSafeArea()
+        }
         .navigationTitle(movie.name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -387,10 +401,16 @@ struct MovieDetailView: View {
         .task { await store.enrichMovie(movie) }
     }
 
-    private func play() {
+    /// „Fortsetzen bei mm:ss“ nur bei echtem Fortschritt (Android: > 30 s und nicht fertig gesehen).
+    private var resumeLabel: String? {
+        guard let saved = store.progress[PlaybackProgress.movieKey(movie.id)], !saved.watched, saved.position > 30 else { return nil }
+        return "Fortsetzen bei \(saved.position.clockText)"
+    }
+
+    private func play(fromStart: Bool = false) {
         let key = PlaybackProgress.movieKey(movie.id)
         var item = store.playbackItem(for: movie)
-        item.startPosition = store.progress[key]?.position ?? 0
+        item.startPosition = fromStart ? 0 : (store.progress[key]?.position ?? 0)
         player.play(item)
     }
 }

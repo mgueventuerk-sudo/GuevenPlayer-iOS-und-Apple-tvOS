@@ -9,7 +9,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                header
+                hero
                 if store.isImporting {
                     HStack {
                         ProgressView()
@@ -17,37 +17,42 @@ struct HomeView: View {
                     }
                     .padding(.horizontal)
                 }
-                if !store.continueWatching.isEmpty {
-                    SectionHeader(title: "Weiterschauen")
-                    continueRow
-                }
-                if !favoriteChannels.isEmpty {
-                    SectionHeader(title: "Lieblingssender")
-                    channelsRow(favoriteChannels)
+                // Reihenfolge wie Android (StreamingHomeScreen): Jetzt live → Heute Abend → Weiterschauen → TMDB → Bibliothek → Meine Liste.
+                if !store.visibleChannels.isEmpty {
+                    SectionHeader(title: "Jetzt live")
+                    channelsRow(liveNow.isEmpty ? Array(store.visibleChannels.prefix(18)) : liveNow)
                 }
                 if !tonight.isEmpty {
                     SectionHeader(title: "Heute Abend für dich")
                     tonightRow
                 }
-                if !store.visibleChannels.isEmpty {
-                    SectionHeader(title: "Jetzt live")
-                    channelsRow(liveNow.isEmpty ? Array(store.visibleChannels.prefix(18)) : liveNow)
+                if !store.continueWatching.isEmpty {
+                    SectionHeader(title: "Weiterschauen")
+                    continueRow
                 }
-                if !favoriteMovies.isEmpty {
-                    SectionHeader(title: "Lieblingsfilme")
-                    moviesRow(favoriteMovies)
-                }
-                tmdbRow("Neue Filme (TMDB)", "movie.newest")
-                tmdbRow("Bestbewertete Filme (TMDB)", "movie.topRated")
-                tmdbRow("Neue Serien (TMDB)", "tv.newest")
-                tmdbRow("Bestbewertete Serien (TMDB)", "tv.topRated")
+                tmdbRow("Neueste Filme", "movie.newest")
+                tmdbRow("Top-bewertete Filme", "movie.topRated")
+                tmdbRow("Neueste Serien", "tv.newest")
+                tmdbRow("Top-bewertete Serien", "tv.topRated")
                 if !store.visibleMovies.isEmpty {
-                    SectionHeader(title: "Filme")
+                    SectionHeader(title: "Filme aus deiner Bibliothek")
                     moviesRow(Array(store.visibleMovies.prefix(18)))
                 }
                 if !store.visibleSeries.isEmpty {
-                    SectionHeader(title: "Serien")
+                    SectionHeader(title: "Serien aus deiner Bibliothek")
                     seriesRow(Array(store.visibleSeries.prefix(18)))
+                }
+                if !favoriteMovies.isEmpty {
+                    SectionHeader(title: "Meine Liste · Filme")
+                    moviesRow(favoriteMovies)
+                }
+                if !favoriteSeries.isEmpty {
+                    SectionHeader(title: "Meine Liste · Serien")
+                    seriesRow(favoriteSeries)
+                }
+                if !favoriteChannels.isEmpty {
+                    SectionHeader(title: "Lieblingssender")
+                    channelsRow(favoriteChannels)
                 }
             }
             .padding(.vertical)
@@ -56,6 +61,9 @@ struct HomeView: View {
             // Nicht im body: Der EPG-Abgleich über alle Sender ist teuer.
             tonight = store.tonightPicks()
             liveNow = store.liveNowChannels()
+        }
+        .task(id: "\(store.progress.count)-\(store.visibleMovies.count)-\(store.visibleSeries.count)-\(store.visibleChannels.count)") {
+            featured = pickFeatured()
         }
         .task(id: store.visibleMovies.count + store.visibleSeries.count) {
             tmdbRows = await store.tmdbHomeRows()
@@ -121,26 +129,120 @@ struct HomeView: View {
         }
     }
 
-    private var header: some View {
-        ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: [accent.secondary.opacity(0.72), accent.primary.opacity(0.62), Brand.panel], startPoint: .topLeading, endPoint: .bottomTrailing)
-                .frame(height: PlatformLayout.heroHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            VStack(alignment: .leading, spacing: 7) {
-                Text("GuevenPlayer")
-                    .font(PlatformLayout.posterWidth > 150 ? .guevenDisplay(58, relativeTo: .largeTitle) : .guevenDisplay(34, relativeTo: .largeTitle))
-                Text("Live-TV, Filme, Serien und Sport – über alle Zugänge")
-                    .font(PlatformLayout.posterWidth > 150 ? .title3 : .subheadline)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 10) {
-                    stat(icon: "tv", value: store.visibleChannels.count, label: "Sender")
-                    stat(icon: "film", value: store.visibleMovies.count, label: "Filme")
-                    stat(icon: "tv.inset.filled", value: store.visibleSeries.count, label: "Serien")
-                }
+    private enum Featured {
+        case movie(Movie, resume: TimeInterval)
+        case series(Series)
+        case channel(Channel)
+    }
+
+    @State private var featured: Featured?
+
+    /// Wie Android: zuerst Weiterschauen (Film, dann Serie), dann Bibliothek, dann ein Sender.
+    private func pickFeatured() -> Featured? {
+        let continuing = store.continueWatching
+        for item in continuing where item.key.hasPrefix("movie:") {
+            if let movie = store.movies.first(where: { PlaybackProgress.movieKey($0.id) == item.key }) {
+                return .movie(movie, resume: item.progress.position)
             }
-            .padding(22)
         }
+        for item in continuing where item.key.hasPrefix("episode:") {
+            if let episode = store.episodes.first(where: { PlaybackProgress.episodeKey($0.id) == item.key }),
+               let show = store.series.first(where: { $0.id == episode.seriesID }) {
+                return .series(show)
+            }
+        }
+        if let movie = store.visibleMovies.first(where: { $0.backdropURL != nil }) ?? store.visibleMovies.first { return .movie(movie, resume: 0) }
+        if let show = store.visibleSeries.first { return .series(show) }
+        if let channel = store.visibleChannels.first { return .channel(channel) }
+        return nil
+    }
+
+    private var hero: some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: [Brand.panel, Color.black], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let url = heroImage {
+                PosterImage(urlString: url, aspect: 16 / 9, corner: 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+            }
+            LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.72), .black.opacity(0.96)], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Für dich").font(.headline.weight(.semibold)).foregroundStyle(accent.primary)
+                heroTexts
+                heroButtons
+            }
+            .padding(PlatformLayout.posterWidth > 150 ? 34 : 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: PlatformLayout.heroHeight + 80)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.horizontal)
+    }
+
+    private var heroImage: String? {
+        switch featured {
+        case .movie(let m, _): return m.backdropURL ?? m.posterURL
+        case .series(let s): return s.backdropURL ?? s.posterURL
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private var heroTexts: some View {
+        switch featured {
+        case .movie(let m, _):
+            heroText(m.name, subtitle: [m.year, m.rating.map { String(format: "★ %.1f", $0) }].compactMap { $0 }.joined(separator: " · "), body: m.plot)
+        case .series(let s):
+            heroText(s.name, subtitle: [s.year, s.rating.map { String(format: "★ %.1f", $0) }].compactMap { $0 }.joined(separator: " · "), body: s.plot)
+        case .channel(let c):
+            heroText(c.name, subtitle: nil, body: store.nowNext(for: c).now?.title)
+        case nil:
+            if store.isImporting {
+                heroText("Deine Startseite", subtitle: nil, body: "Inhalte werden geladen …")
+            } else if store.accounts.isEmpty {
+                heroText("Deine Startseite", subtitle: nil, body: "Füge einen Zugang hinzu, damit hier Filme, Serien und Live-Sender erscheinen.")
+            } else {
+                heroText("Dein nächster Lieblingsinhalt", subtitle: nil, body: "Sobald deine Bibliothek Inhalte enthält, findest du sie hier.")
+            }
+        }
+    }
+
+    private func heroText(_ title: String, subtitle: String?, body: String?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.subheadline.weight(.semibold)).foregroundStyle(accent.primary) }
+            Text(title)
+                .font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 54 : 30, relativeTo: .largeTitle))
+                .lineLimit(2)
+            if let body, !body.isEmpty {
+                Text(body).font(PlatformLayout.posterWidth > 150 ? .title3 : .subheadline).foregroundStyle(.secondary).lineLimit(3)
+            }
+        }
+        .frame(maxWidth: 900, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var heroButtons: some View {
+        HStack(spacing: 14) {
+            switch featured {
+            case .movie(let m, let resume):
+                Button { playMovie(m, position: resume > 1 ? resume : nil) } label: { Label("Abspielen", systemImage: "play.fill") }
+                NavigationLink { MovieDetailView(movie: m) } label: { Label("Mehr Infos", systemImage: "info.circle") }
+                Button { store.toggleFavorite(movie: m); featured = pickFeatured() } label: {
+                    Label(m.favorite ? "Entfernen" : "Zur Liste", systemImage: m.favorite ? "heart.fill" : "heart")
+                }
+            case .series(let s):
+                NavigationLink { SeriesDetailView(series: s) } label: { Label("Folge wählen", systemImage: "play.fill") }
+                Button { store.toggleFavorite(series: s); featured = pickFeatured() } label: {
+                    Label(s.favorite ? "Entfernen" : "Zur Liste", systemImage: s.favorite ? "heart.fill" : "heart")
+                }
+            case .channel(let c):
+                Button { playChannel(c) } label: { Label("Live ansehen", systemImage: "play.fill") }
+            case nil:
+                EmptyView()
+            }
+        }
+        .buttonStyle(.bordered)
     }
 
     private func singularLabel(_ value: Int, _ label: String) -> String {
@@ -204,6 +306,10 @@ struct HomeView: View {
 
     private var favoriteMovies: [Movie] {
         store.visibleMovies.filter(\.favorite)
+    }
+
+    private var favoriteSeries: [Series] {
+        store.visibleSeries.filter(\.favorite)
     }
 
     private func channelsRow(_ rows: [Channel]) -> some View {
