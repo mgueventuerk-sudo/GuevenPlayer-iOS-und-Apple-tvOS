@@ -213,7 +213,7 @@ struct TVLibrarySidebar: View {
             .padding(8)
             .font(.body.weight(.semibold))
         }
-        .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        
     }
 }
 #endif

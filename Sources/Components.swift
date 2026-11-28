@@ -145,17 +145,23 @@ extension Font {
     }
 }
 
+/// Studio-Designsystem: feste Flächen, klare Rundung, ein Akzent (Gelb). Gemeinsame Werte für alle Ansichten.
+enum Studio {
+    static let radius: CGFloat = 14
+    static let panelPadding: CGFloat = 16
+}
+
 enum Brand {
     static let yellow = Color(red: 1.0, green: 0.74, blue: 0.05)
     static let red = Color(red: 0.86, green: 0.08, blue: 0.14)
     static let background = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark ? UIColor(red: 0.055, green: 0.06, blue: 0.085, alpha: 1) : UIColor(red: 0.94, green: 0.95, blue: 0.98, alpha: 1)
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.039, green: 0.047, blue: 0.071, alpha: 1) : UIColor(red: 0.94, green: 0.95, blue: 0.98, alpha: 1)
     })
     static let panel = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark ? UIColor(red: 0.11, green: 0.12, blue: 0.16, alpha: 1) : UIColor(red: 0.98, green: 0.985, blue: 1.0, alpha: 1)
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.082, green: 0.098, blue: 0.145, alpha: 1) : UIColor(red: 0.98, green: 0.985, blue: 1.0, alpha: 1)
     })
     static let panelLight = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.18, blue: 0.23, alpha: 1) : UIColor(red: 0.88, green: 0.90, blue: 0.95, alpha: 1)
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.145, green: 0.173, blue: 0.267, alpha: 1) : UIColor(red: 0.88, green: 0.90, blue: 0.95, alpha: 1)
     })
 
     static var accent: LinearGradient {
@@ -184,9 +190,12 @@ struct GuevenCardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         #if os(tvOS)
         configuration.label
-            .scaleEffect((isFocused ? 1.055 : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
-            .brightness(isFocused ? 0.08 : 0)
-            .shadow(color: .white.opacity(isFocused ? 0.46 : 0), radius: isFocused ? 18 : 0)
+            .scaleEffect((isFocused ? 1.04 : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
+            .overlay {
+                RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
+                    .stroke(Brand.yellow, lineWidth: isFocused ? 5 : 0)
+            }
+            .shadow(color: .black.opacity(isFocused ? 0.5 : 0), radius: isFocused ? 20 : 0, y: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)
         #else
         configuration.label
@@ -263,14 +272,7 @@ struct GlassPanel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background {
-                if reduceEffects {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Brand.panel)
-                } else {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial.opacity(0.72))
-                }
-            }
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(reduceEffects ? 0.04 : 0.09), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Studio.radius, style: .continuous).fill(Brand.panel))
     }
 }
 
@@ -342,16 +344,29 @@ struct LogoImage: View {
 struct BadgeRow: View {
     @Environment(\.accentPalette) private var accent
     let badges: [String]
+
+    /// Studio: Qualität farbcodiert (4K Akzent, FHD grün, HD blau, SD grau), immer gut lesbar.
+    private func colors(for badge: String) -> (Color, Color) {
+        switch badge.uppercased() {
+        case "4K", "UHD": return (Brand.yellow, Color(red: 0.07, green: 0.07, blue: 0.07))
+        case "FHD": return (Color(red: 0.22, green: 0.83, blue: 0.62), Color(red: 0.016, green: 0.157, blue: 0.114))
+        case "HD": return (Color(red: 0.24, green: 0.48, blue: 1.0), .white)
+        case "SD": return (Color(red: 0.35, green: 0.38, blue: 0.47), .white)
+        default: return (Brand.yellow, Color(red: 0.07, green: 0.07, blue: 0.07))
+        }
+    }
+
     var body: some View {
         if !badges.isEmpty {
             HStack(spacing: 4) {
                 ForEach(badges.prefix(4), id: \.self) { badge in
+                    let tone = colors(for: badge)
                     Text(badge)
-                        .font(.system(size: PlatformLayout.posterWidth > 150 ? 16 : 9, weight: .bold))
-                        .padding(.horizontal, PlatformLayout.posterWidth > 150 ? 8 : 5)
+                        .font(.system(size: PlatformLayout.posterWidth > 150 ? 16 : 9, weight: .heavy))
+                        .padding(.horizontal, PlatformLayout.posterWidth > 150 ? 9 : 5)
                         .padding(.vertical, PlatformLayout.posterWidth > 150 ? 4 : 2)
-                        .background(accent.gradient, in: Capsule())
-                        .foregroundStyle(.black)
+                        .background(tone.0, in: RoundedRectangle(cornerRadius: PlatformLayout.posterWidth > 150 ? 7 : 4, style: .continuous))
+                        .foregroundStyle(tone.1)
                 }
             }
         }
@@ -527,8 +542,8 @@ struct TVInlineActionButtonStyle: ButtonStyle {
             .fixedSize()
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
-            .background(isFocused ? Color.white.opacity(0.96) : Color.white.opacity(0.13), in: Capsule())
-            .foregroundStyle(isFocused ? .black : .white)
+            .background(isFocused ? Brand.yellow : Brand.panelLight, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+            .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
             .scaleEffect(isFocused ? 1.045 : 1)
             .animation(.easeOut(duration: 0.12), value: isFocused)
         #else
@@ -549,10 +564,10 @@ struct TVPreviewButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(isFocused ? Color.white.opacity(0.95) : Color.white.opacity(0.12), lineWidth: isFocused ? 5 : 1)
+                RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
+                    .stroke(isFocused ? Brand.yellow : Color.clear, lineWidth: 5)
             }
             .scaleEffect(isFocused ? 1.025 : 1)
             .shadow(color: .black.opacity(isFocused ? 0.45 : 0.22), radius: isFocused ? 22 : 10, y: 8)
@@ -568,8 +583,8 @@ struct TVStepperButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline.weight(.bold))
             .frame(width: 54, height: 42)
-            .background(isFocused ? Color.white.opacity(0.96) : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .foregroundStyle(isFocused ? .black : .white)
+            .background(isFocused ? Brand.yellow : Brand.panelLight, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+            .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
             .scaleEffect(isFocused ? 1.08 : 1)
             .animation(.easeOut(duration: 0.12), value: isFocused)
     }
@@ -577,8 +592,10 @@ struct TVStepperButtonStyle: ButtonStyle {
 
 struct TVRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
+    @Environment(\.accentPalette) private var accent
     var selected = false
 
+    /// Studio: feste Flächen; Fokus = gelbe Zeile mit dunkler Schrift, Auswahl = hellere Fläche mit gelber Leiste links.
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -586,17 +603,15 @@ struct TVRowButtonStyle: ButtonStyle {
             .minimumScaleFactor(0.85)
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
-            .background(
-                isFocused ? Color.white.opacity(0.96) : (selected ? Color.white.opacity(0.16) : Color.white.opacity(0.065)),
-                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(isFocused ? Color.white.opacity(0.16) : Color.white.opacity(0.08), lineWidth: 1)
+            .background(isFocused ? AnyShapeStyle(accent.primary) : AnyShapeStyle(selected ? Brand.panelLight : Brand.panel),
+                        in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+            .overlay(alignment: .leading) {
+                if selected && !isFocused {
+                    RoundedRectangle(cornerRadius: 2).fill(accent.primary).frame(width: 5).padding(.vertical, 10)
+                }
             }
-            .foregroundStyle(isFocused ? .black : .white)
-            .scaleEffect(isFocused ? 1.022 : 1.0)
-            .shadow(color: .black.opacity(isFocused ? 0.34 : 0.12), radius: isFocused ? 16 : 6, y: 5)
+            .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
+            .scaleEffect(isFocused ? 1.02 : (configuration.isPressed ? 0.98 : 1.0))
             .animation(.easeOut(duration: 0.12), value: isFocused)
     }
 }
