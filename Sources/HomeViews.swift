@@ -159,7 +159,7 @@ struct HomeView: View {
     }
 
     private var favoriteChannels: [Channel] {
-        store.visibleChannels.filter(\.favorite)
+        store.orderedFavorites(store.visibleChannels.filter(\.favorite))
     }
 
     private var favoriteMovies: [Movie] {

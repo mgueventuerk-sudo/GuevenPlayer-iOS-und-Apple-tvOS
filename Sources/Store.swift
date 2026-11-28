@@ -1109,8 +1109,12 @@ final class AppStore: ObservableObject {
     /// „Heute Abend für dich“: Gewohnheit = zuletzt gesehene Sender (iOS zählt keine Abend-Häufigkeit), dazu Favoriten.
     func tonightPicks(now: Date = Date()) -> [(channel: Channel, title: String, start: Date)] {
         let range = TonightPlan.range(now: now)
-        let habit = visibleChannels.filter { $0.lastWatchedAt != nil }
-            .sorted { ($0.lastWatchedAt ?? .distantPast) > ($1.lastWatchedAt ?? .distantPast) }
+        let habit = visibleChannels.filter { $0.lastWatchedAt != nil || (watchCounts[$0.id] ?? 0) > 0 }
+            .sorted { a, b in
+                let ca = watchCounts[a.id] ?? 0, cb = watchCounts[b.id] ?? 0
+                if ca != cb { return ca > cb }
+                return (a.lastWatchedAt ?? .distantPast) > (b.lastWatchedAt ?? .distantPast)
+            }
         let candidates = Array((habit + visibleChannels.filter(\.favorite)).prefix(120))
         var slots: [TonightSlot] = []
         var byID: [String: Channel] = [:]
@@ -1198,6 +1202,21 @@ final class AppStore: ObservableObject {
 
     func categoryName(for id: String) -> String {
         categoryIndex[id]?.name ?? ""
+    }
+
+    /// Eigene Reihenfolge der Favoriten (IDs, oben zuerst); neue Favoriten stehen oben.
+    var favoriteOrder: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "favorite_order") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "favorite_order") }
+    }
+
+    func orderedFavorites(_ channels: [Channel]) -> [Channel] {
+        FavoriteOrder.apply(favoriteOrder, to: channels, id: \.id)
+    }
+
+    func saveFavoriteOrder(_ ids: [String]) {
+        favoriteOrder = ids
+        objectWillChange.send()
     }
 
     func toggleFavorite(channel: Channel) {

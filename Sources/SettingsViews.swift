@@ -119,6 +119,7 @@ struct SettingsView: View {
 
             Section("Länder & Kategorien") {
                 NavigationLink("Länderfilter") { CountryFilterView() }
+                NavigationLink("Favoriten ordnen") { FavoriteOrderView() }
                 NavigationLink("Kategorien verwalten") { CategoryManagementView() }
             }
 
