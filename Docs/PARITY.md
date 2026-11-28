@@ -88,3 +88,12 @@ Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek u
 - TMDB-Rematch als Seitenpanel; Fokus-Gedächtnis in den Detailseiten (Aktion wird nach Player/Panel wiederhergestellt).
 - Lag: `continueWatching` gecacht/indexiert; Fortschritt während VOD ohne Store-Updates. Offen: Views beobachten weiterhin den ganzen Store (Hot Paths entschärft, kein struktureller Umbau).
 - MKV/AVI: optionale VLC-Engine (TVVLCKit) in separater IPA `GuevenPlayer-tvOS-VLC-unsigned.ipa`; Standard-IPA zeigt weiter die Fehlermeldung. Auf Gerät ungetestet.
+
+## Nachtrag 7 (Review-Rest)
+
+- **Trailer**: bleibt auf tvOS nicht portierbar (kein WebKit, TMDB liefert nur YouTube-Schlüssel; AVPlayer spielt YouTube nicht). Die Detailseiten zeigen Besetzung und Handlung, aber keinen Trailer-Button.
+- **Store-Beobachtung**: Alle Views beobachten weiterhin den gesamten `AppStore` (ein `ObservableObject`). Abgemildert durch Caches (`continueWatching`, abgeleitete Listen, gebündelte Saves); eine strukturelle Aufteilung in mehrere Stores ist nicht erfolgt, weil sie ohne Profiling auf einem Gerät nicht belegbar besser wäre.
+- **PIN-Bremse** gilt jetzt für App-Sperre und gesperrte Kategorien (`PINThrottle`, übersteht Neustarts).
+- **Segmentierer**: Zeitsprünge (rückwärts, >30 s vor) beenden das Segment mit begrenzter Dauer und setzen eine Diskontinuität; HLS-Playlist trägt `EXT-X-DISCONTINUITY-SEQUENCE`.
+- **Backup-Import** entfernt Inhalte von Zugängen, die nicht im Backup stehen, und setzt Favoriten neu.
+- **UI-Tests** laufen als eigener CI-Job (`ui-tests`), Seitentitel der tvOS-Hauptseiten sind ausgeblendet (eigene Überschriften).

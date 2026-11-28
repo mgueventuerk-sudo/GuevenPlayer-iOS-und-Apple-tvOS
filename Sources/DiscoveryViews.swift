@@ -87,6 +87,7 @@ struct SearchView: View {
             hits = store.search(debouncedQuery)
         }
         .navigationTitle("Suche")
+        .tvHideNavigationBar()
         .toolbar { ToolbarItem(placement: .topBarTrailing) { VoiceSearchButton(query: $query) } }
         .sheet(isPresented: $showPhoneTyping) {
             PhoneTypeView { text in
@@ -196,6 +197,7 @@ struct SportView: View {
             }
         }
         .navigationTitle("Sport")
+        .tvHideNavigationBar()
         .toolbar {
             Button { Task { await store.refreshSportIfNeeded(force: true) } } label: {
                 if store.isLoadingSport { ProgressView() } else { Image(systemName: "arrow.clockwise") }
@@ -309,6 +311,8 @@ struct RecordingsView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.dismiss) private var dismiss
+    @State private var recordingToDelete: RecordingItem?
+    @State private var recordingToCancel: RecordingItem?
 
     var body: some View {
         List {
@@ -348,12 +352,12 @@ struct RecordingsView: View {
                                 .lineLimit(2)
                         }
                         if recording.state == "Geplant" || recording.state == "Läuft" {
-                            Button("Aufnahme abbrechen", role: .destructive) { store.cancelRecording(recording) }
+                            Button("Aufnahme abbrechen", role: .destructive) { recordingToCancel = recording }
                                 .buttonStyle(.bordered)
                         }
                         #if os(tvOS)
                         if recording.state != "Geplant" && recording.state != "Läuft" {
-                            Button("Eintrag löschen", role: .destructive) { store.deleteRecording(recording) }
+                            Button("Eintrag löschen", role: .destructive) { recordingToDelete = recording }
                                 .buttonStyle(.bordered)
                         }
                         #endif
@@ -373,6 +377,15 @@ struct RecordingsView: View {
             }
         }
         .navigationTitle("Aufnahmen")
+        .tvHideNavigationBar()
+        .confirmationDialog("Aufnahme löschen?", isPresented: Binding(get: { recordingToDelete != nil }, set: { if !$0 { recordingToDelete = nil } }), titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) { if let r = recordingToDelete { store.deleteRecording(r) }; recordingToDelete = nil }
+            Button("Abbrechen", role: .cancel) { recordingToDelete = nil }
+        } message: { Text("Die Datei wird vom Gerät entfernt.") }
+        .confirmationDialog("Aufnahme abbrechen?", isPresented: Binding(get: { recordingToCancel != nil }, set: { if !$0 { recordingToCancel = nil } }), titleVisibility: .visible) {
+            Button("Aufnahme abbrechen", role: .destructive) { if let r = recordingToCancel { store.cancelRecording(r) }; recordingToCancel = nil }
+            Button("Weiter aufnehmen", role: .cancel) { recordingToCancel = nil }
+        }
         .overlay {
             if store.recordings.isEmpty && store.reminders.isEmpty {
                 VStack(spacing: 18) {

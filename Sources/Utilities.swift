@@ -507,3 +507,39 @@ enum GzipDecoder {
     }
 
 }
+
+/// Bremse gegen PIN-Raten: ab dem 3. Fehlversuch 15 s, danach verdoppelt bis 5 min; übersteht App-Neustarts.
+struct PINThrottle {
+    static let attemptsKey = "pin.failedAttempts"
+    static let lockKey = "pin.lockedUntil"
+    private let defaults: UserDefaults
+    private(set) var attempts: Int
+    private(set) var lockedUntil: Date?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        attempts = defaults.integer(forKey: Self.attemptsKey)
+        lockedUntil = defaults.object(forKey: Self.lockKey) as? Date
+    }
+
+    func remaining(at now: Date = Date()) -> TimeInterval {
+        guard let lockedUntil else { return 0 }
+        return max(0, lockedUntil.timeIntervalSince(now))
+    }
+
+    mutating func recordFailure(at now: Date = Date()) {
+        attempts += 1
+        if attempts >= 3 {
+            lockedUntil = now.addingTimeInterval(TimeInterval(min(300, 15 * (1 << min(attempts - 3, 4)))))
+        }
+        defaults.set(attempts, forKey: Self.attemptsKey)
+        defaults.set(lockedUntil, forKey: Self.lockKey)
+    }
+
+    mutating func reset() {
+        attempts = 0
+        lockedUntil = nil
+        defaults.removeObject(forKey: Self.attemptsKey)
+        defaults.removeObject(forKey: Self.lockKey)
+    }
+}

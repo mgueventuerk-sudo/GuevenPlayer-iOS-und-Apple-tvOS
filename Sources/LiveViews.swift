@@ -144,6 +144,7 @@ struct LiveView: View {
         .onChange(of: specialFilter) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
         #endif
         .navigationTitle(selectedCategoryName)
+        .tvHideNavigationBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 HStack {
@@ -652,6 +653,7 @@ struct CatchupView: View {
             }
         }
         .navigationTitle("Archiv: \(channel.name)")
+        .tvHideNavigationBar()
         .overlay {
             if programs.isEmpty {
                 EmptyState(icon: "clock.arrow.circlepath", title: "Kein Archiv geladen", message: "Sobald EPG-Daten vorhanden sind, erscheinen hier Sendungen der letzten \(channel.catchupDays) Tage.")
@@ -753,6 +755,7 @@ struct GuideView: View {
         .focusScope(guideFocus)
         #endif
         .navigationTitle("TV-Guide")
+        .tvHideNavigationBar()
     }
 
     private var channelPool: [Channel] {
@@ -936,6 +939,12 @@ struct CategoryUnlockView: View {
     let unlocked: () -> Void
     @State private var pin = ""
     @State private var failed = false
+    @State private var now = Date()
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    private var lockSeconds: Int {
+        store.pinLockedUntil.map { max(0, Int($0.timeIntervalSince(now).rounded(.up))) } ?? 0
+    }
 
     var body: some View {
         NavigationStack {
@@ -949,20 +958,26 @@ struct CategoryUnlockView: View {
                     .keyboardType(.numberPad)
                     .compatibleRoundedTextField()
                     .frame(maxWidth: 240)
-                if failed { Text("PIN ist falsch").foregroundStyle(.red) }
+                if lockSeconds > 0 {
+                    Text("Zu viele Versuche. Erneut in \(lockSeconds) s.").font(.caption).foregroundStyle(.orange)
+                } else if failed { Text("PIN ist falsch").foregroundStyle(.red) }
                 Button("Entsperren") {
+                    now = Date()
                     if store.unlock(with: pin) {
                         unlocked()
                         dismiss()
                     } else {
                         failed = true
+                        pin = ""
                     }
                 }
+                .disabled(lockSeconds > 0)
                 .buttonStyle(.borderedProminent)
                 .tint(accent.primary)
                 .foregroundStyle(.black)
             }
             .padding()
+            .onReceive(tick) { now = $0 }
             .navigationTitle("Kategorie gesperrt")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
         }

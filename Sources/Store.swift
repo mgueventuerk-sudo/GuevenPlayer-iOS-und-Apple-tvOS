@@ -1679,12 +1679,21 @@ final class AppStore: ObservableObject {
                           guesses: [SourceStats.Guess(source: .epg, playlist: playlist, hit: true)])
     }
 
+    /// Sperrzeit nach zu vielen Fehlversuchen (gilt für App-Sperre und gesperrte Kategorien gleichermaßen).
+    @Published private(set) var pinLockedUntil: Date? = PINThrottle().lockedUntil
+    private var pinThrottle = PINThrottle()
+
     func unlock(with pin: String) -> Bool {
         guard let hash = settings.parentalPinHash else { return true }
+        if pinThrottle.remaining() > 0 { return false }
         if PINHasher.verify(pin, stored: hash) {
+            pinThrottle.reset()
+            pinLockedUntil = nil
             unlockedUntil = Date().addingTimeInterval(15 * 60)
             return true
         }
+        pinThrottle.recordFailure()
+        pinLockedUntil = pinThrottle.lockedUntil
         return false
     }
 
@@ -1737,10 +1746,22 @@ final class AppStore: ObservableObject {
 
     func importBackup(data: Data, password: String) throws {
         let payload = try BackupCrypto.decrypt(data, password: password)
+        // Inhalte von Zugängen, die es im Backup nicht gibt, würden sonst als Waisen in der Mediathek bleiben.
+        let keep = Set(payload.accounts.map(\.id))
+        categories.removeAll { !keep.contains($0.accountID) }
+        channels.removeAll { !keep.contains($0.accountID) }
+        movies.removeAll { !keep.contains($0.accountID) }
+        series.removeAll { !keep.contains($0.accountID) }
+        episodes.removeAll { !keep.contains($0.accountID) }
+        epgPrograms.removeAll { $0.accountID.map { !keep.contains($0) } ?? false }
         accounts = payload.accounts
         settings = payload.settings
+        if let active = settings.activePlaylistID, !keep.contains(active) { settings.activePlaylistID = accounts.first?.id }
         migrateSensitiveSettings()
         favoriteKeys = Set(payload.favorites)
+        for i in channels.indices { channels[i].favorite = favoriteKeys.contains(channels[i].id) }
+        for i in movies.indices { movies[i].favorite = favoriteKeys.contains(movies[i].id) }
+        for i in series.indices { series[i].favorite = favoriteKeys.contains(series[i].id) }
         progress = payload.progress
         for (key, value) in payload.passwords { KeychainStore.set(value, key: key) }
         save()

@@ -12,6 +12,7 @@ final class LocalHLSProxy: @unchecked Sendable {
         var segmenter = TSSegmenter()
         var segments: [(seq: Int, seg: TSSegment)] = []
         var nextSeq = 0
+        var discontinuitySequence = 0
         var task: URLSessionDataTask?
         var urlSession: URLSession?
         var reconnects = 0
@@ -19,12 +20,6 @@ final class LocalHLSProxy: @unchecked Sendable {
         var closed = false
         var waiting: [NWConnection] = []
         init(id: String, url: URL, headers: [String: String]) { self.id = id; self.url = url; self.headers = headers }
-    }
-
-    private final class Once: @unchecked Sendable {
-        private let lock = NSLock()
-        private var used = false
-        func first() -> Bool { lock.lock(); defer { lock.unlock() }; if used { return false }; used = true; return true }
     }
 
     private let queue = DispatchQueue(label: "gueven.hlsproxy")
@@ -81,25 +76,34 @@ final class LocalHLSProxy: @unchecked Sendable {
 
     // MARK: Listener
 
+    private var listenerWaiters: [CheckedContinuation<UInt16?, Never>] = []
+
+    /// Startet den Listener genau einmal; parallele open()-Aufrufe warten auf denselben Start.
     private func ensureListening() async -> UInt16? {
         await withCheckedContinuation { (cont: CheckedContinuation<UInt16?, Never>) in
             queue.async {
                 if let port = self.port { cont.resume(returning: port); return }
+                self.listenerWaiters.append(cont)
+                guard self.listener == nil else { return } // Start läuft bereits
+                @Sendable func finish(_ port: UInt16?) {
+                    let waiters = self.listenerWaiters
+                    self.listenerWaiters.removeAll()
+                    for w in waiters { w.resume(returning: port) }
+                }
                 do {
                     let params = NWParameters.tcp
                     params.requiredInterfaceType = .loopback
                     let listener = try NWListener(using: params)
-                    let once = Once()
                     listener.stateUpdateHandler = { [weak self] state in
                         guard let self else { return }
                         switch state {
                         case .ready:
                             self.port = self.listener?.port?.rawValue
-                            if once.first() { cont.resume(returning: self.port) }
+                            finish(self.port)
                         case .failed, .cancelled:
                             self.listener = nil
                             self.port = nil
-                            if once.first() { cont.resume(returning: nil) }
+                            finish(nil)
                         default: break
                         }
                     }
@@ -107,7 +111,7 @@ final class LocalHLSProxy: @unchecked Sendable {
                     self.listener = listener
                     listener.start(queue: self.queue)
                 } catch {
-                    cont.resume(returning: nil)
+                    finish(nil)
                 }
             }
         }
@@ -152,7 +156,7 @@ final class LocalHLSProxy: @unchecked Sendable {
 
     private func playlist(_ s: Session) -> String {
         let target = Int(ceil(s.segments.map { $0.seg.duration }.max() ?? 2))
-        var out = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:\(max(target, 2))\n#EXT-X-MEDIA-SEQUENCE:\(s.segments.first?.seq ?? 0)\n"
+        var out = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:\(max(target, 2))\n#EXT-X-MEDIA-SEQUENCE:\(s.segments.first?.seq ?? 0)\n#EXT-X-DISCONTINUITY-SEQUENCE:\(s.discontinuitySequence)\n"
         for item in s.segments {
             if item.seg.discontinuity { out += "#EXT-X-DISCONTINUITY\n" }
             out += String(format: "#EXTINF:%.3f,\nseg%d.ts\n", item.seg.duration, item.seq)
@@ -199,7 +203,11 @@ final class LocalHLSProxy: @unchecked Sendable {
             s.segments.append((s.nextSeq, seg))
             s.nextSeq += 1
         }
-        if s.segments.count > keepSegments { s.segments.removeFirst(s.segments.count - keepSegments) }
+        if s.segments.count > keepSegments {
+            let drop = s.segments.count - keepSegments
+            s.discontinuitySequence += s.segments.prefix(drop).filter { $0.seg.discontinuity }.count
+            s.segments.removeFirst(drop)
+        }
         if s.segments.count >= 2, !s.waiting.isEmpty {
             let body = Data(playlist(s).utf8)
             let waiting = s.waiting

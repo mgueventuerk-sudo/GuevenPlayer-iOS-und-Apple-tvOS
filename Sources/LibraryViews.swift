@@ -118,6 +118,7 @@ struct MoviesView: View {
         .searchable(text: $searchText, prompt: "Filme suchen")
         #endif
         .navigationTitle(selectedCategoryName)
+        .tvHideNavigationBar()
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "film", title: "Keine Filme", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
         }
@@ -223,9 +224,9 @@ struct MovieCard: View {
                 .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 if let year = movie.year { Text(year).foregroundStyle(.secondary) }
-                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
             }
             .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
             .lineLimit(1)
@@ -403,6 +404,7 @@ struct MovieDetailView: View {
             .ignoresSafeArea()
         }
         .navigationTitle(movie.name)
+        .tvHideNavigationBar()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -554,6 +556,7 @@ struct SeriesView: View {
         .searchable(text: $searchText, prompt: "Serien suchen")
         #endif
         .navigationTitle(selectedCategoryName)
+        .tvHideNavigationBar()
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "tv.inset.filled", title: "Keine Serien", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
         }
@@ -615,9 +618,9 @@ struct SeriesCard: View {
                 .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 if let year = series.year { Text(year).foregroundStyle(.secondary) }
-                if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
             }
             .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
             .lineLimit(1)
@@ -711,6 +714,7 @@ struct SeriesDetailView: View {
             .ignoresSafeArea()
         }
         .navigationTitle(series.name)
+        .tvHideNavigationBar()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
