@@ -25,9 +25,13 @@ jobs:
         run: sh Tools/LogicCheck/run.sh
       - name: Unit-Tests (tvOS-Simulator)
         run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available | grep "Apple TV" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          echo "Simulator: $UDID"
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
-            -sdk appletvsimulator -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
-            test CODE_SIGNING_ALLOWED=NO | tail -60
+            -sdk appletvsimulator -destination "id=$UDID" \
+            -only-testing:GuevenPlayerTVTests \
+            test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case .*failed|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
       - name: Release-Build (unsigniert)
         run: |
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Release \
@@ -97,3 +101,83 @@ jobs:
           files: |
             GuevenPlayer-tvOS-VLC-unsigned.ipa
             GuevenPlayer-tvOS-VLC-unsigned.ipa.sha256
+
+  screenshots:
+    # Bildschirmfotos der tvOS-Oberfläche im Simulator (Demo-Daten). Nicht blockierend.
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Neueste Xcode-Version wählen
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$latest" ] && sudo xcode-select -s "$latest"
+      - name: XcodeGen
+        run: brew install xcodegen && xcodegen generate
+      - name: Screenshot-Tests (tvOS-Simulator)
+        run: |
+          rm -rf /tmp/guevenshots Shots.xcresult
+          UDID=$(xcrun simctl list devices available | grep "Apple TV" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          echo "Simulator: $UDID"
+          xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
+            -sdk appletvsimulator -destination "id=$UDID" \
+            -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVScreenshots -resultBundlePath Shots.xcresult \
+            test CODE_SIGNING_ALLOWED=NO | tail -40 || true
+          mkdir -p screenshots && cp /tmp/guevenshots/*.png screenshots/ 2>/dev/null || true
+          xcrun xcresulttool export attachments --path Shots.xcresult --output-path screenshots/attachments 2>/dev/null || true
+          python3 - <<'PY'
+          import json, os, shutil
+          base = "screenshots/attachments"
+          out = "screenshots"
+          def walk(o):
+              if isinstance(o, dict):
+                  if "exportedFileName" in o:
+                      yield o
+                  for v in o.values():
+                      yield from walk(v)
+              elif isinstance(o, list):
+                  for v in o:
+                      yield from walk(v)
+          with open(os.path.join(base, "manifest.json")) as f:
+              for att in walk(json.load(f)):
+                  name = att.get("suggestedHumanReadableName", att["exportedFileName"]).split("_0_")[0]
+                  src = os.path.join(base, att["exportedFileName"])
+                  if src.lower().endswith(".png") and os.path.exists(src):
+                      shutil.copy(src, os.path.join(out, name + ".png"))
+          PY
+          ls screenshots | head -40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tvos-screenshots
+          path: |
+            screenshots
+            Shots.xcresult
+      - name: Screenshots auf Branch ci-screenshots ablegen
+        run: |
+          [ -n "$(ls screenshots/*.png 2>/dev/null)" ] || { echo "keine PNGs"; exit 0; }
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git checkout --orphan ci-screenshots
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          mkdir -p /tmp/keep && cp screenshots/*.png /tmp/keep/
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp /tmp/keep/*.png .
+          git add *.png
+          git commit -qm "tvOS-Screenshots ${GITHUB_SHA}"
+          git push -f origin ci-screenshots
+
+  ios-build:
+    # iOS-Ziel kompilieren (Prüfung, nicht blockierend).
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Neueste Xcode-Version wählen
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$latest" ] && sudo xcode-select -s "$latest"
+      - name: XcodeGen + iOS-Build
+        run: |
+          brew install xcodegen && xcodegen generate
+          xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayer -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|BUILD" | head -40

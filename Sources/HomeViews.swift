@@ -242,7 +242,11 @@ struct HomeView: View {
                 EmptyView()
             }
         }
+        #if os(tvOS)
+        .buttonStyle(TVInlineActionButtonStyle())
+        #else
         .buttonStyle(.bordered)
+        #endif
     }
 
     private func singularLabel(_ value: Int, _ label: String) -> String {

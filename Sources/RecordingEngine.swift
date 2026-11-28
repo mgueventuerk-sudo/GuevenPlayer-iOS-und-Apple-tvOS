@@ -71,8 +71,15 @@ actor RecordingEngine {
         buffer.reserveCapacity(64 * 1024)
         var written = 0
         let maximumBytes = 8 * 1024 * 1024 * 1024
+        var seen = 0
         for try await byte in bytes {
-            if Date() >= end || Task.isCancelled { throw CancellationError() }
+            seen &+= 1
+            // Zeit und Abbruch nur alle 4096 Bytes prüfen (nicht pro Byte).
+            if seen & 0xFFF == 0 {
+                if Task.isCancelled { throw CancellationError() }
+                // Ende der geplanten Zeit ist der Normalfall: Puffer schreiben und Datei behalten.
+                if Date() >= end { break }
+            }
             buffer.append(byte)
             if buffer.count >= 64 * 1024 {
                 try handle.write(contentsOf: buffer)

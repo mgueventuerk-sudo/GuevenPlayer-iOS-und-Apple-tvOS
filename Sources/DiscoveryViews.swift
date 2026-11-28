@@ -286,7 +286,9 @@ struct SportEventRow: View {
         .padding(.vertical, 4)
         }
         .buttonStyle(GuevenCardButtonStyle())
+        #if !os(tvOS)
         .disabled(matches.isEmpty)
+        #endif
         .overlay(alignment: .bottomTrailing) {
             if matches.isEmpty {
                 Text("Kein passender Sender im Zugang").font(.caption2).foregroundStyle(.secondary).padding(4)
@@ -317,6 +319,10 @@ struct RecordingsView: View {
                             Text(reminder.title).font(.headline)
                             Text(reminder.fireDate.formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption).foregroundStyle(.secondary)
+                            #if os(tvOS)
+                            Button("Erinnerung löschen", role: .destructive) { store.deleteReminder(reminder) }
+                                .buttonStyle(.bordered)
+                            #endif
                         }
                     }
                     .onDelete { indexSet in
@@ -345,6 +351,12 @@ struct RecordingsView: View {
                             Button("Aufnahme abbrechen", role: .destructive) { store.cancelRecording(recording) }
                                 .buttonStyle(.bordered)
                         }
+                        #if os(tvOS)
+                        if recording.state != "Geplant" && recording.state != "Läuft" {
+                            Button("Eintrag löschen", role: .destructive) { store.deleteRecording(recording) }
+                                .buttonStyle(.bordered)
+                        }
+                        #endif
                         if let path = recording.localPath {
                             Button {
                                 player.play(PlaybackItem(id: recording.id.uuidString, title: recording.title, subtitle: recording.channelName, streamURL: path, accountID: recording.accountID ?? UUID(), contentKey: "recording:\(recording.id.uuidString)"))

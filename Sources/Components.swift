@@ -597,6 +597,21 @@ struct TVRowButtonStyle: ButtonStyle {
 }
 #endif
 
+#if !os(tvOS)
+/// iOS-Gegenstück: gemeinsame Aufrufer (Suche, Guide, Einstellungen) nutzen denselben Stilnamen.
+struct TVRowButtonStyle: ButtonStyle {
+    var selected = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(selected ? Color.white.opacity(0.2) : Color.white.opacity(0.08), in: Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+#endif
+
 struct CategoryChips: View {
     @Environment(\.accentPalette) private var accent
     let categories: [MediaCategory]
@@ -745,7 +760,9 @@ extension View {
         disabled(isPresented.wrappedValue).overlay(alignment: .trailing) {
             if isPresented.wrappedValue {
                 content()
+                    #if os(tvOS)
                     .focusSection()
+                    #endif
                     .frame(width: width)
                     .frame(maxHeight: .infinity)
                     .background(Color.black.opacity(0.94))

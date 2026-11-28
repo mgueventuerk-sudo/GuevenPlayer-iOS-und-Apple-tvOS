@@ -362,8 +362,9 @@ final class XtreamService: @unchecked Sendable {
         return (active, max, expires)
     }
 
-    func importContent(account: PlaylistAccount, password: String) async throws -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], warnings: [String]) {
+    func importContent(account: PlaylistAccount, password: String) async throws -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], warnings: [String], failed: Set<ContentType>) {
         var warnings: [String] = []
+        var failed = Set<ContentType>()
         var categories: [MediaCategory] = []
         var channels: [Channel] = []
         var movies: [Movie] = []
@@ -374,7 +375,7 @@ final class XtreamService: @unchecked Sendable {
             categories += cats.map { row in
                 MediaCategory(id: "\(account.id.uuidString):live.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .live, accountID: account.id)
             }
-        } catch { warnings.append("Live-Kategorien konnten nicht geladen werden") }
+        } catch { warnings.append("Live-Kategorien konnten nicht geladen werden"); failed.insert(.live) }
 
         do {
             let rows = try await fetchArray(account: account, password: password, action: "get_live_streams")
@@ -397,14 +398,14 @@ final class XtreamService: @unchecked Sendable {
                     listPosition: index
                 )
             }
-        } catch { warnings.append("Live-Sender konnten nicht geladen werden") }
+        } catch { warnings.append("Live-Sender konnten nicht geladen werden"); failed.insert(.live) }
 
         do {
             let cats = try await fetchArray(account: account, password: password, action: "get_vod_categories")
             categories += cats.map { row in
                 MediaCategory(id: "\(account.id.uuidString):movie.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .movie, accountID: account.id)
             }
-        } catch { warnings.append("Film-Kategorien konnten nicht geladen werden") }
+        } catch { warnings.append("Film-Kategorien konnten nicht geladen werden"); failed.insert(.movie) }
 
         do {
             let rows = try await fetchArray(account: account, password: password, action: "get_vod_streams")
@@ -428,14 +429,14 @@ final class XtreamService: @unchecked Sendable {
                     badges: name.qualityBadges
                 )
             }
-        } catch { warnings.append("Filme konnten nicht geladen werden") }
+        } catch { warnings.append("Filme konnten nicht geladen werden"); failed.insert(.movie) }
 
         do {
             let cats = try await fetchArray(account: account, password: password, action: "get_series_categories")
             categories += cats.map { row in
                 MediaCategory(id: "\(account.id.uuidString):series.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .series, accountID: account.id)
             }
-        } catch { warnings.append("Serien-Kategorien konnten nicht geladen werden") }
+        } catch { warnings.append("Serien-Kategorien konnten nicht geladen werden"); failed.insert(.series) }
 
         do {
             let rows = try await fetchArray(account: account, password: password, action: "get_series")
@@ -456,9 +457,9 @@ final class XtreamService: @unchecked Sendable {
                     badges: name.qualityBadges
                 )
             }
-        } catch { warnings.append("Serien konnten nicht geladen werden") }
+        } catch { warnings.append("Serien konnten nicht geladen werden"); failed.insert(.series) }
 
-        return (categories, channels, movies, series, warnings)
+        return (categories, channels, movies, series, warnings, failed)
     }
 
     func seriesEpisodes(account: PlaylistAccount, password: String, series: Series) async throws -> [Episode] {
@@ -581,6 +582,7 @@ final class XtreamService: @unchecked Sendable {
         switch value {
         case let string as String: return string
         case let number as NSNumber: return number.stringValue
+        case is NSNull: return ""
         case .some(let other): return String(describing: other)
         case .none: return ""
         }
