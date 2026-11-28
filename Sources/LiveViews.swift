@@ -138,6 +138,10 @@ struct LiveView: View {
         }
         #else
         .searchable(text: $searchText, prompt: "Sender suchen")
+        .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
+        .onChange(of: searchText) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
+        .onChange(of: showFavoritesOnly) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
+        .onChange(of: specialFilter) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
         #endif
         .navigationTitle(selectedCategoryName)
         .toolbar {

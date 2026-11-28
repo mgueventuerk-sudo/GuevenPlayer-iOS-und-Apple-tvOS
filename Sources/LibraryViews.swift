@@ -318,9 +318,9 @@ struct MovieDetailView: View {
                     Text(movie.name).font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 54 : 32, relativeTo: .largeTitle)).lineLimit(2)
                     HStack(spacing: 14) {
                         if let year = currentMovie.year { Text(year) }
-                        if let duration = mediaDurationText(seconds: movie.durationSec) { Text(duration) }
+                        if let duration = mediaDurationText(seconds: currentMovie.durationSec) { Text(duration) }
                         if let rating = currentMovie.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
-                        BadgeRow(badges: movie.badges)
+                        BadgeRow(badges: currentMovie.badges)
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

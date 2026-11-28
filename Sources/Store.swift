@@ -755,7 +755,20 @@ final class AppStore: ObservableObject {
             }
             async let statusTask = try? xtream.verify(account: account, password: password)
             let result = try await xtream.importContent(account: account, password: password)
-            replaceContent(accountID: account.id, categories: result.categories, channels: result.channels, movies: result.movies, series: result.series)
+            // Ein fehlgeschlagener Abschnitt darf die vorhandene Bibliothek nicht leeren: alte Zeilen behalten.
+            var newCategories = result.categories
+            var newChannels = result.channels
+            var newMovies = result.movies
+            var newSeries = result.series
+            for type in result.failed {
+                newCategories += categories.filter { $0.accountID == account.id && $0.type == type }
+                switch type {
+                case .live: newChannels = channels.filter { $0.accountID == account.id }
+                case .movie: newMovies = movies.filter { $0.accountID == account.id }
+                case .series: newSeries = series.filter { $0.accountID == account.id }
+                }
+            }
+            replaceContent(accountID: account.id, categories: newCategories, channels: newChannels, movies: newMovies, series: newSeries)
             if let index = accounts.firstIndex(where: { $0.id == account.id }) {
                 accounts[index].lastUpdated = Date()
                 if let status = await statusTask {
@@ -791,7 +804,17 @@ final class AppStore: ObservableObject {
         let oldFavoriteChannels = Set(channels.filter(\.favorite).map(\.id))
         let oldFavoriteMovies = Set(movies.filter(\.favorite).map(\.id))
         let oldFavoriteSeries = Set(series.filter(\.favorite).map(\.id))
-        let mergedCategories = categories.filter { $0.accountID != accountID } + newCategories
+        // Sperre/Fixierung/Ausblenden gehören dem Nutzer und müssen eine Aktualisierung überleben.
+        let oldFlags = Dictionary(categories.filter { $0.accountID == accountID }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let carriedCategories = newCategories.map { category -> MediaCategory in
+            guard let old = oldFlags[category.id] else { return category }
+            var copy = category
+            copy.locked = old.locked
+            copy.pinned = old.pinned
+            copy.hidden = old.hidden
+            return copy
+        }
+        let mergedCategories = categories.filter { $0.accountID != accountID } + carriedCategories
         let mergedChannels = channels.filter { $0.accountID != accountID } + newChannels.map { var copy = $0; copy.favorite = oldFavoriteChannels.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
         let mergedMovies = movies.filter { $0.accountID != accountID } + newMovies.map { var copy = $0; copy.favorite = oldFavoriteMovies.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
         let mergedSeries = series.filter { $0.accountID != accountID } + newSeries.map { var copy = $0; copy.favorite = oldFavoriteSeries.contains(copy.id) || favoriteKeys.contains(copy.id); return copy }
@@ -1001,7 +1024,10 @@ final class AppStore: ObservableObject {
             if enriched.year == nil { enriched.year = metadata.year }
         }
         if enriched != movie {
-            movies[index] = enriched
+            // Index nach den Netzwerkaufrufen neu bestimmen (Aktualisierung/Konto löschen kann das Array verändert haben).
+            guard let current = movies.firstIndex(where: { $0.id == movie.id }) else { return }
+            enriched.favorite = movies[current].favorite
+            movies[current] = enriched
             save([.movies])
         }
     }
@@ -1018,7 +1044,9 @@ final class AppStore: ObservableObject {
         if enriched.rating == nil { enriched.rating = metadata.rating }
         if enriched.year == nil { enriched.year = metadata.year }
         if enriched != series {
-            self.series[index] = enriched
+            guard let current = self.series.firstIndex(where: { $0.id == series.id }) else { return }
+            enriched.favorite = self.series[current].favorite
+            self.series[current] = enriched
             save([.series])
         }
     }

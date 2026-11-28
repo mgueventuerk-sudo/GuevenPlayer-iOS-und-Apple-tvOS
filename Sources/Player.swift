@@ -45,6 +45,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var player: AVPlayer?
     /// MKV/AVI-Engine (nur mit VLCKit-Build); ersetzt dann den AVPlayer.
     @Published var vlcEngine: VLCEngine?
+    private var vlcStarted = false
     @Published var currentItem: PlaybackItem?
     @Published var presentationItem: PlaybackItem?
     @Published var isPreviewing = false
@@ -86,6 +87,8 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var lastProgressSave = Date.distantPast
     private var wasPlayingBeforeInterruption = false
     private var supervisor: PlaybackSupervisor?
+    /// Eigener Takt für den Supervisor: der AVPlayer-Zeitbeobachter feuert bei Stall/Fehler nicht.
+    private var supervisorTicker: Task<Void, Never>?
     private var variantIndex = 0 { didSet { if variantIndex != oldValue { activeVariant = variantIndex } } }
     @Published private(set) var activeVariant = 0
     private var hintClearTask: Task<Void, Never>?
@@ -235,7 +238,9 @@ final class PlaybackManager: NSObject, ObservableObject {
         let variants = [item.streamURL] + item.fallbackStreamURLs
         reloaded.streamURL = variants[min(max(variant, 0), variants.count - 1)]
         if !item.isLive, position > 1 { reloaded.startPosition = position }
-        tearDownPlayer()
+        playbackGeneration += 1
+        readinessTask?.cancel()
+        teardownEngineOnly()
         errorMessage = nil
         start(reloaded)
     }
@@ -424,6 +429,14 @@ final class PlaybackManager: NSObject, ObservableObject {
         activateAudioSession()
         store?.setQuietProgress(!item.isLive)
         if supervisorEnabled { supervisor?.start(sessionInfo(for: item)) }
+        supervisorTicker?.cancel()
+        supervisorTicker = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, !Task.isCancelled else { return }
+                if self.supervisorEnabled, self.currentItem != nil { self.supervisor?.onTick(self.healthSnapshot()) }
+            }
+        }
         start(item)
     }
 
@@ -464,7 +477,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 self.startVLC(item, url: u, headers: headers)
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 guard !Task.isCancelled, self.playbackGeneration == generation else { return }
-                if self.position < 0.2 && !self.isPlaying {
+                if self.position < 0.2 && !self.vlcStarted {
                     self.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Keine Wiedergabe nach 20 s")
                 }
                 return
@@ -474,7 +487,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                     self?.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Lokaler Server nicht verfügbar")
                     return
                 }
-                guard let self, self.playbackGeneration == generation else { LocalHLSProxy.shared.close(opened.id); return }
+                guard let self, !Task.isCancelled, self.playbackGeneration == generation else { LocalHLSProxy.shared.close(opened.id); return }
                 self.proxySessionID = opened.id
                 url = opened.playlist
                 headers = [:]
@@ -522,6 +535,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         let player = AVPlayer(playerItem: playerItem)
         player.automaticallyWaitsToMinimizeStalling = true
         player.allowsExternalPlayback = true
+        player.isMuted = isPreviewing
         self.player = player
         configureTrackOptions(asset: asset, item: item)
 
@@ -544,9 +558,16 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func startVLC(_ item: PlaybackItem, url: URL, headers: [String: String]) {
+        vlcStarted = false
+        let box = WeakEngineBox()
         let engine = VLCEngine { [weak self] event in
-            Task { @MainActor in self?.handleVLC(event) }
+            Task { @MainActor in
+                // Späte Ereignisse einer alten Engine (Zappen/Neustart) nicht auf die neue Sitzung anwenden.
+                guard let self, let source = box.engine, self.vlcEngine === source else { return }
+                self.handleVLC(event)
+            }
         }
+        box.engine = engine
         vlcEngine = engine
         let cushion = Int(store?.settings.liveCushionSeconds ?? 4) * 1000
         engine.open(url: url, headers: headers, startAt: item.isLive ? 0 : item.startPosition, cacheMs: max(1500, cushion))
@@ -559,6 +580,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         guard vlcEngine != nil else { return }
         switch event {
         case .playing:
+            vlcStarted = true
             isPlaying = true
             errorMessage = nil
             recoveryMessage = nil
@@ -629,9 +651,6 @@ final class PlaybackManager: NSObject, ObservableObject {
             autoIntroSkippedKey = current.contentKey
             skipIntro()
         }
-        if supervisorEnabled {
-            supervisor?.onTick(healthSnapshot())
-        }
         if Date().timeIntervalSince(lastProgressSave) > 5, let current = currentItem, !current.isLive {
             lastProgressSave = Date()
             store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
@@ -664,7 +683,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             guard let self else { return }
             let audioSelectionGroup = try? await asset.loadMediaSelectionGroup(for: .audible)
             let subtitleSelectionGroup = try? await asset.loadMediaSelectionGroup(for: .legible)
-            guard self.currentItem == item else { return }
+            guard self.currentItem?.id == item.id, self.player?.currentItem?.asset === asset else { return }
             if let group = audioSelectionGroup {
                 self.audioGroup = group
                 self.audioOptions = Dictionary(uniqueKeysWithValues: group.options.enumerated().map { (identifier(for: $0.element, index: $0.offset), $0.element) })
@@ -722,7 +741,8 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func pause() {
-        playbackGeneration += 1
+        // Nur mit laufender Engine entwerten: eine Pause während des Starts darf den Start nicht abbrechen.
+        if player != nil || vlcEngine != nil { playbackGeneration += 1 }
         if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.pause()
         vlcEngine?.pause()
@@ -812,6 +832,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         if clearItem { store?.setQuietProgress(false) }
         readinessTask?.cancel()
         hintClearTask?.cancel()
+        supervisorTicker?.cancel()
+        supervisorTicker = nil
         supervisor?.stop()
         teardownEngineOnly()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -1118,6 +1140,10 @@ struct PlayerView: View {
                     .contentShape(Rectangle())
                     .allowsHitTesting(!controlsVisible)
                     .onTapGesture { revealControls() }
+                    #if os(tvOS)
+                    .focusable(!controlsVisible)
+                    .onMoveCommand { _ in revealControls() }
+                    #endif
                 if manager.isBuffering {
                     ProgressView()
                         .tint(.white)
@@ -1125,10 +1151,11 @@ struct PlayerView: View {
                 }
                 if controlsVisible {
                     controls
-                        .disabled(sidePanel != nil)
+                        .disabled(sidePanel != nil || showQuickZap)
                         .zIndex(10)
                         .allowsHitTesting(true)
                 } else {
+                    #if !os(tvOS)
                     VStack {
                         HStack {
                             Button { manager.stop(); dismiss() } label: {
@@ -1146,6 +1173,7 @@ struct PlayerView: View {
                         Spacer()
                     }
                     .zIndex(11)
+                    #endif
                 }
                 if showQuickZap {
                     QuickZapPanel(isPresented: $showQuickZap) { channel in
@@ -1570,4 +1598,9 @@ struct QuickZapPanel: View {
         .ignoresSafeArea()
         .transition(.move(edge: .trailing))
     }
+}
+
+/// Schwache Referenz, damit der VLC-Callback die eigene Engine vergleichen kann, ohne sie zu halten.
+private final class WeakEngineBox: @unchecked Sendable {
+    weak var engine: VLCEngine?
 }

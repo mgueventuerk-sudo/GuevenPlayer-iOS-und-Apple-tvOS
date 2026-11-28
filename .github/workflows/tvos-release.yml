@@ -139,3 +139,19 @@ jobs:
           git add *.png
           git commit -qm "tvOS-Screenshots ${GITHUB_SHA}"
           git push -f origin ci-screenshots
+
+  ios-build:
+    # iOS-Ziel kompilieren (Prüfung, nicht blockierend).
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Neueste Xcode-Version wählen
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$latest" ] && sudo xcode-select -s "$latest"
+      - name: XcodeGen + iOS-Build
+        run: |
+          brew install xcodegen && xcodegen generate
+          xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayer -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|BUILD" | head -40

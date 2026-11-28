@@ -29,6 +29,7 @@ struct GuevenPlayerApp: App {
                     AppLog.shared.sessionActive(phase == .active)
                     if phase == .background {
                         if store.settings.appLock { store.unlockedUntil = nil }
+                        if !store.unlockedCategoryIDs.isEmpty { store.unlockedCategoryIDs = [] }
                         store.flushSave()
                     }
                 }
@@ -158,17 +159,20 @@ struct RootView: View {
                     Text(store.lastError ?? "")
                 }
                 .task(id: store.isLibraryLoaded) {
-                    guard store.isLibraryLoaded, !startupDone else { return }
-                    startupDone = true
-                    await store.performStartupMaintenance()
-                    await store.refreshConnectionStatuses()
-                    store.recoverInterruptedRecordings()
-                    store.processDueRecordings()
-                    store.processDueReminders()
-                    if store.settings.startWithLastChannel,
-                       let id = store.settings.lastChannelID,
-                       let channel = store.channels.first(where: { $0.id == id }) {
-                        playback.play(store.playbackItem(for: channel))
+                    guard store.isLibraryLoaded else { return }
+                    // Start nur einmal; die Schleife läuft nach einer App-Sperre (Task wird neu gestartet) weiter.
+                    if !startupDone {
+                        startupDone = true
+                        await store.performStartupMaintenance()
+                        await store.refreshConnectionStatuses()
+                        store.recoverInterruptedRecordings()
+                        store.processDueRecordings()
+                        store.processDueReminders()
+                        if store.settings.startWithLastChannel,
+                           let id = store.settings.lastChannelID,
+                           let channel = store.channels.first(where: { $0.id == id }) {
+                            playback.play(store.playbackItem(for: channel))
+                        }
                     }
                     while !Task.isCancelled {
                         try? await Task.sleep(nanoseconds: 30_000_000_000)
