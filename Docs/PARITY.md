@@ -73,3 +73,10 @@ Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek u
 - UI Home (tvOS/iOS): Hero mit Featured-Titel (Weiterschauen → Bibliothek → Sender; Backdrop, Beschreibung, Abspielen/Mehr Infos/Zur Liste), Zeilenreihenfolge und -titel wie Android (`StreamingHomeScreen`). Hero wechselt noch nicht mit dem Fokus auf Karten.
 - UI Film-Detail: Backdrop als Vollbild-Hintergrund, Text im unteren Teil, „Fortsetzen bei mm:ss“ + „Von vorn“ (> 30 s). Serien-Detail, Trailer, Besetzung/Ähnliche, Engine-Auswahl noch nicht angeglichen.
 - UI Serien-Detail: Backdrop-Hintergrund, Titel/Meta („N Staffeln“)/Beschreibung links, „Weiterschauen · S1E3 bei mm:ss“, Folgenzeile mit Code, Titel, 2 Zeilen Handlung, Fortschritt und Gesehen-Haken. Offen: Trailer, Besetzung, Ähnliche, Engine-Auswahl, Fokusgedächtnis.
+
+## Nachtrag 5
+
+- **Suche**: Ergebnisse einmal je Suchbegriff berechnet (vorher doppelt je Render), Zugangs-Seiten und Bereichs-Chips, Filme öffnen die Detailseite wie bei Android.
+- **Einstellungen**: Seitenleiste mit sieben Bereichen (Zugänge, Wiedergabe, Inhalte, Sport, Sicherheit, Darstellung, System) samt Statuszeile; iOS: Liste mit Unterseiten.
+- **Mosaik**: nur die Kachel mit Ton lädt einen Stream (eine Anbieter-Verbindung wie bei Android), über StreamPlan/LocalHLSProxy. Keine Standbild-Abtastung, keine 2×2/3×3-Umschaltung.
+- **Offen**: Player-Panels (Quellen, Streaminfo), Trailer/Besetzung, Fokus-Gedächtnis, Rematch-Seitenpanel, MKV/AVI-Engine, weitere Lag-Quellen (Views beobachten den ganzen Store).

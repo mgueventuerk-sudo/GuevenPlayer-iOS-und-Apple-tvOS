@@ -680,228 +680,246 @@ struct CatchupView: View {
 
 struct GuideView: View {
     @EnvironmentObject private var store: AppStore
-    @Environment(\.guevenReduceEffects) private var reduceEffects
     @EnvironmentObject private var player: PlaybackManager
-    @State private var selectedDate = Date()
-    @State private var visibleGuideLimit = 80
+    @State private var windowStart = GuideView.defaultWindowStart()
+    @State private var selectedCategoryID: String?
+    @State private var rows: [(channel: Channel, programs: [EpgProgram])] = []
+    @State private var limit = 40
+    @State private var info: String?
+    @FocusState private var focusedProgramID: String?
+    @Environment(\.accentPalette) private var accent
     #if os(tvOS)
     @Namespace private var guideFocus
     #endif
-    private let hourWidth: CGFloat = 145
-    private let rowHeight: CGFloat = 76
-    private let channelWidth: CGFloat = 136
+
+    private let windowHours: Double = 3
+    private let hourWidth: CGFloat = 500
+    private let rowHeight: CGFloat = 84
+    private let channelWidth: CGFloat = 260
+
+    private var windowEnd: Date { windowStart.addingTimeInterval(windowHours * 3600) }
+    private var timelineWidth: CGFloat { hourWidth * CGFloat(windowHours) }
+
+    private struct ReloadKey: Equatable {
+        var category: String?
+        var start: Date
+        var limit: Int
+        var epgCount: Int
+        var channelCount: Int
+    }
+
+    static func defaultWindowStart() -> Date {
+        let now = Date()
+        let half = floor(now.timeIntervalSince1970 / 1800) * 1800
+        return Date(timeIntervalSince1970: half - 1800)
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            #if os(tvOS)
-            HStack(spacing: 24) {
-                Button { selectedDate = Calendar.current.date(byAdding: .day, value: -1, to: selectedDate) ?? selectedDate } label: {
-                    Label("Vorheriger Tag", systemImage: "chevron.left")
-                        .font(.headline.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .buttonStyle(TVRowButtonStyle())
-                .prefersDefaultFocus(in: guideFocus)
-                .accessibilityLabel("Vorheriger Tag")
-                Text(selectedDate.formatted(date: .abbreviated, time: .omitted))
-                    .font(.title3.weight(.bold))
-                    .frame(minWidth: 280)
-                Button { selectedDate = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate) ?? selectedDate } label: {
-                    Label("Nächster Tag", systemImage: "chevron.right")
-                        .font(.headline.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .buttonStyle(TVRowButtonStyle())
-                .accessibilityLabel("Nächster Tag")
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            categoryChips
+            if let info {
+                Text(info).font(.callout.weight(.semibold)).foregroundStyle(accent.primary)
             }
-            .padding()
-            .tvFocusSection()
-            #else
-            DatePicker("Tag", selection: $selectedDate, displayedComponents: .date)
-                .datePickerStyle(.compact)
-                .labelsHidden()
-                .padding()
-            #endif
             if rows.isEmpty {
-                EmptyState(icon: "calendar", title: "Kein Guide verfügbar", message: "Lade EPG-Daten über den Zugang oder eine XMLTV-Adresse.")
+                EmptyState(icon: "calendar", title: "Kein Guide verfügbar", message: "Keine Sender in dieser Gruppe oder keine EPG-Daten. Lade EPG-Daten über den Zugang oder eine XMLTV-Adresse.")
             } else {
-                ScrollView(.vertical, showsIndicators: true) {
-                    VStack(spacing: 0) {
-                        HStack(alignment: .top, spacing: 0) {
-                            channelColumn
-                            timelineScroller
-                        }
-                        if visibleGuideLimit < store.visibleChannels.count {
-                            HStack(spacing: 10) {
-                                ProgressView()
-                                Text("Weitere Sender werden geladen…")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 72)
-                            .onAppear { visibleGuideLimit += 80 }
+                timeHeader
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(spacing: 6) {
+                        ForEach(Array(rows.enumerated()), id: \.element.channel.id) { index, row in
+                            guideRow(row, number: index + 1)
+                                .onAppear { if index >= rows.count - 5, limit < channelPool.count { limit += 40 } }
                         }
                     }
+                    .padding(.bottom, 40)
                 }
             }
         }
-        .navigationTitle("TV-Guide")
+        .padding(.horizontal, 48)
+        .task(id: ReloadKey(category: selectedCategoryID, start: windowStart, limit: limit, epgCount: store.epgPrograms.count, channelCount: store.channels.count)) {
+            reload()
+        }
+        .task(id: info) {
+            guard info != nil else { return }
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            info = nil
+        }
         #if os(tvOS)
         .focusScope(guideFocus)
         #endif
-        .toolbar {
-            Button("EPG laden") {
-                Task {
-                    do { try await store.importEPGForVisibleAccounts() }
-                    catch { store.lastError = error.localizedDescription }
-                }
-            }
-            .accessibilityLabel("EPG laden")
-        }
+        .navigationTitle("TV-Guide")
     }
 
-    private var channelColumn: some View {
-        VStack(spacing: 0) {
-            Text("Sender")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
-                .frame(width: channelWidth, height: 28, alignment: .leading)
-                .padding(.leading, 8)
-            ForEach(rows, id: \.channel.id) { row in
-                HStack(spacing: 7) {
-                    LogoImage(urlString: row.channel.logoURL, size: 40)
-                    Text(row.channel.name)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.78)
-                }
-                .frame(width: channelWidth, height: rowHeight, alignment: .leading)
-                .padding(.horizontal, 6)
-                .background(Brand.panel)
-                .overlay(alignment: .trailing) {
-                    Rectangle().fill(.primary.opacity(0.08)).frame(width: 1)
-                }
-            }
-        }
+    private var channelPool: [Channel] {
+        guard let id = selectedCategoryID else { return store.visibleChannels }
+        return store.visibleChannels.filter { $0.categoryID == id }
     }
 
-    private var timelineScroller: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: true) {
-                ZStack(alignment: .topLeading) {
-                    VStack(spacing: 0) {
-                        timelineHeader
-                        ForEach(rows, id: \.channel.id) { row in
-                            timelineRow(row.channel, row.programs)
-                        }
+    private func reload() {
+        rows = store.guideRows(channels: Array(channelPool.prefix(limit)), from: windowStart, to: windowEnd)
+    }
+
+    // MARK: Kopf
+
+    private var focusedInfo: (channel: Channel, program: EpgProgram)? {
+        guard let id = focusedProgramID else { return nil }
+        for row in rows { if let p = row.programs.first(where: { $0.id == id }) { return (row.channel, p) } }
+        return nil
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 24) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let f = focusedInfo {
+                    Text(f.program.title).font(.title3.weight(.bold)).lineLimit(1)
+                    Text("\(f.channel.name) · \(f.program.start.formatted(date: .omitted, time: .shortened))–\(f.program.end.formatted(date: .omitted, time: .shortened))")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    if let d = f.program.description, !d.isEmpty {
+                        Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
-                    if Calendar.current.isDateInToday(selectedDate) {
-                        Rectangle()
-                            .fill(Color.red)
-                            .frame(width: 2, height: 28 + rowHeight * CGFloat(rows.count))
-                            .offset(x: xOffset(for: Date()))
-                    }
+                } else {
+                    Text(windowStart.formatted(date: .complete, time: .omitted)).font(.title3.weight(.bold))
+                    Text("Programm wählen für Details").font(.callout).foregroundStyle(.secondary)
                 }
             }
-            .onAppear { scrollToRelevantHour(proxy) }
-            .onChange(of: selectedDate) { _, _ in scrollToRelevantHour(proxy) }
-        }
-    }
-
-    private var rows: [(channel: Channel, programs: [EpgProgram])] {
-        store.guideRows(for: selectedDate, limit: visibleGuideLimit)
-    }
-
-    private var dayStart: Date { Calendar.current.startOfDay(for: selectedDate) }
-    private var dayEnd: Date { Calendar.current.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400) }
-
-    private var timelineHeader: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<24, id: \.self) { hour in
-                Text("\(hour):00")
-                    .font(.caption2.weight(.semibold))
-                    .frame(width: hourWidth, height: 28, alignment: .leading)
-                    .padding(.leading, 5)
-                    .foregroundStyle(.secondary)
-                    .id("hour-\(hour)")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 12) {
+                shiftButton("1 Tag", "chevron.left", label: "Vorheriger Tag") { shift(hours: -24) }
+                shiftButton("1 Std", "chevron.left", label: "Eine Stunde zurück") { shift(hours: -1) }
+                shiftButton("Jetzt", "clock", label: "Jetzt") { windowStart = GuideView.defaultWindowStart() }
+                shiftButton("1 Std", "chevron.right", label: "Eine Stunde vor") { shift(hours: 1) }
+                shiftButton("1 Tag", "chevron.right", label: "Nächster Tag") { shift(hours: 24) }
             }
+            .tvFocusSection()
         }
-        .frame(width: hourWidth * 24, alignment: .leading)
-        .background(Brand.panel)
+        .frame(minHeight: 96, alignment: .top)
     }
 
-    private func timelineRow(_ channel: Channel, _ programs: [EpgProgram]) -> some View {
-        ZStack(alignment: .leading) {
-            Rectangle()
-                .fill(Brand.panel.opacity(0.28))
-                .frame(width: hourWidth * 24, height: rowHeight)
-            Rectangle()
-                .fill(.primary.opacity(0.06))
-                .frame(width: hourWidth * 24, height: 1)
-                .offset(y: rowHeight - 1)
-            ForEach(programs) { program in
-                programBlock(channel: channel, program: program)
+    private func shiftButton(_ title: String, _ icon: String, label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).font(.callout.weight(.semibold)).lineLimit(1).fixedSize()
+        }
+        .buttonStyle(TVRowButtonStyle())
+        .accessibilityLabel(label)
+    }
+
+    private func shift(hours: Double) {
+        windowStart = windowStart.addingTimeInterval(hours * 3600)
+    }
+
+    private var categoryChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                chip("Alle", id: nil)
+                ForEach(store.liveCategories, id: \.id) { category in
+                    chip(category.name, id: category.id)
+                }
             }
+            .padding(.vertical, 6)
         }
-        .frame(width: hourWidth * 24, height: rowHeight)
+        .tvFocusSection()
     }
 
-    private func programBlock(channel: Channel, program: EpgProgram) -> some View {
+    private func chip(_ title: String, id: String?) -> some View {
         Button {
-            if program.isLive {
-                player.play(store.playbackItem(for: channel))
-            } else if channel.hasArchive && program.end < Date() {
-                player.play(PlaybackItem(id: program.id, title: program.title, subtitle: channel.name, streamURL: catchupURL(streamURL: channel.streamURL, start: program.start, end: program.end, type: channel.catchupType, source: channel.catchupSource), accountID: channel.accountID, contentKey: "catchup:\(program.id)", headers: channel.headers))
-            }
+            selectedCategoryID = id
+            limit = 40
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(program.title)
+            Text(title)
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .foregroundStyle(selectedCategoryID == id ? Color.black : Color.primary)
+                .background(selectedCategoryID == id ? accent.primary : Color.clear, in: Capsule())
+        }
+        .buttonStyle(TVRowButtonStyle())
+    }
+
+    // MARK: Raster
+
+    private var timeHeader: some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: channelWidth + 12, height: 26)
+            ForEach(0..<Int(windowHours * 2), id: \.self) { slot in
+                Text(windowStart.addingTimeInterval(Double(slot) * 1800).formatted(date: .omitted, time: .shortened))
                     .font(.caption.weight(.semibold))
-                    .lineLimit(2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: hourWidth / 2, alignment: .leading)
+            }
+        }
+    }
+
+    private func guideRow(_ row: (channel: Channel, programs: [EpgProgram]), number: Int) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 30, alignment: .trailing)
+                LogoImage(urlString: row.channel.logoURL, size: 40)
+                Text(row.channel.name).font(.callout.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+            }
+            .frame(width: channelWidth, height: rowHeight, alignment: .leading)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 10).fill(Brand.panel.opacity(0.3)).frame(width: timelineWidth, height: rowHeight)
+                if row.programs.isEmpty {
+                    Text("Keine Programminfo").font(.caption).foregroundStyle(.secondary).padding(.leading, 14).frame(height: rowHeight)
+                }
+                ForEach(row.programs) { program in
+                    programBlock(row.channel, program)
+                }
+                if windowStart <= Date(), Date() < windowEnd {
+                    Rectangle().fill(Color.red).frame(width: 2, height: rowHeight)
+                        .offset(x: xOffset(Date()))
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(width: timelineWidth, height: rowHeight)
+        }
+    }
+
+    private func xOffset(_ date: Date) -> CGFloat {
+        CGFloat(max(0, min(windowHours, date.timeIntervalSince(windowStart) / 3600))) * hourWidth
+    }
+
+    private func programBlock(_ channel: Channel, _ program: EpgProgram) -> some View {
+        let start = max(program.start, windowStart)
+        let end = min(program.end, windowEnd)
+        let x = xOffset(start)
+        let w = max(64, xOffset(end) - x - 4)
+        return Button {
+            open(channel, program)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(program.title).font(.callout.weight(.semibold)).lineLimit(1)
                 Text("\(program.start.formatted(date: .omitted, time: .shortened))–\(program.end.formatted(date: .omitted, time: .shortened))")
-                    .font(.caption2)
-                    .opacity(0.76)
+                    .font(.caption2).opacity(0.75)
             }
             .foregroundStyle(program.isLive ? Color.white : Color.primary)
-            .padding(7)
-            .frame(width: width(for: program), height: rowHeight - 8, alignment: .topLeading)
+            .padding(.horizontal, 10)
+            .frame(width: w, height: rowHeight - 8, alignment: .leading)
             .background(program.isLive ? Color.red.opacity(0.78) : Brand.panelLight, in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(GuevenCardButtonStyle())
-        .offset(x: xOffset(for: clampedStart(program)), y: 4)
-    }
-
-    private func clampedStart(_ program: EpgProgram) -> Date {
-        max(program.start, dayStart)
-    }
-
-    private func xOffset(for date: Date) -> CGFloat {
-        min(max(CGFloat(date.timeIntervalSince(dayStart) / 3600), 0), 24) * hourWidth
-    }
-
-    private func width(for program: EpgProgram) -> CGFloat {
-        let start = clampedStart(program)
-        let end = min(program.end, dayEnd)
-        return max(72, CGFloat(end.timeIntervalSince(start) / 3600) * hourWidth - 5)
-    }
-
-    private func scrollToRelevantHour(_ proxy: ScrollViewProxy) {
-        let hour: Int
-        if Calendar.current.isDateInToday(selectedDate) {
-            hour = max(0, Calendar.current.component(.hour, from: Date()) - 1)
-        } else {
-            hour = 18
-        }
-        DispatchQueue.main.async {
-            if reduceEffects {
-                proxy.scrollTo("hour-\(hour)", anchor: .leading)
-            } else {
-                withAnimation(.easeOut(duration: 0.25)) {
-                    proxy.scrollTo("hour-\(hour)", anchor: .leading)
-                }
+        .focused($focusedProgramID, equals: program.id)
+        .contextMenu {
+            Button("Ansehen") { open(channel, program) }
+            Button("Aufnehmen") {
+                store.scheduleRecording(title: program.title, channelName: channel.name, sourceURL: channel.streamURL, start: program.start, end: program.end)
+                info = "Aufnahme geplant: \(program.title)"
             }
+        }
+        .offset(x: x, y: 4)
+    }
+
+    private func open(_ channel: Channel, _ program: EpgProgram) {
+        let now = Date()
+        if program.isLive || program.start <= now && program.end > now {
+            player.play(store.playbackItem(for: channel))
+        } else if channel.hasArchive && program.end < now {
+            player.play(PlaybackItem(id: program.id, title: program.title, subtitle: channel.name, streamURL: catchupURL(streamURL: channel.streamURL, start: program.start, end: program.end, type: channel.catchupType, source: channel.catchupSource), accountID: channel.accountID, contentKey: "catchup:\(program.id)", headers: channel.headers))
+        } else if program.start > now {
+            info = "Noch nicht gestartet: \(program.start.formatted(date: .omitted, time: .shortened)) Uhr"
+        } else {
+            info = "Kein Archiv für diesen Sender"
         }
     }
 }
@@ -1015,10 +1033,21 @@ struct MosaicChannelTile: View {
     let toggleAudio: () -> Void
     let openFullscreen: () -> Void
     @State private var tilePlayer: AVPlayer?
+    @State private var proxySession: String?
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            PlayerSurface(player: tilePlayer, gravity: .resizeAspectFill)
+            ZStack {
+                Color.black
+                if tilePlayer != nil {
+                    PlayerSurface(player: tilePlayer, gravity: .resizeAspectFill)
+                } else {
+                    VStack(spacing: 8) {
+                        LogoImage(urlString: channel.logoURL, size: 72)
+                        Text(isAudio ? "Lädt …" : "Ton wählen, um zu starten").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
                 .aspectRatio(16/9, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(isAudio ? Brand.yellow : .white.opacity(0.12), lineWidth: isAudio ? 3 : 1))
@@ -1051,24 +1080,36 @@ struct MosaicChannelTile: View {
             .padding(10)
             .foregroundStyle(.white)
         }
-        .task(id: channel.id) {
-            tilePlayer?.pause()
-            tilePlayer = nil
-            guard let source = store.playbackURL(for: channel.streamURL, accountID: channel.accountID) else { return }
+        .task(id: "\(channel.id)-\(isAudio)") {
+            // Wie Android: nur eine Verbindung zum Anbieter. Nur die Kachel mit Ton spielt, die anderen zeigen Logo und Programm.
+            closeTile()
+            guard isAudio, let source = store.playbackURL(for: channel.streamURL, accountID: channel.accountID) else { return }
             let headers = channel.headers.merging(source.headers) { current, _ in current }
-            let options = headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
-            let item = AVPlayerItem(asset: AVURLAsset(url: source.url, options: options))
+            var playURL: URL?
+            switch StreamPlan.candidates(for: source.url, isLive: true).first {
+            case .direct(let url)?: playURL = url
+            case .repackaged(let url)?:
+                if let opened = await LocalHLSProxy.shared.open(url: url, headers: headers) {
+                    proxySession = opened.id
+                    playURL = opened.playlist
+                }
+            case nil: break
+            }
+            guard let playURL, !Task.isCancelled else { closeTile(); return }
+            let options = (headers.isEmpty || proxySession != nil) ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
+            let item = AVPlayerItem(asset: AVURLAsset(url: playURL, options: options))
             item.preferredForwardBufferDuration = 2
             let avPlayer = AVPlayer(playerItem: item)
             avPlayer.automaticallyWaitsToMinimizeStalling = true
-            avPlayer.isMuted = !isAudio
             avPlayer.play()
             tilePlayer = avPlayer
         }
-        .onChange(of: isAudio) { _, value in tilePlayer?.isMuted = !value }
-        .onDisappear {
-            tilePlayer?.pause()
-            tilePlayer = nil
-        }
+        .onDisappear { closeTile() }
+    }
+
+    private func closeTile() {
+        tilePlayer?.pause()
+        tilePlayer = nil
+        if let id = proxySession { LocalHLSProxy.shared.close(id); proxySession = nil }
     }
 }
