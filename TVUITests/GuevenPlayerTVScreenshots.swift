@@ -42,7 +42,12 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
         XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 10))
         let remote = XCUIRemote.shared
         remote.press(.down)
+        remote.press(.right)
+        remote.press(.down)
+        remote.press(.down)
+        shot("6b-Film-Fokus")
         remote.press(.select)
+        _ = app.staticTexts["Demo Film"].waitForExistence(timeout: 3)
         shot("7-Film-Detail")
         remote.press(.menu)
         remote.press(.menu)
