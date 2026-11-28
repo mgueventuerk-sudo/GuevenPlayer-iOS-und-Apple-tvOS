@@ -73,6 +73,8 @@ final class AppLog: @unchecked Sendable {
 
     /// Absturz oder unerwartetes Ende des letzten Laufs (nur einmal), sonst nil.
     func takeLastProblem() -> String? {
+        // UI-Tests beenden die App hart (terminate); das ist kein Absturz.
+        if ProcessInfo.processInfo.arguments.contains("-demoData") { return nil }
         if let crash = queue.sync(execute: { () -> String? in
             defer { try? FileManager.default.removeItem(at: crashURL) }
             return (try? String(contentsOf: crashURL, encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
