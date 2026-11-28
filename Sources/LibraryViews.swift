@@ -118,6 +118,7 @@ struct MoviesView: View {
         .searchable(text: $searchText, prompt: "Filme suchen")
         #endif
         .navigationTitle(selectedCategoryName)
+        .tvHideNavigationBar()
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "film", title: "Keine Filme", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
         }
@@ -403,6 +404,7 @@ struct MovieDetailView: View {
             .ignoresSafeArea()
         }
         .navigationTitle(movie.name)
+        .tvHideNavigationBar()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -554,6 +556,7 @@ struct SeriesView: View {
         .searchable(text: $searchText, prompt: "Serien suchen")
         #endif
         .navigationTitle(selectedCategoryName)
+        .tvHideNavigationBar()
         .overlay {
             if filtered.isEmpty { EmptyState(icon: "tv.inset.filled", title: "Keine Serien", message: "Aktualisiere den Zugang oder wähle eine andere Kategorie.") }
         }
@@ -711,6 +714,7 @@ struct SeriesDetailView: View {
             .ignoresSafeArea()
         }
         .navigationTitle(series.name)
+        .tvHideNavigationBar()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

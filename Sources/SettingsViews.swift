@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var showPhoneRestore = false
     @State private var showRestore = false
     @State private var showLog = false
+    @State private var confirmRemovePIN = false
+    @State private var confirmClearLog = false
     @State private var checkProgress: String?
     @State private var checkResult: String?
 
@@ -44,6 +46,14 @@ struct SettingsView: View {
         .onChange(of: store.settings) { _, _ in store.save([.settings]) }
         .sheet(isPresented: $showPINSetup) { PINSetupView() }
         .sheet(isPresented: $showLog) { ErrorLogView() }
+        .confirmationDialog("PIN entfernen?", isPresented: $confirmRemovePIN, titleVisibility: .visible) {
+            Button("PIN entfernen", role: .destructive) { store.setPIN("") }
+            Button("Abbrechen", role: .cancel) {}
+        } message: { Text("Gesperrte Kategorien und die App-Sperre sind danach ohne PIN zugänglich.") }
+        .confirmationDialog("Fehlerprotokoll löschen?", isPresented: $confirmClearLog, titleVisibility: .visible) {
+            Button("Protokoll löschen", role: .destructive) { AppLog.shared.clear() }
+            Button("Abbrechen", role: .cancel) {}
+        }
         .alert("Favoriten prüfen", isPresented: Binding(get: { checkResult != nil }, set: { if !$0 { checkResult = nil } })) {
             Button("OK") { checkResult = nil }
         } message: { Text(checkResult ?? "") }
@@ -208,7 +218,7 @@ Section("Sicherheit & Datenschutz") {
                 Button(settingsHasPIN ? "PIN ändern" : "PIN einrichten") { showPINSetup = true }
                 if settingsHasPIN {
                     Toggle("App-Sperre", isOn: $store.settings.appLock)
-                    Button("PIN entfernen", role: .destructive) { store.setPIN("") }
+                    Button("PIN entfernen", role: .destructive) { confirmRemovePIN = true }
                 }
                 Toggle("Ohne Verlauf", isOn: $store.settings.noHistory)
                 Text("Gesperrte Kategorien und PIN wirken nur innerhalb dieser App.")
@@ -251,7 +261,7 @@ Section("Oberfläche") {
 
 Section("Fehlerprotokoll") {
                 Button("Protokoll ansehen") { showLog = true }
-                Button("Protokoll löschen", role: .destructive) { AppLog.shared.clear() }
+                Button("Protokoll löschen", role: .destructive) { confirmClearLog = true }
             }
 
 Section("Plattform-Hinweise") {

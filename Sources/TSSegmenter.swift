@@ -90,11 +90,28 @@ struct TSSegmenter: Sendable {
                 if isCutPoint { begin(with: packet, pts: pts) }
                 return nil
             }
-            if let pts, let start = startPTS {
+            if let pts {
+                guard let start = startPTS else {
+                    // Segment begann ohne PTS: Zeitbasis beim ersten PTS nachziehen, sonst würde es nie geschlossen.
+                    startPTS = pts
+                    if started { current.append(contentsOf: packet) }
+                    return nil
+                }
                 var delta = pts - start
                 if delta < 0 { delta += Self.ptsWrap }
-                let seconds = Double(delta) / 90_000
-                if (seconds >= targetDuration && isCutPoint) || seconds >= maxDuration {
+                var seconds = Double(delta) / 90_000
+                // Zeitsprung (Rückwärtssprung oder > 30 s voraus, z. B. Senderwechsel im Strom): sofort schließen,
+                // nächstes Segment als Diskontinuität kennzeichnen, Dauer auf das Ziel begrenzen.
+                let jumped = delta >= Self.ptsWrap / 2 || seconds > 30
+                if jumped {
+                    seconds = min(max(targetDuration, 0.1), maxDuration)
+                    pendingDiscontinuity = true
+                    if isCutPoint || seconds >= maxDuration {
+                        finished = TSSegment(data: Data(current), duration: seconds, discontinuity: segmentDiscontinuity)
+                        begin(with: packet, pts: pts)
+                        return finished
+                    }
+                } else if (seconds >= targetDuration && isCutPoint) || seconds >= maxDuration {
                     finished = TSSegment(data: Data(current), duration: seconds, discontinuity: segmentDiscontinuity)
                     pendingDiscontinuity = false
                     begin(with: packet, pts: pts)

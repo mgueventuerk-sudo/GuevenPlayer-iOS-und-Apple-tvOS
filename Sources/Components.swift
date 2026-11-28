@@ -435,11 +435,11 @@ struct PinGate: View {
     @Environment(\.accentPalette) private var accent
     @State private var pin = ""
     @State private var failed = false
-    @State private var attempts = UserDefaults.standard.integer(forKey: "pin.failedAttempts")
-    @State private var lockedUntil = UserDefaults.standard.object(forKey: "pin.lockedUntil") as? Date
+    @State private var now = Date()
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var isTemporarilyLocked: Bool {
-        lockedUntil.map { $0 > Date() } ?? false
+        store.pinLockedUntil.map { $0 > now } ?? false
     }
 
     var body: some View {
@@ -457,8 +457,8 @@ struct PinGate: View {
                     .frame(maxWidth: 300)
                     .onSubmit(submit)
                 if failed { Text("PIN ist falsch").foregroundStyle(.red) }
-                if isTemporarilyLocked, let lockedUntil {
-                    Text("Zu viele Versuche. Erneut um \(lockedUntil.formatted(date: .omitted, time: .shortened)).")
+                if isTemporarilyLocked, let lockedUntil = store.pinLockedUntil {
+                    Text("Zu viele Versuche. Erneut in \(Int(lockedUntil.timeIntervalSince(now).rounded(.up))) s.")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
@@ -470,26 +470,18 @@ struct PinGate: View {
             }
             .padding()
         }
+        .onReceive(tick) { now = $0 }
     }
 
     private func submit() {
+        now = Date()
         guard !isTemporarilyLocked else { return }
         if store.unlock(with: pin) {
             pin = ""
             failed = false
-            attempts = 0
-            lockedUntil = nil
-            UserDefaults.standard.removeObject(forKey: "pin.failedAttempts")
-            UserDefaults.standard.removeObject(forKey: "pin.lockedUntil")
         } else {
-            failed = true
-            attempts += 1
+            failed = !isTemporarilyLocked
             pin = ""
-            if attempts >= 3 {
-                lockedUntil = Date().addingTimeInterval(TimeInterval(min(300, 15 * (1 << min(attempts - 3, 4)))))
-            }
-            UserDefaults.standard.set(attempts, forKey: "pin.failedAttempts")
-            UserDefaults.standard.set(lockedUntil, forKey: "pin.lockedUntil")
         }
     }
 }
@@ -773,5 +765,17 @@ extension View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: isPresented.wrappedValue)
+    }
+}
+
+
+extension View {
+    /// tvOS zeigt den Navigationstitel abgedunkelt in der Bildmitte; die Seiten haben eigene Überschriften.
+    @ViewBuilder func tvHideNavigationBar() -> some View {
+        #if os(tvOS)
+        self.toolbar(.hidden, for: .navigationBar)
+        #else
+        self
+        #endif
     }
 }
