@@ -129,8 +129,10 @@ final class BackupImportTests: XCTestCase {
 
 final class LargePlaylistTests: XCTestCase {
     func testSortedByFoldedNameIgnoresCaseAndAccents() {
-        let rows = ["zebra", "Äpfel", "apfel", "Banane"]
-        XCTAssertEqual(rows.sortedByFoldedName { $0 }, ["Äpfel", "apfel", "Banane", "zebra"].sorted { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) < $1.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) })
+        let sorted = ["zebra", "Äpfel", "apfel", "Banane"].sortedByFoldedName { $0 }
+        XCTAssertEqual(sorted.last, "zebra")
+        XCTAssertEqual(sorted[2], "Banane")
+        XCTAssertEqual(Set(sorted.prefix(2)), ["Äpfel", "apfel"])
     }
 
     func testSortingHundredThousandNamesIsFast() {

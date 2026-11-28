@@ -964,7 +964,7 @@ final class AppStore: ObservableObject {
                 let xml = try GzipDecoder.decompressFileIfNeeded(local)
                 defer { if xml != local { try? FileManager.default.removeItem(at: xml) } }
                 guard let stream = InputStream(url: xml) else { throw AppError.decoding("Ersatz-EPG nicht lesbar") }
-                let parsed = XMLTVParser().parse(stream: stream, maxPrograms: 400_000)
+                let parsed = XMLTVParser().parse(stream: stream, maxPrograms: 400_000, window: Date().addingTimeInterval(-24 * 3600)...Date().addingTimeInterval(3 * 86_400))
                 let map = FallbackEpg.match(unmatched: wanted, xmltv: parsed.channels)
                 return (parsed.programs.filter { p in map.values.contains(p.channelKey) }, map)
             }.value
