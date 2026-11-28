@@ -14,6 +14,9 @@ struct SetupView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showQRSetup = false
+    @State private var showCountryStep = false
+    @State private var accountSaved = false
+    @State private var isFinishing = false
 
     var body: some View {
         NavigationStack {
@@ -79,7 +82,13 @@ struct SetupView: View {
             .onChange(of: serverURL) { _, _ in errorMessage = nil }
             .onChange(of: m3uURL) { _, _ in errorMessage = nil }
             .onChange(of: type) { _, _ in errorMessage = nil }
-            .sheet(isPresented: $showQRSetup) { QRSetupView() }
+            .appSheet(isPresented: $showQRSetup) { QRSetupView() }
+            .appSheet(isPresented: $showCountryStep) {
+                CountryOnboardingView().environmentObject(store)
+            }
+            .onChange(of: showCountryStep) { _, shown in
+                if !shown && accountSaved { Task { await finishSetup() } }
+            }
             .navigationTitle("Zugang einrichten")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -95,6 +104,22 @@ struct SetupView: View {
                 }
             }
         }
+    }
+
+    /// Nach der Länderwahl: Inhalte laden (Xtream) bzw. bei „gar nicht laden“ ohne die ausgeblendeten Länder neu importieren.
+    private func finishSetup() async {
+        guard !isFinishing else { return }
+        isFinishing = true
+        isSaving = true
+        defer { isSaving = false }
+        if let account = store.accounts.last {
+            let needsImport = account.type == .xtream
+                || (store.settings.dropHiddenCountriesOnImport && !store.settings.hiddenCountries.isEmpty)
+            if needsImport {
+                do { try await store.refresh(account: account) } catch { store.lastError = error.localizedDescription }
+            }
+        }
+        dismiss()
     }
 
     private var valid: Bool {
@@ -120,13 +145,51 @@ struct SetupView: View {
                 password: password,
                 m3uURL: m3uURL,
                 epgURL: epgURL,
-                allowHTTP: allowHTTP
+                allowHTTP: allowHTTP,
+                importNow: type == .m3u
             )
-            dismiss()
+            accountSaved = true
+            // Xtream: erst nur Gruppen laden und nach den Ländern fragen, danach der volle Import.
+            // M3U: Gruppen sind nur im Download enthalten, dort liegt der Import zwangsläufig davor.
+            if store.categories.contains(where: { $0.name.countryHint != nil }) {
+                showCountryStep = true
+            } else {
+                await finishSetup()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
+}
+
+/// Erster Schritt nach dem Hinzufügen eines Zugangs: Länder wählen, die angezeigt werden sollen.
+struct CountryOnboardingView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Welche Länder möchtest du?")
+                            .font(.title.weight(.bold))
+                        Text("Tippe ein Land an, um es ein- oder auszublenden. Ausgeblendete Länder erscheinen nirgends. Das lässt sich später unter Einstellungen → Länderfilter ändern.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Fertig") { finish() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(.horizontal, 42)
+                .padding(.top, 18)
+                CountryFilterView()
+            }
+        }
+    }
+
+    private func finish() { dismiss() }
 }
 
 struct AccountManagementView: View {
@@ -189,7 +252,7 @@ struct AccountManagementView: View {
             }
             .accessibilityLabel("Zugang hinzufügen")
         }
-        .sheet(isPresented: $showSetup) { SetupView().environmentObject(store) }
+        .appSheet(isPresented: $showSetup) { SetupView().environmentObject(store) }
         .confirmationDialog("Zugangsaktion", isPresented: Binding(get: { accountActionTarget != nil }, set: { if !$0 { accountActionTarget = nil } })) {
             if let accountActionTarget {
                 Button("Aktualisieren") {

@@ -17,7 +17,7 @@ struct GuevenPlayerApp: App {
                 .tint(accentColor)
                 .environment(\.accentPalette, accentPalette)
                 .onAppear { playback.store = store }
-                .sheet(isPresented: $store.showSetup) {
+                .appSheet(isPresented: $store.showSetup) {
                     SetupView().environmentObject(store)
                 }
                 .fullScreenCover(item: playbackItemBinding) { _ in

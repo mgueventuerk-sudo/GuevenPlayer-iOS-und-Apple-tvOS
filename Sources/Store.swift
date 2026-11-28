@@ -646,7 +646,7 @@ final class AppStore: ObservableObject {
         return result
     }
 
-    func addAccount(name: String, type: AccountType, serverURL: String, username: String, password: String, m3uURL: String, epgURL: String, allowHTTP: Bool) async throws {
+    func addAccount(name: String, type: AccountType, serverURL: String, username: String, password: String, m3uURL: String, epgURL: String, allowHTTP: Bool, importNow: Bool = true) async throws {
         var account = PlaylistAccount(
             name: name.isEmpty ? (type == .xtream ? username : "M3U-Zugang") : name,
             type: type,
@@ -678,7 +678,13 @@ final class AppStore: ObservableObject {
         accounts.append(account)
         if settings.activePlaylistID == nil { settings.activePlaylistID = account.id }
         save([.accounts, .settings])
-        try await refresh(account: account)
+        if importNow {
+            try await refresh(account: account)
+        } else if type == .xtream {
+            // Erst nur die Gruppen laden; der volle Import folgt nach der Länderwahl.
+            categories.removeAll { $0.accountID == account.id }
+            categories += await xtream.previewCategories(account: account, password: effectivePassword)
+        }
     }
 
     func deleteAccount(_ account: PlaylistAccount) {

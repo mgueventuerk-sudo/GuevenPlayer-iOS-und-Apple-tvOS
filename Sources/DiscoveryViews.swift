@@ -89,16 +89,16 @@ struct SearchView: View {
         .navigationTitle("Suche")
         .tvHideNavigationBar()
         .toolbar { ToolbarItem(placement: .topBarTrailing) { VoiceSearchButton(query: $query) } }
-        .sheet(isPresented: $showPhoneTyping) {
+        .appSheet(isPresented: $showPhoneTyping) {
             PhoneTypeView { text in
                 query = text
                 showPhoneTyping = false
             }
         }
-        .sheet(item: $openedSeries) { series in
+        .appSheet(item: $openedSeries) { series in
             NavigationStack { SeriesDetailView(series: series) }
         }
-        .sheet(item: $openedMovie) { movie in
+        .appSheet(item: $openedMovie) { movie in
             NavigationStack { MovieDetailView(movie: movie) }
         }
     }

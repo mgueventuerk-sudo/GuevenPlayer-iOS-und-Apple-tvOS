@@ -368,6 +368,19 @@ final class XtreamService: @unchecked Sendable {
         return (active, max, expires)
     }
 
+    /// Nur die Gruppenlisten (klein, schnell): damit vor dem vollen Import nach den gewünschten Ländern gefragt werden kann.
+    func previewCategories(account: PlaylistAccount, password: String) async -> [MediaCategory] {
+        var result: [MediaCategory] = []
+        let specs: [(String, String, ContentType)] = [("get_live_categories", "live", .live), ("get_vod_categories", "movie", .movie), ("get_series_categories", "series", .series)]
+        for (action, prefix, type) in specs {
+            guard let rows = try? await fetchArray(account: account, password: password, action: action) else { continue }
+            result += rows.map { row in
+                MediaCategory(id: "\(account.id.uuidString):\(prefix).\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: type, accountID: account.id)
+            }
+        }
+        return result
+    }
+
     func importContent(account: PlaylistAccount, password: String) async throws -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], warnings: [String], failed: Set<ContentType>) {
         var warnings: [String] = []
         var failed = Set<ContentType>()

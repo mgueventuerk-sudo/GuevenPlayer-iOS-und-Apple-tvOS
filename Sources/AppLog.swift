@@ -143,7 +143,7 @@ struct CrashReportHost: ViewModifier {
             } message: {
                 Text((problem ?? "").split(separator: "\n").first.map { String($0.prefix(160)) } ?? "")
             }
-            .sheet(isPresented: $showLog) { ErrorLogView() }
+            .appSheet(isPresented: $showLog) { ErrorLogView() }
     }
 }
 

@@ -438,20 +438,37 @@ struct AccountSwitcher: View {
                 }
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Circle()
-                    .fill(accent.gradient)
-                    .frame(width: 28, height: 28)
-                    .overlay(Text(String(store.activeAccount?.name.prefix(1) ?? "G")).font(.headline).foregroundStyle(.black))
+                    .fill(accent.primary)
+                    .frame(width: 36, height: 36)
+                    .overlay(Text(String(store.activeAccount?.name.prefix(1).uppercased() ?? "G"))
+                        .font(.headline.weight(.bold)).foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.07)))
+                #if os(tvOS)
+                Text(store.activeAccount?.name ?? "Zugang")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .frame(maxWidth: 220)
+                #endif
                 if let account = store.activeAccount, let active = account.activeConnections, let max = account.maxConnections {
                     Text("\(active)/\(max)")
-                        .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(active >= max ? Color.red : Color.green, in: Capsule())
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(active >= max ? Color(red: 0.75, green: 0.1, blue: 0.15) : Color(red: 0.1, green: 0.5, blue: 0.25), in: Capsule())
                 }
             }
+            #if os(tvOS)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Brand.panel, in: Capsule())
+            #endif
         }
+        #if os(tvOS)
+        .buttonStyle(GuevenCardButtonStyle())
+        #endif
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityLabel("Zugang wechseln")
@@ -692,7 +709,7 @@ struct CategoryLockModifier: ViewModifier {
                 selectedCategoryID = nil
                 lockedCategory = category
             }
-            .sheet(item: $lockedCategory) { category in
+            .appSheet(item: $lockedCategory) { category in
                 CategoryUnlockView(category: category) {
                     store.unlockedCategoryIDs.insert(category.id)
                     selectedCategoryID = category.id
@@ -899,4 +916,30 @@ private struct RootBackModifier: ViewModifier {
 extension View {
     /// Auf die Wurzel jedes Tabs setzen (innerhalb des NavigationStack), nie auf Detailansichten.
     func rootBack() -> some View { modifier(RootBackModifier()) }
+}
+
+// MARK: - Lesbare Sheets (tvOS: Vollbild, deckender Hintergrund)
+
+extension View {
+    /// tvOS stellt `.sheet` als schmale, durchscheinende Glaskarte dar: Text wird unlesbar,
+    /// Titel werden gekürzt ("Zugan…"). Auf tvOS deshalb Vollbild mit deckendem Hintergrund.
+    func appSheet<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        #if os(tvOS)
+        fullScreenCover(isPresented: isPresented) {
+            content().background(Brand.background.ignoresSafeArea())
+        }
+        #else
+        sheet(isPresented: isPresented, content: content)
+        #endif
+    }
+
+    func appSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
+        #if os(tvOS)
+        fullScreenCover(item: item) { value in
+            content(value).background(Brand.background.ignoresSafeArea())
+        }
+        #else
+        sheet(item: item, content: content)
+        #endif
+    }
 }
