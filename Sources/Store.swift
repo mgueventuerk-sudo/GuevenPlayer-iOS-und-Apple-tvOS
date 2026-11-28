@@ -264,6 +264,7 @@ final class AppStore: ObservableObject {
     private let tmdb = TMDBService()
     private let tmdbCatalog = TmdbCatalogService()
     private let bzzoiro = BzzoiroService()
+    private let sportmonks = SportmonksService()
     private let fileManager = FileManager.default
     private var categoryIndex: [String: MediaCategory] = [:]
     private var epgIndex: [String: [EpgProgram]] = [:]
@@ -992,6 +993,35 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Handauswahl: TMDB-Treffer zu einem Suchtext (nur mit Schlüssel und eingeschalteten Online-Zusatzinfos).
+    func tmdbCandidates(series: Bool, query: String) async throws -> [TmdbCandidate] {
+        guard settings.onlineExtras && settings.tmdbEnabled,
+              let apiKey = KeychainStore.get("settings.tmdb.apiKey"), !apiKey.isEmpty else {
+            throw AppError.invalidInput("TMDB ist aus oder es fehlt der API-Schlüssel (Einstellungen → Sport & Online-Zusatzinfos)")
+        }
+        return try await tmdb.candidates(series: series, query: query, apiKey: apiKey)
+    }
+
+    /// Gewählten Treffer übernehmen – anders als die automatische Anreicherung überschreibt das vorhandene Werte.
+    func applyTmdb(_ candidate: TmdbCandidate, movieID: String? = nil, seriesID: String? = nil) {
+        let m = candidate.metadata
+        if let movieID, let i = movies.firstIndex(where: { $0.id == movieID }) {
+            if let v = m.posterURL { movies[i].posterURL = v }
+            if let v = m.backdropURL { movies[i].backdropURL = v }
+            if let v = m.overview { movies[i].plot = v }
+            if let v = m.rating { movies[i].rating = v }
+            if let v = m.year { movies[i].year = v }
+            save([.movies])
+        } else if let seriesID, let i = series.firstIndex(where: { $0.id == seriesID }) {
+            if let v = m.posterURL { series[i].posterURL = v }
+            if let v = m.backdropURL { series[i].backdropURL = v }
+            if let v = m.overview { series[i].plot = v }
+            if let v = m.rating { series[i].rating = v }
+            if let v = m.year { series[i].year = v }
+            save([.series])
+        }
+    }
+
     private func searchableTitle(_ title: String) -> String {
         TitleCleaner.clean(MediaTitle.parse(title).title).title
     }
@@ -1501,6 +1531,15 @@ final class AppStore: ObservableObject {
                 if let names = stations[filtered[i].id] { filtered[i].channelHint = names.joined(separator: ", ") }
             }
         }
+        // Optional: Sportmonks-Spiele für eigene Liga-Kennungen (UserDefaults „sportmonks.leagues“, z. B. „82,8“).
+        if let key = KeychainStore.get("settings.sportmonks.apiKey"), !key.isEmpty {
+            let ids = (UserDefaults.standard.string(forKey: "sportmonks.leagues") ?? "").split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            let service = sportmonks
+            let extra = await withTimeout(seconds: 25) { await service.fixtures(leagueIDs: ids, key: key) } ?? []
+            let known = Set(filtered.map(\.id))
+            filtered += extra.filter { !known.contains($0.id) }
+            filtered.sort { $0.start < $1.start }
+        }
         sportEvents = filtered
     }
 
@@ -1606,6 +1645,9 @@ final class AppStore: ObservableObject {
             if let value = KeychainStore.get(account.credentialKey), !value.isEmpty {
                 passwords[account.credentialKey] = value
             }
+        }
+        if let smKey = KeychainStore.get("settings.sportmonks.apiKey"), !smKey.isEmpty {
+            passwords["settings.sportmonks.apiKey"] = smKey
         }
         if let bzKey = KeychainStore.get("settings.bzzoiro.apiKey"), !bzKey.isEmpty {
             passwords["settings.bzzoiro.apiKey"] = bzKey

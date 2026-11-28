@@ -764,6 +764,16 @@ private struct TMDBSearchResponse: Decodable {
     var results: [Result]
 }
 
+/// Ein TMDB-Suchtreffer zur Handauswahl („Anderen TMDB-Treffer wählen“).
+struct TmdbCandidate: Identifiable, Hashable, Sendable {
+    var id: Int
+    var title: String
+    var year: String?
+    var metadata: TMDBMetadata
+}
+
+extension TMDBMetadata: Hashable {}
+
 final class TMDBService: @unchecked Sendable {
     private let session: URLSession
 
@@ -777,6 +787,34 @@ final class TMDBService: @unchecked Sendable {
 
     func searchSeries(title: String, year: String?, apiKey: String) async throws -> TMDBMetadata? {
         try await search(kind: "tv", title: title, year: year, apiKey: apiKey)
+    }
+
+    /// Bis zu 10 Treffer für die Handauswahl; Fehler werden geworfen (die Oberfläche zeigt sie an).
+    func candidates(series: Bool, query: String, apiKey: String) async throws -> [TmdbCandidate] {
+        var components = URLComponents(string: "https://api.themoviedb.org/3/search/\(series ? "tv" : "movie")")
+        components?.queryItems = [
+            URLQueryItem(name: "api_key", value: apiKey), URLQueryItem(name: "query", value: query),
+            URLQueryItem(name: "language", value: "de-DE"), URLQueryItem(name: "include_adult", value: "false"),
+        ]
+        guard let url = components?.url else { throw AppError.invalidInput("TMDB-Anfrage ist ungültig") }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AppError.network("TMDB antwortet nicht") }
+        guard http.statusCode != 401 else { throw AppError.network("TMDB-API-Schlüssel ungültig") }
+        guard (200..<300).contains(http.statusCode) else { throw AppError.network("TMDB antwortet mit HTTP \(http.statusCode)") }
+        guard data.count < 8 * 1024 * 1024 else { throw AppError.network("TMDB-Antwort ist zu groß") }
+        let decoded = try JSONDecoder().decode(TMDBSearchResponse.self, from: data)
+        return decoded.results.prefix(10).enumerated().compactMap { index, r in
+            guard let title = r.title ?? r.name else { return nil }
+            let date = r.releaseDate ?? r.firstAirDate ?? ""
+            let year = date.count >= 4 ? String(date.prefix(4)) : nil
+            return TmdbCandidate(
+                id: index, title: title, year: year,
+                metadata: TMDBMetadata(posterURL: r.posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
+                                       backdropURL: r.backdropPath.map { "https://image.tmdb.org/t/p/w1280\($0)" },
+                                       overview: r.overview?.isEmpty == false ? r.overview : nil, rating: r.voteAverage, year: year))
+        }
     }
 
     /// Erster exakter Treffer, sonst erster ähnlicher – nie blind das erste Ergebnis (Port von TmdbTitleMatcher).

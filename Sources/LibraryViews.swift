@@ -234,6 +234,58 @@ struct MovieCard: View {
     }
 }
 
+
+/// Handauswahl des TMDB-Treffers (Android: „TMDB-Zuordnung ändern“).
+struct TmdbRematchView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let isSeries: Bool
+    let initialQuery: String
+    let onPick: (TmdbCandidate) -> Void
+    @State private var query = ""
+    @State private var results: [TmdbCandidate] = []
+    @State private var message: String?
+    @State private var loading = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    TextField("Titel suchen", text: $query).onSubmit { Task { await search() } }
+                    Button("Suchen") { Task { await search() } }.disabled(query.trimmingCharacters(in: .whitespaces).count < 2 || loading)
+                }
+                if loading { ProgressView() }
+                if let message { Text(message).foregroundStyle(.secondary) }
+                ForEach(results) { r in
+                    Button { onPick(r); dismiss() } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(r.title + (r.year.map { " (\($0))" } ?? "")).font(.headline)
+                            if let o = r.metadata.overview { Text(o).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(isSeries ? "TMDB-Serie wählen" : "TMDB-Film wählen")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+        }
+        .task { query = initialQuery; await search() }
+    }
+
+    private func search() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { return }
+        loading = true; message = nil
+        defer { loading = false }
+        do {
+            results = try await store.tmdbCandidates(series: isSeries, query: q)
+            if results.isEmpty { message = "Keine Treffer für „\(q)“." }
+        } catch {
+            results = []
+            message = error.localizedDescription
+        }
+    }
+}
+
 struct MovieDetailView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accentPalette) private var accent
@@ -242,6 +294,7 @@ struct MovieDetailView: View {
     @Namespace private var defaultFocus
     #endif
     let movie: Movie
+    @State private var showRematch = false
 
     private var currentMovie: Movie {
         store.movies.first(where: { $0.id == movie.id }) ?? movie
@@ -251,18 +304,18 @@ struct MovieDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ZStack(alignment: .bottomLeading) {
-                    PosterImage(urlString: movie.backdropURL ?? movie.posterURL, aspect: 16/9, corner: 0)
+                    PosterImage(urlString: currentMovie.backdropURL ?? currentMovie.posterURL, aspect: 16/9, corner: 0)
                         .frame(maxWidth: .infinity, maxHeight: PlatformLayout.heroHeight)
                         .clipped()
                         .opacity(0.8)
                     LinearGradient(colors: [.clear, Brand.background], startPoint: .top, endPoint: .bottom)
                     HStack(alignment: .bottom, spacing: 18) {
-                        PosterImage(urlString: movie.posterURL).frame(width: PlatformLayout.detailPosterWidth)
+                        PosterImage(urlString: currentMovie.posterURL).frame(width: PlatformLayout.detailPosterWidth)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(movie.name).font(.largeTitle.weight(.bold)).lineLimit(2)
                             HStack {
-                                if let year = movie.year { Text(year) }
-                                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                                if let year = currentMovie.year { Text(year) }
+                                if let rating = currentMovie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
                                 if let duration = mediaDurationText(seconds: movie.durationSec) { Text(duration) }
                             }
                             .font(.subheadline)
@@ -294,6 +347,17 @@ struct MovieDetailView: View {
                     Button(currentMovie.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(movie: currentMovie) }
                         .buttonStyle(.bordered)
                     #endif
+                    Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
+                        #if os(tvOS)
+                        .buttonStyle(TVRowButtonStyle())
+                        #else
+                        .buttonStyle(.bordered)
+                        #endif
+                }
+                .sheet(isPresented: $showRematch) {
+                    TmdbRematchView(isSeries: false, initialQuery: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title) {
+                        store.applyTmdb($0, movieID: movie.id)
+                    }
                 }
                 .padding(.horizontal)
                 if let progress = store.progress[PlaybackProgress.movieKey(movie.id)], progress.fraction > 0.02 {
@@ -304,7 +368,7 @@ struct MovieDetailView: View {
                     }
                     .padding(.horizontal)
                 }
-                if let plot = movie.plot, !plot.isEmpty {
+                if let plot = currentMovie.plot, !plot.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Handlung").font(.title3.weight(.bold))
                         Text(plot).foregroundStyle(.secondary)
@@ -530,6 +594,7 @@ struct SeriesDetailView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var selectedSeason: Int?
+    @State private var showRematch = false
     #if os(tvOS)
     @Namespace private var defaultFocus
     #endif
@@ -560,9 +625,20 @@ struct SeriesDetailView: View {
                     Button(currentSeries.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(series: currentSeries) }
                         .buttonStyle(.bordered)
                     #endif
+                    Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
+                        #if os(tvOS)
+                        .buttonStyle(TVRowButtonStyle())
+                        #else
+                        .buttonStyle(.bordered)
+                        #endif
+                }
+                .sheet(isPresented: $showRematch) {
+                    TmdbRematchView(isSeries: true, initialQuery: TitleCleaner.clean(MediaTitle.parse(series.name).title).title) {
+                        store.applyTmdb($0, seriesID: series.id)
+                    }
                 }
                 .padding(.horizontal)
-                if let plot = series.plot, !plot.isEmpty {
+                if let plot = currentSeries.plot, !plot.isEmpty {
                     Text(plot).foregroundStyle(.secondary).padding(.horizontal)
                 }
                 if isLoading {
@@ -589,18 +665,18 @@ struct SeriesDetailView: View {
 
     private var header: some View {
         ZStack(alignment: .bottomLeading) {
-            PosterImage(urlString: series.backdropURL ?? series.posterURL, aspect: 16/9, corner: 0)
+            PosterImage(urlString: currentSeries.backdropURL ?? currentSeries.posterURL, aspect: 16/9, corner: 0)
                 .frame(maxWidth: .infinity, maxHeight: PlatformLayout.heroHeight)
                 .clipped()
                 .opacity(0.8)
             LinearGradient(colors: [.clear, Brand.background], startPoint: .top, endPoint: .bottom)
             HStack(alignment: .bottom, spacing: 18) {
-                PosterImage(urlString: series.posterURL).frame(width: PlatformLayout.detailPosterWidth)
+                PosterImage(urlString: currentSeries.posterURL).frame(width: PlatformLayout.detailPosterWidth)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(series.name).font(.largeTitle.weight(.bold)).lineLimit(2)
                     HStack {
-                        if let year = series.year { Text(year) }
-                        if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                        if let year = currentSeries.year { Text(year) }
+                        if let rating = currentSeries.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
                     }
                     .font(.subheadline).foregroundStyle(.secondary)
                     BadgeRow(badges: series.badges)

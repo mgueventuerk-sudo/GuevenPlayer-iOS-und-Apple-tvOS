@@ -56,3 +56,8 @@ Fokus-Standard (`prefersDefaultFocus`/`@FocusState`) steht in Live, Bibliothek u
 - Umgesetzt: TMDB-Listen (neue/bestbewertete Filme und Serien) auf der Startseite mit Genre-Sortierung nach Favoriten und Abgleich „Im Zugang“ (`TmdbCatalog`); Bzzoiro-Senderliste je Spiel (`Bzzoiro`, Schlüssel in den Einstellungen, im Backup enthalten, nur Fußball, 4 ESPN-Ligen).
 - Unterschied: Sender werden ohne Länderpräfix übergeben (das Trennzeichen „|“ würde `channelHint` zerlegen); die Länderwahl trifft `stationChannels`. Rematch-Oberfläche und „ähnliche Titel in der Bibliothek“ fehlen weiter.
 - Nicht umgesetzt: Sportmonks (zweiter bezahlter Dienst, derselbe Mechanismus wie Bzzoiro – bei Bedarf nachziehbar), ProofStore/Hunter/Share.
+
+## Nachtrag 2: Sportmonks und TMDB-Handauswahl
+- Umgesetzt: Sportmonks (Schlüssel + Liga-Kennungen in den Einstellungen, nur Spiele ohne Senderliste, Schlüssel nur im Kopf, Folgeseiten nur bei gleichem Host, Schlüssel im Backup); „TMDB-Treffer ändern“ in Film- und Serien-Detail (Suche, Auswahl, Übernahme überschreibt Poster/Hintergrund/Handlung/Bewertung/Jahr).
+- Unterschied: Die Handauswahl merkt sich nur die übernommenen Felder; ein späterer Anreicherungslauf füllt nur leere Felder und überschreibt sie nicht. Genre/Trailer/Besetzung der Android-TMDB-Detailseite fehlen.
+- Weiter nicht umgesetzt: ProofStore/ProofHunter/ProofShare (Bildbeweise und Online-Beweisquellen, benötigen die Android-Spiel-Datenbank und Server).

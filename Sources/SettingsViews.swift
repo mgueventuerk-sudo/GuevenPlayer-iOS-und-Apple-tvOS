@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
+    @AppStorage("sportmonks.leagues") private var sportmonksLeagues = ""
     @State private var showPINSetup = false
     @State private var showBackup = false
     @State private var showPhoneBackup = false
@@ -69,6 +70,8 @@ struct SettingsView: View {
                 Toggle("TMDB-Infos", isOn: $store.settings.tmdbEnabled)
                 SecureField("TMDB API-Schlüssel", text: tmdbKeyBinding)
                 SecureField("Bzzoiro-Schlüssel (TV-Sender je Spiel)", text: keyBinding("settings.bzzoiro.apiKey"))
+                SecureField("Sportmonks-Schlüssel (Spiele)", text: keyBinding("settings.sportmonks.apiKey"))
+                TextField("Sportmonks-Liga-Kennungen (z. B. 82, 8)", text: $sportmonksLeagues)
                 NavigationLink("Ligen wählen") { SportLeagueSelectionView() }
                 Button("Sport jetzt aktualisieren") { Task { await store.refreshSportIfNeeded(force: true) } }
                     .disabled(!store.settings.onlineExtras)
