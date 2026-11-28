@@ -1629,9 +1629,9 @@ struct ZapBanner: View {
 }
 
 enum SourceFailover {
-    /// Android: 3 s Live / 8 s Film. Auf dem Apple TV läuft vor dem Bild noch der lokale HLS-Umbau – daher etwas großzügiger.
-    static func startTimeout(isLive: Bool) -> TimeInterval { isLive ? 6 : 10 }
-    static func stallTimeout(isLive: Bool) -> TimeInterval { isLive ? 4 : 8 }
+    /// Wie Android `LiveFailover`: 3 s Live, 8 s Film/Serie (Start und Hänger).
+    static func startTimeout(isLive: Bool) -> TimeInterval { isLive ? 3 : 8 }
+    static func stallTimeout(isLive: Bool) -> TimeInterval { isLive ? 3 : 8 }
 
     /// Nächste Quelle in Listenreihenfolge, ohne Umbruch (Android `nextSourceIndex`).
     static func nextIndex(current: Int, count: Int) -> Int? {

@@ -463,8 +463,10 @@ final class SourceFailoverTests: XCTestCase {
         XCTAssertNil(SourceFailover.nextIndex(current: 0, count: 1))
     }
 
-    func testVodGetsLongerTimeoutsThanLive() {
-        XCTAssertGreaterThan(SourceFailover.startTimeout(isLive: false), SourceFailover.startTimeout(isLive: true))
-        XCTAssertGreaterThan(SourceFailover.stallTimeout(isLive: false), SourceFailover.stallTimeout(isLive: true))
+    func testTimeoutsMatchAndroid() {
+        XCTAssertEqual(SourceFailover.startTimeout(isLive: true), 3)
+        XCTAssertEqual(SourceFailover.stallTimeout(isLive: true), 3)
+        XCTAssertEqual(SourceFailover.startTimeout(isLive: false), 8)
+        XCTAssertEqual(SourceFailover.stallTimeout(isLive: false), 8)
     }
 }
