@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import ImageIO
+import AVKit
 
 
 
@@ -777,5 +778,53 @@ extension View {
         #else
         self
         #endif
+    }
+}
+
+
+/// Trailer-Knopf (ohne WebKit): erscheint nur mit TMDB-Schlüssel, Invidious-Server und gefundenem Trailer.
+struct TrailerButton: View {
+    @EnvironmentObject private var store: AppStore
+    let title: String
+    let year: String?
+    let isSeries: Bool
+    @State private var streamURL: URL?
+    @State private var showPlayer = false
+
+    nonisolated(unsafe) private static var cache: [String: URL] = [:]
+
+    var body: some View {
+        Group {
+            if let streamURL {
+                Button { showPlayer = true } label: { Label("Trailer", systemImage: "play.rectangle") }
+                    #if os(tvOS)
+                    .buttonStyle(TVRowButtonStyle())
+                    #else
+                    .buttonStyle(.bordered)
+                    #endif
+                    .fullScreenCover(isPresented: $showPlayer) {
+                        VideoPlayer(player: AVPlayer(url: streamURL))
+                            .ignoresSafeArea()
+                    }
+            }
+        }
+        .task(id: "\(title)|\(isSeries)|\(store.settings.trailerInstanceURL)") { await load() }
+    }
+
+    private func load() async {
+        streamURL = nil
+        guard store.settings.tmdbEnabled, let instance = TrailerResolver.normalizedInstance(store.settings.trailerInstanceURL),
+              let apiKey = KeychainStore.get("settings.tmdb.apiKey"), !apiKey.isEmpty else { return }
+        let key = "\(isSeries ? "s" : "m")|\(title)|\(year ?? "")|\(instance.host ?? "")"
+        if let hit = Self.cache[key] { streamURL = hit; return }
+        let service = TMDBService()
+        let meta = isSeries
+            ? try? await service.searchSeries(title: title, year: year, apiKey: apiKey)
+            : try? await service.searchMovie(title: title, year: year, apiKey: apiKey)
+        guard let id = meta?.tmdbID,
+              let videoKey = await service.trailerKey(series: isSeries, tmdbID: id, apiKey: apiKey),
+              let url = await TrailerResolver.resolve(videoKey: videoKey, instance: instance) else { return }
+        Self.cache[key] = url
+        streamURL = url
     }
 }

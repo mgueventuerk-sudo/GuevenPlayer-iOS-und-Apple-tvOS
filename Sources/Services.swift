@@ -648,8 +648,8 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
     private var currentElement = ""
     private var currentChannelID: String?
     private var currentProgramChannel: String?
-    private var currentStart: Date?
-    private var currentEnd: Date?
+    private var currentStartRaw: String?
+    private var currentEndRaw: String?
     private var currentTitle = ""
     private var currentDescription = ""
     private var inTitle = false
@@ -691,8 +691,8 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
             inTitle = false
         case "programme":
             currentProgramChannel = attributeDict["channel"]
-            currentStart = attributeDict["start"].flatMap(Date.fromXMLTV)
-            currentEnd = attributeDict["stop"].flatMap(Date.fromXMLTV)
+            currentStartRaw = attributeDict["start"]
+            currentEndRaw = attributeDict["stop"]
             currentTitle = ""
             currentDescription = ""
         case "title":
@@ -720,8 +720,10 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
         case "title": inTitle = false
         case "desc": inDescription = false
         case "programme":
-            if let channel = currentProgramChannel, let start = currentStart, let end = currentEnd, !currentTitle.isEmpty,
-               isWanted(channel), (windowStart.map { end >= $0 } ?? true), (windowEnd.map { start <= $0 } ?? true) {
+            // Erst den billigen Filter (Sender, Titel), Datumsumrechnung nur für Treffer.
+            if let channel = currentProgramChannel, !currentTitle.isEmpty, isWanted(channel),
+               let start = currentStartRaw.flatMap(Date.fromXMLTV), let end = currentEndRaw.flatMap(Date.fromXMLTV),
+               (windowStart.map { end >= $0 } ?? true), (windowEnd.map { start <= $0 } ?? true) {
                 if programs.count >= maxPrograms { parser.abortParsing(); return }
                 programs.append(EpgProgram(
                     id: stableHash(channel, String(start.timeIntervalSince1970), currentTitle),
@@ -733,8 +735,8 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
                 ))
             }
             currentProgramChannel = nil
-            currentStart = nil
-            currentEnd = nil
+            currentStartRaw = nil
+            currentEndRaw = nil
         default:
             break
         }
@@ -1069,5 +1071,72 @@ enum M3uClassifier {
         guard let dot = path.lastIndex(of: "."), dot > path.startIndex,
               !path[dot...].contains("/") else { return "" }
         return String(path[path.index(after: dot)...]).lowercased()
+    }
+}
+
+
+// MARK: - Trailer (tvOS hat kein WebKit: TMDB-Kennung + Invidious-MP4 statt YouTube-Einbettung)
+
+extension TMDBService {
+    /// Nur ein echter YouTube-Trailer (nie Teaser), deutsche Sprache bevorzugt – wie die Android-App.
+    static func pickTrailerKey(from data: Data) -> String? {
+        struct Video: Decodable { var site: String?; var type: String?; var key: String?; var iso_639_1: String? }
+        struct Response: Decodable { var results: [Video] }
+        guard let response = try? JSONDecoder().decode(Response.self, from: data) else { return nil }
+        let trailers = response.results.filter { $0.site == "YouTube" && $0.type == "Trailer" && TrailerResolver.isValidKey($0.key) }
+        return (trailers.first { $0.iso_639_1 == "de" } ?? trailers.first)?.key
+    }
+
+    func trailerKey(series: Bool, tmdbID: Int, apiKey: String) async -> String? {
+        var components = URLComponents(string: "https://api.themoviedb.org/3/\(series ? "tv" : "movie")/\(tmdbID)/videos")
+        components?.queryItems = [URLQueryItem(name: "api_key", value: apiKey), URLQueryItem(name: "language", value: "de-DE"),
+                                  URLQueryItem(name: "include_video_language", value: "de,en,null")]
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
+              data.count < 2 * 1024 * 1024 else { return nil }
+        return Self.pickTrailerKey(from: data)
+    }
+}
+
+enum TrailerResolver {
+    static func isValidKey(_ key: String?) -> Bool {
+        guard let key, (6...20).contains(key.count) else { return false }
+        return key.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+
+    /// Nur https mit Host; abschließende Schrägstriche und Pfade werden entfernt.
+    static func normalizedInstance(_ text: String) -> URL? {
+        guard var components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https", let host = components.host, !host.isEmpty else { return nil }
+        components.path = ""; components.query = nil; components.fragment = nil; components.user = nil; components.password = nil
+        return components.url
+    }
+
+    /// Beste MP4-Mischspur (Bild + Ton, AVPlayer-tauglich) bis 1080p aus der Invidious-Antwort.
+    static func pickStream(from data: Data) -> URL? {
+        struct Stream: Decodable { var url: String?; var container: String?; var resolution: String?; var qualityLabel: String? }
+        struct Response: Decodable { var formatStreams: [Stream]? }
+        guard let streams = (try? JSONDecoder().decode(Response.self, from: data))?.formatStreams else { return nil }
+        func height(_ s: Stream) -> Int { Int((s.resolution ?? s.qualityLabel ?? "").prefix { $0.isNumber }) ?? 0 }
+        let candidates = streams.filter { $0.container == "mp4" && ($0.url.flatMap(URL.init(string:))?.scheme?.lowercased() == "https") }
+        let best = candidates.filter { height($0) <= 1080 }.max { height($0) < height($1) } ?? candidates.first
+        return best?.url.flatMap(URL.init(string:))
+    }
+
+    static func resolve(videoKey: String, instance: URL) async -> URL? {
+        guard isValidKey(videoKey) else { return nil }
+        var components = URLComponents(url: instance, resolvingAgainstBaseURL: false)
+        components?.path = "/api/v1/videos/\(videoKey)"
+        components?.queryItems = [URLQueryItem(name: "fields", value: "formatStreams"), URLQueryItem(name: "local", value: "true")]
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
+              data.count < 2 * 1024 * 1024 else { return nil }
+        return pickStream(from: data)
     }
 }
