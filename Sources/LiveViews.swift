@@ -304,7 +304,7 @@ struct LiveView: View {
             .padding(8)
             .font(.body.weight(.semibold))
         }
-        .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        
     }
 
     private var tvLivePreview: some View {
@@ -349,7 +349,7 @@ struct LiveView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(Color.black, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             }
             .buttonStyle(TVPreviewButtonStyle())
             .accessibilityLabel("Live-Vorschau im Vollbild abspielen")
@@ -392,7 +392,7 @@ struct LiveView: View {
                 LogoImage(urlString: channel.logoURL, size: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(channel.name).font(.headline).lineLimit(1)
+                        Text(channel.name).font(.headline.weight(.bold)).lineLimit(1)
                         if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.caption) }
                     }
                     if let now {
@@ -460,7 +460,9 @@ struct LiveView: View {
                 .buttonStyle(TVRowButtonStyle())
                 .padding(.top, 4)
             }
-            .padding(.horizontal, 8)
+            .padding(Studio.panelPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
         }
     }
 #endif

@@ -104,14 +104,7 @@ struct RootView: View {
     var body: some View {
         ZStack {
             #if os(tvOS)
-            ZStack {
-                Brand.background
-                LinearGradient(colors: [Color(red: 0.03, green: 0.05, blue: 0.12), Color.black], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(0.9)
-                RadialGradient(colors: [Brand.yellow.opacity(0.13), .clear], center: .topLeading, startRadius: 20, endRadius: 680)
-                RadialGradient(colors: [Color(red: 0.08, green: 0.25, blue: 0.65).opacity(0.22), .clear], center: .bottomTrailing, startRadius: 80, endRadius: 900)
-            }
-            .ignoresSafeArea()
+            Brand.background.ignoresSafeArea()   // Studio: flache Fläche statt Verläufen
             #else
             Brand.background.ignoresSafeArea()
             #endif
@@ -267,7 +260,7 @@ private struct TVMoreCard: View {
             Image(systemName: icon)
                 .font(.system(size: 42, weight: .semibold))
                 .frame(width: 72, height: 72)
-                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Brand.panelLight, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             VStack(alignment: .leading, spacing: 7) {
                 Text(title)
                     .font(.title3.weight(.bold))
@@ -292,8 +285,8 @@ private struct TVMoreCardButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(isFocused ? Color.white.opacity(0.96) : Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-            .foregroundStyle(isFocused ? .black : .white)
+            .background(isFocused ? Brand.yellow : Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius + 4, style: .continuous))
+            .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
             .scaleEffect(isFocused ? 1.04 : 1)
             .shadow(color: isFocused ? .black.opacity(0.34) : .clear, radius: 18, y: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)
