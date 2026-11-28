@@ -760,7 +760,9 @@ extension View {
         disabled(isPresented.wrappedValue).overlay(alignment: .trailing) {
             if isPresented.wrappedValue {
                 content()
+                    #if os(tvOS)
                     .focusSection()
+                    #endif
                     .frame(width: width)
                     .frame(maxHeight: .infinity)
                     .background(Color.black.opacity(0.94))

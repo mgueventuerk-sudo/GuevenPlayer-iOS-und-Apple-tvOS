@@ -272,8 +272,17 @@ final class StreamingImportTests: XCTestCase {
 
 
 final class PlaybackPresentationTests: XCTestCase {
+    /// Der AVPlayer entsteht erst nach dem Abspielweg-Task; darauf warten, statt synchron zu prüfen.
     @MainActor
-    func testPreviewDoesNotOpenFullscreenPresentation() {
+    private func waitForPlayer(_ playback: PlaybackManager) async {
+        for _ in 0..<100 {
+            if playback.player != nil { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    @MainActor
+    func testPreviewDoesNotOpenFullscreenPresentation() async {
         let playback = PlaybackManager()
         let store = AppStore()
         let account = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
@@ -281,6 +290,7 @@ final class PlaybackPresentationTests: XCTestCase {
         playback.store = store
         let item = PlaybackItem(id: "preview", title: "Preview", streamURL: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", accountID: account.id, contentKey: "preview", isLive: true)
         playback.playPreview(item)
+        await waitForPlayer(playback)
         XCTAssertTrue(playback.isPreviewing)
         XCTAssertNil(playback.presentationItem)
         XCTAssertEqual(playback.currentItem, item)
@@ -289,7 +299,7 @@ final class PlaybackPresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testFullscreenPresentationReusesPreviewPlayer() {
+    func testFullscreenPresentationReusesPreviewPlayer() async {
         let playback = PlaybackManager()
         let store = AppStore()
         let account = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
@@ -297,7 +307,9 @@ final class PlaybackPresentationTests: XCTestCase {
         playback.store = store
         let item = PlaybackItem(id: "preview", title: "Preview", streamURL: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", accountID: account.id, contentKey: "preview", isLive: true)
         playback.playPreview(item)
+        await waitForPlayer(playback)
         let previewPlayer = playback.player
+        XCTAssertNotNil(previewPlayer)
         playback.presentCurrentPlayback()
         XCTAssertFalse(playback.isPreviewing)
         XCTAssertEqual(playback.presentationItem, item)
