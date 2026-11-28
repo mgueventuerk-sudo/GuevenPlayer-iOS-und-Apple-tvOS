@@ -26,8 +26,10 @@ jobs:
       - name: Unit-Tests (tvOS-Simulator)
         run: |
           set -o pipefail
+          UDID=$(xcrun simctl list devices available | grep "Apple TV" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          echo "Simulator: $UDID"
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
-            -sdk appletvsimulator -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
+            -sdk appletvsimulator -destination "id=$UDID" \
             -only-testing:GuevenPlayerTVTests \
             test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case .*failed|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
       - name: Release-Build (unsigniert)
@@ -115,8 +117,10 @@ jobs:
       - name: Screenshot-Tests (tvOS-Simulator)
         run: |
           rm -rf /tmp/guevenshots Shots.xcresult
+          UDID=$(xcrun simctl list devices available | grep "Apple TV" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          echo "Simulator: $UDID"
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
-            -sdk appletvsimulator -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
+            -sdk appletvsimulator -destination "id=$UDID" \
             -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVScreenshots -resultBundlePath Shots.xcresult \
             test CODE_SIGNING_ALLOWED=NO | tail -40 || true
           mkdir -p screenshots && cp /tmp/guevenshots/*.png screenshots/ 2>/dev/null || true
