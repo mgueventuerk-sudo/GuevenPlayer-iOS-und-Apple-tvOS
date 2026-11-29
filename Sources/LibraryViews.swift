@@ -64,7 +64,8 @@ struct MoviesView: View {
                 store.$movies.map { _ in () }.eraseToAnyPublisher(),
                 store.$categories.map { _ in () }.eraseToAnyPublisher(),
                 store.$settings.map { _ in () }.eraseToAnyPublisher(),
-                store.$unlockedCategoryIDs.map { _ in () }.eraseToAnyPublisher()
+                store.$unlockedCategoryIDs.map { _ in () }.eraseToAnyPublisher(),
+                store.$derivedGeneration.map { _ in () }.eraseToAnyPublisher()
             ])
             .dropFirst()
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
@@ -510,7 +511,8 @@ struct SeriesView: View {
                 store.$series.map { _ in () }.eraseToAnyPublisher(),
                 store.$categories.map { _ in () }.eraseToAnyPublisher(),
                 store.$settings.map { _ in () }.eraseToAnyPublisher(),
-                store.$unlockedCategoryIDs.map { _ in () }.eraseToAnyPublisher()
+                store.$unlockedCategoryIDs.map { _ in () }.eraseToAnyPublisher(),
+                store.$derivedGeneration.map { _ in () }.eraseToAnyPublisher()
             ])
             .dropFirst()
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)

@@ -329,6 +329,8 @@ final class AppStore: ObservableObject {
     private var seriesCategoriesCache: [MediaCategory]?
     private var channelLookupCache: [String: Channel]?
     private var derivedRevision = 0
+    /// Zählt hoch, sobald die abgeleiteten Listen neu aufgebaut wurden (Ansichten laden dann neu).
+    @Published private(set) var derivedGeneration = 0
     private var epgIndexTask: Task<Void, Never>?
     private var normalizedTextCache: [String: String] = [:]
 
@@ -393,6 +395,7 @@ final class AppStore: ObservableObject {
         liveCategoriesCache = warmed.3
         movieCategoriesCache = warmed.4
         seriesCategoriesCache = warmed.5
+        derivedGeneration += 1
     }
 
     init() {
@@ -966,11 +969,17 @@ final class AppStore: ObservableObject {
         // Während des Zusammenführens kann der Zugang gelöscht oder ein anderer Zugang geändert worden sein:
         // nur die Zeilen dieses Zugangs übernehmen, den Rest aus dem aktuellen Stand behalten.
         if accountExisted && !accounts.contains(where: { $0.id == accountID }) { return }
+        // Die abgeleiteten Listen (visibleMovies …) bleiben beim Zuweisen stehen (alter Stand), sonst berechnen die Ansichten
+        // sie bei 100 000+ Zeilen auf dem Hauptthread neu (Watchdog-Kill). Der neue Stand wird abseits des Hauptthreads gebaut.
+        holdCacheInvalidation = true
         categories = categories.filter { $0.accountID != accountID } + merged.categories.filter { $0.accountID == accountID }
         channels = channels.filter { $0.accountID != accountID } + merged.channels.filter { $0.accountID == accountID }
         movies = movies.filter { $0.accountID != accountID } + merged.movies.filter { $0.accountID == accountID }
         series = series.filter { $0.accountID != accountID } + merged.series.filter { $0.accountID == accountID }
         episodes = episodes.filter { $0.accountID != accountID } + merged.episodes.filter { $0.accountID == accountID }
+        holdCacheInvalidation = false
+        derivedRevision += 1
+        await warmDerivedCaches()
     }
 
     private func importM3U(account: PlaylistAccount) async throws {
