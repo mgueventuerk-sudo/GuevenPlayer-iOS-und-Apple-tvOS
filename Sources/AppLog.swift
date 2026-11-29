@@ -113,9 +113,9 @@ final class AppLog: @unchecked Sendable {
     }
 
     /// Meilenstein mit Speicherstand; wird synchron in die Datei geschrieben und für die Meldung beim nächsten Start gemerkt.
-    func mark(_ phase: String) {
+    func mark(_ phase: String, remember: Bool = true) {
         let memory = Self.memoryDescription()
-        defaults.set("\(phase) · \(memory)", forKey: lastPhaseKey)
+        if remember { defaults.set("\(phase) · \(memory)", forKey: lastPhaseKey) }
         let line = Self.stamp() + "  [Phase]  " + phase + " · " + memory + "\n"
         queue.sync { self.append(line) }
     }
@@ -139,7 +139,7 @@ final class AppLog: @unchecked Sendable {
                     let blocked = Int(Date().timeIntervalSince(start))
                     if blocked >= 2, blocked != lastReported {
                         lastReported = blocked
-                        self.mark("Hauptthread blockiert seit \(blocked) s (zuletzt: \(self.lastPhase() ?? "-"))")
+                        self.mark("Hauptthread blockiert seit \(blocked) s", remember: false)
                     }
                 }
                 Thread.sleep(forTimeInterval: 1)

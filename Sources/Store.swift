@@ -253,7 +253,13 @@ enum DerivedLibraryComputer {
 
 @MainActor
 final class AppStore: ObservableObject {
-    @Published var accounts: [PlaylistAccount] = [] { didSet { invalidateDerivedCaches() } }
+    @Published var accounts: [PlaylistAccount] = [] {
+        didSet {
+            // Nur Zugangs-Metadaten (lastUpdated, Verbindungen …) ändern keine Listen: nicht neu berechnen (100 000+ Zeilen auf dem Hauptthread).
+            guard oldValue.map(\.id) != accounts.map(\.id) else { return }
+            invalidateDerivedCaches()
+        }
+    }
     @Published var settings = AppSettings() {
         didSet {
             // Nur Felder, aus denen die gefilterten Listen entstehen (sonst rechnet z. B. jedes "zuletzt funktionierte URL" alles neu).
