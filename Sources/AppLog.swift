@@ -1,5 +1,9 @@
 import Foundation
 import SwiftUI
+import os
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Letzte Sicherung vor dem Weitergeben des Protokolls (Port von LogRedactor.kt): Zugangsdaten, Schlüssel, Tokens und
 /// E-Mail-Adressen werden geschwärzt.
@@ -82,13 +86,68 @@ final class AppLog: @unchecked Sendable {
         // Flag noch gesetzt: Die App ging nicht über den Hintergrund zu Ende (Absturz, Speicher knapp oder vom System beendet).
         if defaults.bool(forKey: runningKey) {
             defaults.set(false, forKey: runningKey)
-            return "Die App wurde beim letzten Mal unerwartet beendet (Absturz oder vom System beendet, z. B. wegen zu wenig Speicher)."
+            return "Die App wurde beim letzten Mal unerwartet beendet (Absturz oder vom System beendet, z. B. wegen zu wenig Speicher).\nLetzte Phase: \(lastPhase() ?? "unbekannt")"
         }
         return nil
     }
 
     /// Beim Start der Szene (aktiv) setzen, beim Wechsel in den Hintergrund löschen.
     func sessionActive(_ active: Bool) { defaults.set(active, forKey: runningKey) }
+
+    // MARK: Diagnose (Phasen, Speicher, Hänger) – wird sofort geschrieben, damit nach einem Kill noch etwas da ist
+
+    private let lastPhaseKey = "applog.lastPhase"
+
+    /// Aktueller Speicherstand: belegt und Rest bis zum Limit des Systems (Apple TV beendet die App bei Überschreitung).
+    static func memoryDescription() -> String {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        let used = status == KERN_SUCCESS ? Int(info.phys_footprint) / 1_048_576 : -1
+        let free = os_proc_available_memory() / 1_048_576
+        return "RAM \(used) MB, frei bis Limit \(free) MB"
+    }
+
+    /// Meilenstein mit Speicherstand; wird synchron in die Datei geschrieben und für die Meldung beim nächsten Start gemerkt.
+    func mark(_ phase: String) {
+        let memory = Self.memoryDescription()
+        defaults.set("\(phase) · \(memory)", forKey: lastPhaseKey)
+        let line = Self.stamp() + "  [Phase]  " + phase + " · " + memory + "\n"
+        queue.sync { self.append(line) }
+    }
+
+    func lastPhase() -> String? { defaults.string(forKey: lastPhaseKey) }
+
+    /// Meldet, wenn der Hauptthread länger als 2 s nicht antwortet (nach 5 s beendet ihn das System).
+    func startDiagnostics() {
+        #if canImport(UIKit)
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.mark("Speicherwarnung")
+        }
+        #endif
+        let thread = Thread { [weak self] in
+            while let self {
+                let answered = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { answered.signal() }
+                let start = Date()
+                var lastReported = 0
+                while answered.wait(timeout: .now() + 0.5) == .timedOut {
+                    let blocked = Int(Date().timeIntervalSince(start))
+                    if blocked >= 2, blocked != lastReported {
+                        lastReported = blocked
+                        self.mark("Hauptthread blockiert seit \(blocked) s (zuletzt: \(self.lastPhase() ?? "-"))")
+                    }
+                }
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+        thread.qualityOfService = .utility
+        thread.start()
+    }
 
     func installCrashHandler() {
         NSSetUncaughtExceptionHandler { exception in

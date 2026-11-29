@@ -594,14 +594,18 @@ final class XtreamService: @unchecked Sendable {
 
     private func fetchArray(account: PlaylistAccount, password: String, action: String) async throws -> [[String: Any]] {
         let data = try await request(playerAPI(account: account, password: password, action: action), allowInsecureHTTP: account.allowInsecureHTTP)
+        AppLog.shared.mark("\(action): \(data.count / 1_048_576) MB geladen")
         let object = try JSONSerialization.jsonObject(with: data)
-        if let rows = object as? [[String: Any]] { return rows }
-        if let dict = object as? [String: Any] {
+        var result: [[String: Any]] = []
+        if let rows = object as? [[String: Any]] {
+            result = rows
+        } else if let dict = object as? [String: Any] {
             for key in ["streams", "categories", "series", "data", "results"] {
-                if let rows = dict[key] as? [[String: Any]] { return rows }
+                if let rows = dict[key] as? [[String: Any]] { result = rows; break }
             }
         }
-        return []
+        AppLog.shared.mark("\(action): \(result.count) Zeilen gelesen")
+        return result
     }
 
     private func request(_ urlString: String, allowInsecureHTTP: Bool) async throws -> Data {

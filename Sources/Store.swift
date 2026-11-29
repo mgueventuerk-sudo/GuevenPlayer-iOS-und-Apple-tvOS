@@ -861,6 +861,7 @@ final class AppStore: ObservableObject {
             try await Task.sleep(nanoseconds: 200_000_000)
         }
         isImporting = true
+        AppLog.shared.mark("Aktualisierung gestartet (\(account.type == .xtream ? "Xtream" : "M3U"))")
         importMessage = "Aktualisiere \(account.name)…"
         defer {
             isImporting = false
@@ -888,7 +889,9 @@ final class AppStore: ObservableObject {
                 case .series: newSeries = series.filter { $0.accountID == account.id }
                 }
             }
+            AppLog.shared.mark("Import fertig: \(newChannels.count) Sender, \(newMovies.count) Filme, \(newSeries.count) Serien")
             await replaceContent(accountID: account.id, categories: newCategories, channels: newChannels, movies: newMovies, series: newSeries)
+            AppLog.shared.mark("Inhalt übernommen")
             if let index = accounts.firstIndex(where: { $0.id == account.id }) {
                 accounts[index].lastUpdated = Date()
                 if let status = await statusTask {
@@ -916,8 +919,11 @@ final class AppStore: ObservableObject {
                 accounts[index].expiresAt = status.expires
             }
         }
+        AppLog.shared.mark("Listen werden aufgebaut")
         await warmDerivedCaches()
+        AppLog.shared.mark("Speichern")
         save([.accounts, .categories, .channels, .movies, .series, .episodes])
+        AppLog.shared.mark("Aktualisierung abgeschlossen")
     }
 
     /// Zusammenführen von 100 000+ Zeilen passiert abseits des Hauptthreads; nur das Zuweisen läuft auf dem Main-Actor.
