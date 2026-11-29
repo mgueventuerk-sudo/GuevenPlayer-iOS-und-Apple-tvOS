@@ -439,6 +439,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func playPreview(_ item: PlaybackItem) {
+        AppLog.shared.log("Player", "Vorschau: \(item.title)")
         guard presentationItem == nil else { return }   // Vollbild-Player nie durch eine verspätete Vorschau schließen
         guard !hasActivePlayback(for: item) else {
             presentationItem = nil
@@ -466,6 +467,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func startPlayback(_ item: PlaybackItem) {
+        AppLog.shared.log("Player", "Start Abspielweg: \(item.title)")
         stop(clearItem: false)
         currentItem = item
         errorMessage = nil

@@ -205,6 +205,7 @@ final class AppLog: @unchecked Sendable {
     // MARK: Absturzsignale (nur async-signal-sichere Aufrufe im Handler)
 
     private nonisolated(unsafe) static var signalPath: [CChar] = []
+    private nonisolated(unsafe) static let traceBuffer = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 64)
 
     func installSignalHandlers() {
         Self.signalPath = Array(fileURL.path.utf8CString)
@@ -222,6 +223,8 @@ final class AppLog: @unchecked Sendable {
                 let fd = open(AppLog.signalPath, O_WRONLY | O_APPEND | O_CREAT, 0o644)
                 if fd >= 0 {
                     _ = write(fd, text.utf8Start, text.utf8CodeUnitCount)
+                    let count = backtrace(AppLog.traceBuffer, 64)
+                    if count > 0 { backtrace_symbols_fd(AppLog.traceBuffer, count, fd) }
                     close(fd)
                 }
                 signal(received, SIG_DFL)
