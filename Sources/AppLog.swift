@@ -43,7 +43,7 @@ final class AppLog: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "guevenplayer.log", qos: .utility)
     private let maxBytes = 256 * 1024
-    private let reportChars = 30_000
+    private let reportChars = 60_000
     private let runningKey = "applog.sessionRunning"
     private let fileURL: URL
     private let crashURL: URL
@@ -129,6 +129,7 @@ final class AppLog: @unchecked Sendable {
             self?.mark("Speicherwarnung")
         }
         #endif
+        let sampler = MainThreadSampler()
         let thread = Thread { [weak self] in
             while let self {
                 let answered = DispatchSemaphore(value: 0)
@@ -140,6 +141,10 @@ final class AppLog: @unchecked Sendable {
                     if blocked >= 2, blocked != lastReported {
                         lastReported = blocked
                         self.mark("Hauptthread blockiert seit \(blocked) s", remember: false)
+                        // Aufrufstapel zeigt, welche Funktion den Hauptthread hält (nur wenige Proben: 3, 8, 20, 40 s).
+                        if [3, 8, 20, 40].contains(blocked), let stack = sampler?.sample(), !stack.isEmpty {
+                            self.mark("Stapel Hauptthread (\(blocked) s):\n" + stack, remember: false)
+                        }
                     }
                 }
                 Thread.sleep(forTimeInterval: 1)
