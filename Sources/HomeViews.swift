@@ -74,7 +74,13 @@ struct HomeView: View {
             featured = pickFeatured()
         }
         .task(id: store.visibleMovies.count + store.visibleSeries.count) {
-            tmdbRows = await store.tmdbHomeRows()
+            let rows = await store.tmdbHomeRows()
+            tmdbRows = rows
+            // Der Abgleich mit der Bibliothek ist teuer (Titel zerlegen): einmal abseits des Hauptthreads, nicht in jedem body.
+            let recs = Array(rows.values.joined())
+            let movies = store.visibleMovies, series = store.visibleSeries
+            let found = await Task.detached(priority: .utility) { TmdbCatalog.matches(recs, movies: movies, series: series) }.value
+            if !Task.isCancelled { tmdbCopies = found }
         }
         .navigationTitle("Start")
         #if os(tvOS)
@@ -92,6 +98,7 @@ struct HomeView: View {
     @State private var tonight: [(channel: Channel, title: String, start: Date)] = []
     @State private var liveNow: [Channel] = []
     @State private var tmdbRows: [String: [TmdbRecommendation]] = [:]
+    @State private var tmdbCopies: [String: TmdbCatalog.Copy] = [:]
 
     @ViewBuilder
     private func tmdbRow(_ title: String, _ key: String) -> some View {
@@ -108,7 +115,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private func tmdbCard(_ rec: TmdbRecommendation) -> some View {
-        let copy = TmdbCatalog.copy(of: rec, movies: store.visibleMovies, series: store.visibleSeries)
+        let copy = tmdbCopies[rec.id]
         let label = VStack(alignment: .leading, spacing: 6) {
             PosterImage(urlString: rec.posterURL).frame(width: PlatformLayout.posterWidth)
                 .opacity(copy == nil ? 0.55 : 1)

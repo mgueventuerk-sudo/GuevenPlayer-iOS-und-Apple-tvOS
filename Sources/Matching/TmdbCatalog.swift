@@ -53,32 +53,49 @@ enum TmdbCatalog {
         return out
     }
 
-    /// Passende Kopie in der Bibliothek: gleicher Typ, Jahr gleich (wenn beide bekannt), Titel gleich oder ähnlich; exakte zuerst.
-    static func copy(of rec: TmdbRecommendation, movies: [Movie], series: [Series]) -> (movie: Movie?, series: Series?, approximate: Bool)? {
-        let titles = [rec.title] + (rec.originalTitle.map { [$0] } ?? [])
-        func yearsFit(_ local: String?) -> Bool {
-            guard let a = rec.year, let b = local?.prefix(4), b.count == 4 else { return true }
-            return a == String(b)
-        }
-        var approx: (Movie?, Series?)?
-        if rec.isSeries {
-            for s in series where yearsFit(s.year) {
-                switch TmdbTitleMatcher.compare(catalogTitles: titles, libraryTitle: s.name) {
-                case .exact?: return (nil, s, false)
-                case .approximate?: if approx == nil { approx = (nil, s) }
-                case nil: break
+    struct Copy: Sendable {
+        var movie: Movie?
+        var series: Series?
+        var approximate: Bool
+    }
+
+    /// Passende Kopie in der Bibliothek je Empfehlung (Schlüssel: `rec.id`): gleicher Typ, Jahr gleich (wenn beide bekannt),
+    /// Titel gleich oder ähnlich; exakte zuerst. Rechenintensiv bei 100 000+ Titeln: nur abseits des Hauptthreads aufrufen.
+    static func matches(_ recs: [TmdbRecommendation], movies: [Movie], series: [Series]) -> [String: Copy] {
+        let needMovies = recs.contains { !$0.isSeries }, needSeries = recs.contains { $0.isSeries }
+        let preparedMovies: [(Movie, TmdbTitleMatcher.Prepared)] = needMovies ? movies.compactMap { m in TmdbTitleMatcher.prepare(library: m.name).map { (m, $0) } } : []
+        let preparedSeries: [(Series, TmdbTitleMatcher.Prepared)] = needSeries ? series.compactMap { s in TmdbTitleMatcher.prepare(library: s.name).map { (s, $0) } } : []
+        var out: [String: Copy] = [:]
+        for rec in recs {
+            if Task.isCancelled { return out }
+            let side = TmdbTitleMatcher.prepare(catalog: [rec.title] + (rec.originalTitle.map { [$0] } ?? []))
+            func yearsFit(_ local: String?) -> Bool {
+                guard let a = rec.year, let b = local?.prefix(4), b.count == 4 else { return true }
+                return a == String(b)
+            }
+            var approx: Copy?
+            if rec.isSeries {
+                for (s, prepared) in preparedSeries where yearsFit(s.year) {
+                    switch TmdbTitleMatcher.compare(side, prepared) {
+                    case .exact?: approx = Copy(movie: nil, series: s, approximate: false)
+                    case .approximate?: if approx == nil { approx = Copy(movie: nil, series: s, approximate: true) }
+                    case nil: break
+                    }
+                    if approx?.approximate == false { break }
+                }
+            } else {
+                for (m, prepared) in preparedMovies where yearsFit(m.year) {
+                    switch TmdbTitleMatcher.compare(side, prepared) {
+                    case .exact?: approx = Copy(movie: m, series: nil, approximate: false)
+                    case .approximate?: if approx == nil { approx = Copy(movie: m, series: nil, approximate: true) }
+                    case nil: break
+                    }
+                    if approx?.approximate == false { break }
                 }
             }
-        } else {
-            for m in movies where yearsFit(m.year) {
-                switch TmdbTitleMatcher.compare(catalogTitles: titles, libraryTitle: m.name) {
-                case .exact?: return (m, nil, false)
-                case .approximate?: if approx == nil { approx = (m, nil) }
-                case nil: break
-                }
-            }
+            if let approx { out[rec.id] = approx }
         }
-        return approx.map { ($0.0, $0.1, true) }
+        return out
     }
 }
 

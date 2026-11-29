@@ -13,13 +13,35 @@ enum TmdbTitleMatcher {
         "de", "at", "ch", "tr", "uk", "fr", "es", "nl", "pl", "en", "ger", "eng",
     ]
 
+    /// Vorbereitete Bibliothekstitel: Das Zerlegen ist teuer und passiert so einmal je Titel statt je Vergleich.
+    struct Prepared: Sendable {
+        let tokens: [String]
+        let forms: Set<String>
+    }
+
+    /// Vorbereitete Katalogtitel (Titel + Originaltitel).
+    struct CatalogSide: Sendable {
+        let forms: Set<String>
+        let tokens: [[String]]
+    }
+
+    static func prepare(library title: String) -> Prepared? {
+        let t = tokens(title)
+        return t.isEmpty ? nil : Prepared(tokens: t, forms: forms(title))
+    }
+
+    static func prepare(catalog titles: [String]) -> CatalogSide {
+        CatalogSide(forms: Set(titles.flatMap(forms)), tokens: titles.map(tokens))
+    }
+
+    static func compare(_ catalog: CatalogSide, _ library: Prepared) -> Match? {
+        if library.forms.contains(where: catalog.forms.contains) { return .exact }
+        return catalog.tokens.contains { similar($0, library.tokens) } ? .approximate : nil
+    }
+
     static func compare(catalogTitles: [String], libraryTitle: String) -> Match? {
-        let libraryTokens = tokens(libraryTitle)
-        if libraryTokens.isEmpty { return nil }
-        let libraryForms = forms(libraryTitle)
-        let catalogForms = Set(catalogTitles.flatMap(forms))
-        if libraryForms.contains(where: catalogForms.contains) { return .exact }
-        return catalogTitles.contains { similar(tokens($0), libraryTokens) } ? .approximate : nil
+        guard let library = prepare(library: libraryTitle) else { return nil }
+        return compare(prepare(catalog: catalogTitles), library)
     }
 
     private static func similar(_ catalog: [String], _ library: [String]) -> Bool {
