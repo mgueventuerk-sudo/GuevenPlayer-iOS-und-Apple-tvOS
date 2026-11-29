@@ -381,7 +381,7 @@ final class XtreamService: @unchecked Sendable {
         return result
     }
 
-    func importContent(account: PlaylistAccount, password: String) async throws -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], warnings: [String], failed: Set<ContentType>) {
+    func importContent(account: PlaylistAccount, password: String, hiddenCountries: Set<String> = []) async throws -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], warnings: [String], failed: Set<ContentType>) {
         var warnings: [String] = []
         var failed = Set<ContentType>()
         var categories: [MediaCategory] = []
@@ -389,15 +389,28 @@ final class XtreamService: @unchecked Sendable {
         var movies: [Movie] = []
         var series: [Series] = []
 
+        /// Gruppen ausgeblendeter Länder schon hier verwerfen: So entstehen ihre Zeilen gar nicht erst im Speicher (Apple TV wird sonst beendet).
+        func hiddenIDs(_ cats: [[String: Any]]) -> Set<String> {
+            guard !hiddenCountries.isEmpty else { return [] }
+            return Set(cats.compactMap { row in
+                hiddenCountries.contains(stringValue(row["category_name"]).countryHint ?? CountryFilter.other) ? stringValue(row["category_id"]) : nil
+            })
+        }
+        func visible(_ rows: [[String: Any]], hidden: Set<String>) -> [[String: Any]] {
+            hidden.isEmpty ? rows : rows.filter { !hidden.contains(stringValue($0["category_id"])) }
+        }
+        var hiddenLive = Set<String>(), hiddenMovie = Set<String>(), hiddenSeries = Set<String>()
+
         do {
             let cats = try await fetchArray(account: account, password: password, action: "get_live_categories")
-            categories += cats.map { row in
+            hiddenLive = hiddenIDs(cats)
+            categories += cats.filter { !hiddenLive.contains(stringValue($0["category_id"])) }.map { row in
                 MediaCategory(id: "\(account.id.uuidString):live.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .live, accountID: account.id)
             }
         } catch { warnings.append("Live-Kategorien konnten nicht geladen werden"); failed.insert(.live) }
 
         do {
-            let rows = try await fetchArray(account: account, password: password, action: "get_live_streams")
+            let rows = visible(try await fetchArray(account: account, password: password, action: "get_live_streams"), hidden: hiddenLive)
             channels = rows.enumerated().map { index, row in
                 let id = stringValue(row["stream_id"])
                 let name = stringValue(row["name"])
@@ -422,13 +435,14 @@ final class XtreamService: @unchecked Sendable {
 
         do {
             let cats = try await fetchArray(account: account, password: password, action: "get_vod_categories")
-            categories += cats.map { row in
+            hiddenMovie = hiddenIDs(cats)
+            categories += cats.filter { !hiddenMovie.contains(stringValue($0["category_id"])) }.map { row in
                 MediaCategory(id: "\(account.id.uuidString):movie.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .movie, accountID: account.id)
             }
         } catch { warnings.append("Film-Kategorien konnten nicht geladen werden"); failed.insert(.movie) }
 
         do {
-            let rows = try await fetchArray(account: account, password: password, action: "get_vod_streams")
+            let rows = visible(try await fetchArray(account: account, password: password, action: "get_vod_streams"), hidden: hiddenMovie)
             movies = rows.map { row in
                 let id = stringValue(row["stream_id"])
                 let ext = nonEmpty(stringValue(row["container_extension"])) ?? "mp4"
@@ -455,13 +469,14 @@ final class XtreamService: @unchecked Sendable {
 
         do {
             let cats = try await fetchArray(account: account, password: password, action: "get_series_categories")
-            categories += cats.map { row in
+            hiddenSeries = hiddenIDs(cats)
+            categories += cats.filter { !hiddenSeries.contains(stringValue($0["category_id"])) }.map { row in
                 MediaCategory(id: "\(account.id.uuidString):series.\(stringValue(row["category_id"]))", name: stringValue(row["category_name"]), type: .series, accountID: account.id)
             }
         } catch { warnings.append("Serien-Kategorien konnten nicht geladen werden"); failed.insert(.series) }
 
         do {
-            let rows = try await fetchArray(account: account, password: password, action: "get_series")
+            let rows = visible(try await fetchArray(account: account, password: password, action: "get_series"), hidden: hiddenSeries)
             series = rows.map { row in
                 let id = stringValue(row["series_id"])
                 let name = stringValue(row["name"])

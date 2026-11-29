@@ -262,7 +262,14 @@ struct CountryOnboardingView: View {
         }
     }
 
-    private func finish() { dismiss() }
+    private func finish() {
+        // Wer nur einzelne Länder wählt, will den Rest nicht im Speicher haben: sonst lädt der Import alles und die Apple TV beendet die App.
+        if !store.settings.hiddenCountries.isEmpty, !store.settings.dropHiddenCountriesOnImport {
+            store.settings.dropHiddenCountriesOnImport = true
+            store.save([.settings])
+        }
+        dismiss()
+    }
 }
 
 struct AccountManagementView: View {

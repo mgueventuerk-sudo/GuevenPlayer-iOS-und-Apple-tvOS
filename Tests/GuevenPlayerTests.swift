@@ -575,6 +575,26 @@ final class XtreamServiceTests: XCTestCase {
         XCTAssertTrue(result.warnings.isEmpty)
     }
 
+    func testImportContentSkipsHiddenCountriesBeforeBuildingRows() async throws {
+        MockURLProtocol.responses["get_live_categories"] = (200, Data(#"[{"category_id":"1","category_name":"DE | Sender"},{"category_id":"2","category_name":"TR | Ulusal"}]"#.utf8))
+        MockURLProtocol.responses["get_live_streams"] = (200, Data(#"[{"stream_id":10,"name":"ARD","category_id":"1"},{"stream_id":11,"name":"TRT","category_id":"2"}]"#.utf8))
+        MockURLProtocol.responses["get_vod_categories"] = (200, Data(#"[{"category_id":"5","category_name":"TR | Film"}]"#.utf8))
+        MockURLProtocol.responses["get_vod_streams"] = (200, Data(#"[{"stream_id":20,"name":"Film","category_id":"5"}]"#.utf8))
+        MockURLProtocol.responses["get_series_categories"] = (200, Data(#"[{"category_id":"7","category_name":"DE | Serien"}]"#.utf8))
+        MockURLProtocol.responses["get_series"] = (200, Data(#"[{"series_id":30,"name":"Serie","category_id":"7"}]"#.utf8))
+        let service = XtreamService(protocolClasses: [MockURLProtocol.self])
+        let account = PlaylistAccount(name: "Test", type: .xtream, serverURL: "https://example.com", username: "u", allowInsecureHTTP: true)
+        let result = try await service.importContent(account: account, password: "p", hiddenCountries: ["TR"])
+        XCTAssertEqual(result.channels.map(\.originalName), ["ARD"])
+        XCTAssertTrue(result.movies.isEmpty)
+        XCTAssertEqual(result.series.count, 1)
+        XCTAssertEqual(result.categories.map(\.name).sorted(), ["DE | Sender", "DE | Serien"])
+        // Ohne ausgeblendete Länder bleibt alles erhalten.
+        let all = try await service.importContent(account: account, password: "p")
+        XCTAssertEqual(all.channels.count, 2)
+        XCTAssertEqual(all.movies.count, 1)
+    }
+
     func testResolveStreamURLKeepsCredentialsOutOfStoredPlaceholder() {
         let service = XtreamService(protocolClasses: [MockURLProtocol.self])
         let account = PlaylistAccount(id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, name: "Test", type: .xtream, serverURL: "https://example.com", username: "user name", allowInsecureHTTP: true)

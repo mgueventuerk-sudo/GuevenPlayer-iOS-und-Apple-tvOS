@@ -876,7 +876,8 @@ final class AppStore: ObservableObject {
                 throw AppError.invalidInput("Passwort fehlt – Zugang bitte neu anlegen")
             }
             async let statusTask = try? xtream.verify(account: account, password: password)
-            let result = try await xtream.importContent(account: account, password: password)
+            let hiddenOnImport = settings.dropHiddenCountriesOnImport ? Set(settings.hiddenCountries) : []
+            let result = try await xtream.importContent(account: account, password: password, hiddenCountries: hiddenOnImport)
             // Ein fehlgeschlagener Abschnitt darf die vorhandene Bibliothek nicht leeren: alte Zeilen behalten.
             var newCategories = result.categories
             var newChannels = result.channels
