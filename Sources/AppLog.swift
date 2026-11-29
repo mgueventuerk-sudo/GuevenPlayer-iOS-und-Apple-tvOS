@@ -308,11 +308,8 @@ struct ErrorLogView: View {
     @State private var showQR = false
 
     var body: some View {
-        if showQR {
-            PhoneLogView(onClose: { showQR = false })
-        } else {
-            logBody
-        }
+        logBody
+            .appSheet(isPresented: $showQR) { PhoneLogView(onClose: { showQR = false }) }
     }
 
     private var logBody: some View {

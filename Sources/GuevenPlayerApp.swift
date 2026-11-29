@@ -152,6 +152,19 @@ struct RootView: View {
                     #endif
                     tab(.more) { NavigationStack { MoreView().rootBack() } }
                 }
+                .overlay(alignment: .bottom) {
+                    if store.isImporting {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text(store.importMessage.isEmpty ? "Inhalte werden aktualisiert …" : store.importMessage).lineLimit(1)
+                        }
+                        .font(.footnote)
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.bottom, 24)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
                 .environment(\.rootBack, selection == .home ? nil : { selection = .home })
                 #if os(tvOS)
                 .toggleStyle(GuevenToggleStyle())

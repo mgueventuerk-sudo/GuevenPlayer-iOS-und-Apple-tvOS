@@ -238,6 +238,7 @@ Section("Sport & Online-Zusatzinfos") {
                 NavigationLink("Ligen wählen") { SportLeagueSelectionView() }
                 Button("Sport jetzt aktualisieren") { Task { await store.refreshSportIfNeeded(force: true) } }
                     .disabled(!store.settings.onlineExtras)
+                if !store.settings.onlineExtras { Text("Gesperrt, solange „Online-Zusatzinfos“ aus ist.").font(.caption).foregroundStyle(.secondary) }
             }
             case .security:
 Section("Sicherheit & Datenschutz") {
@@ -286,6 +287,7 @@ Section("Oberfläche") {
             #endif
 
 Section("Fehlerprotokoll") {
+                Text("Zeigt, was die App zuletzt getan hat – hilfreich bei Abstürzen. Per QR-Code aufs Handy übertragbar.").font(.caption).foregroundStyle(.secondary)
                 Button("Protokoll ansehen") { showLog = true }
                 Button("Protokoll löschen", role: .destructive) { confirmClearLog = true }
             }
@@ -427,6 +429,7 @@ struct BackupImportView: View {
             Form {
                 SecureField("Sicherungs-Kennwort", text: $password)
                 Button("Datei wählen") { showPicker = true }.disabled(password.count < 10)
+                if password.count < 10 { Text("Das Kennwort der Sicherung eingeben (mindestens 10 Zeichen), dann die Datei wählen.").font(.caption).foregroundStyle(.secondary) }
                 if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
                 if success { Text("Sicherung wiederhergestellt").foregroundStyle(.green) }
             }
