@@ -47,7 +47,7 @@ jobs:
             test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case .*failed|STRESS|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
       - name: Release-Build (unsigniert)
         run: |
-          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.20-tvos' }}"
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.21-tvos' }}"
           VER=$(echo "$TAG" | sed -E 's/^v([0-9.]+).*/\1/')
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Release \
             -sdk appletvos -derivedDataPath build build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
@@ -62,11 +62,11 @@ jobs:
           path: |
             GuevenPlayer-tvOS-unsigned.ipa
             GuevenPlayer-tvOS-unsigned.ipa.sha256
-      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.8.20-tvos)
+      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.8.21-tvos)
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.20-tvos' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.21-tvos' }}
           target_commitish: ${{ github.sha }}
           files: |
             GuevenPlayer-tvOS-unsigned.ipa
@@ -97,7 +97,7 @@ jobs:
           pod install
       - name: Release-Build mit VLC (unsigniert)
         run: |
-          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.20-tvos' }}"
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.21-tvos' }}"
           VER=$(echo "$TAG" | sed -E 's/^v([0-9.]+).*/\1/')
           xcodebuild -workspace GuevenPlayer.xcworkspace -scheme GuevenPlayerTV -configuration Release \
             -sdk appletvos -derivedDataPath build build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
@@ -116,7 +116,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.20-tvos' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.21-tvos' }}
           files: |
             GuevenPlayer-tvOS-VLC-unsigned.ipa
             GuevenPlayer-tvOS-VLC-unsigned.ipa.sha256
