@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SwiftUI
 #if os(iOS)
 import UserNotifications
@@ -262,6 +263,7 @@ final class AppStore: ObservableObject {
     }
     @Published var settings = AppSettings() {
         didSet {
+            logSettingsChange(oldValue, settings)
             // Nur Felder, aus denen die gefilterten Listen entstehen (sonst rechnet z. B. jedes "zuletzt funktionierte URL" alles neu).
             guard oldValue.hiddenCountries != settings.hiddenCountries
                 || oldValue.showAllAccounts != settings.showAllAccounts
@@ -346,6 +348,39 @@ final class AppStore: ObservableObject {
 
     /// Während reiner Verlaufs-Schreibzugriffe (zuletzt gesehen) bleiben die gefilterten Listen gültig.
     private var holdCacheInvalidation = false
+
+    private var activityTokens: [AnyCancellable] = []
+    private var activityStarted = false
+
+    /// Schreibt jede Änderung der Daten, Einstellungen und Fenster ins Protokoll und zählt Aktualisierungswellen.
+    func startActivityLog() {
+        guard !activityStarted else { return }
+        activityStarted = true
+        func count<T>(_ name: String, _ publisher: Published<[T]>.Publisher) {
+            activityTokens.append(publisher.dropFirst().sink { AppLog.shared.log("Daten", "\(name): \($0.count)") })
+        }
+        count("Zugänge", $accounts); count("Gruppen", $categories); count("Sender", $channels); count("Filme", $movies)
+        count("Serien", $series); count("Folgen", $episodes); count("EPG-Sendungen", $epgPrograms)
+        count("Aufnahmen", $recordings); count("Erinnerungen", $reminders)
+        activityTokens.append($favoriteKeys.dropFirst().sink { AppLog.shared.log("Daten", "Favoriten: \($0.count)") })
+        activityTokens.append($watchCounts.dropFirst().sink { AppLog.shared.log("Daten", "Zähler gesehen: \($0.count)") })
+        activityTokens.append($unlockedCategoryIDs.dropFirst().sink { AppLog.shared.log("Daten", "Entsperrte Gruppen: \($0.count)") })
+        activityTokens.append($importMessage.dropFirst().sink { if !$0.isEmpty { AppLog.shared.log("Import", $0) } })
+        activityTokens.append($showSetup.dropFirst().sink { AppLog.shared.log("Ansicht", "Einrichtung \($0 ? "geöffnet" : "geschlossen")") })
+        activityTokens.append(objectWillChange.sink { AppLog.shared.countUpdate() })
+    }
+
+    private func logSettingsChange(_ old: AppSettings, _ new: AppSettings) {
+        let encoder = JSONEncoder()
+        guard let a = (try? encoder.encode(old)).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }),
+              let b = (try? encoder.encode(new)).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) else { return }
+        let secret: Set<String> = ["parentalPinHash", "tmdbAPIKey", "trailerInstanceURL", "workingStreamURLs"]
+        for key in b.keys.sorted() where !secret.contains(key) {
+            if "\(String(describing: a[key]))" != "\(String(describing: b[key]))" {
+                AppLog.shared.log("Einstellung", "\(key) → \(String(String(describing: b[key] ?? "nil").prefix(80)))")
+            }
+        }
+    }
 
     private func invalidateDerivedCaches() {
         if holdCacheInvalidation { return }

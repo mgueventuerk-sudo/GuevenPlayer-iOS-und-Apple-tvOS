@@ -946,6 +946,8 @@ extension View {
         #if os(tvOS)
         fullScreenCover(isPresented: isPresented) {
             content()
+                .onAppear { AppLog.shared.log("Ansicht", "Fenster geöffnet: \(Content.self)") }
+                .onDisappear { AppLog.shared.log("Ansicht", "Fenster geschlossen: \(Content.self)") }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)   // sonst deckt der Hintergrund nur den Inhalt, und die Seite darunter scheint durch
                 .background(Brand.background.ignoresSafeArea())
                 .toggleStyle(GuevenToggleStyle())
@@ -959,6 +961,8 @@ extension View {
         #if os(tvOS)
         fullScreenCover(item: item) { value in
             content(value)
+                .onAppear { AppLog.shared.log("Ansicht", "Fenster geöffnet: \(Content.self)") }
+                .onDisappear { AppLog.shared.log("Ansicht", "Fenster geschlossen: \(Content.self)") }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Brand.background.ignoresSafeArea())
                 .toggleStyle(GuevenToggleStyle())

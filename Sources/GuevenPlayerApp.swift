@@ -7,7 +7,7 @@ struct GuevenPlayerApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var uiTestShowCountries = false
 
-    init() { AppLog.shared.installCrashHandler(); AppLog.shared.startDiagnostics() }
+    init() { AppLog.shared.installCrashHandler(); AppLog.shared.installSignalHandlers(); AppLog.shared.startDiagnostics() }
 
     var body: some Scene {
         WindowGroup {
@@ -39,6 +39,7 @@ struct GuevenPlayerApp: App {
                         .environmentObject(store)
                 }
                 .crashReportHost()
+                .task { store.startActivityLog() }
                 .onChange(of: scenePhase) { _, phase in
                     AppLog.shared.sessionActive(phase == .active)
                     AppLog.shared.log("App", "Szene → \(phase)")

@@ -165,6 +165,8 @@ final class AppLog: @unchecked Sendable {
                     lastMB = used; lastWrite = Date()
                     self.log("Speicher", now)
                 }
+                let updates = self.takeUpdateCount()
+                if updates >= 30 { self.log("Oberfläche", "\(updates) Aktualisierungen in 5 s (Datenänderungen, die Ansichten neu zeichnen)") }
                 Thread.sleep(forTimeInterval: 5)
             }
         }
@@ -198,6 +200,46 @@ final class AppLog: @unchecked Sendable {
         }
         thread.qualityOfService = .utility
         thread.start()
+    }
+
+    // MARK: Absturzsignale (nur async-signal-sichere Aufrufe im Handler)
+
+    private nonisolated(unsafe) static var signalPath: [CChar] = []
+
+    func installSignalHandlers() {
+        Self.signalPath = Array(fileURL.path.utf8CString)
+        for number in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
+            signal(number) { received in
+                let text: StaticString
+                switch received {
+                case SIGABRT: text = "[Signal]  SIGABRT – Abbruch (z. B. fehlgeschlagene Prüfung oder Speicher)\n"
+                case SIGSEGV: text = "[Signal]  SIGSEGV – ungültiger Speicherzugriff\n"
+                case SIGBUS: text = "[Signal]  SIGBUS – Busfehler\n"
+                case SIGILL: text = "[Signal]  SIGILL – ungültiger Befehl\n"
+                case SIGFPE: text = "[Signal]  SIGFPE – Rechenfehler\n"
+                default: text = "[Signal]  SIGTRAP – Swift-Laufzeitfehler (Absturz im Code)\n"
+                }
+                let fd = open(AppLog.signalPath, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+                if fd >= 0 {
+                    _ = write(fd, text.utf8Start, text.utf8CodeUnitCount)
+                    close(fd)
+                }
+                signal(received, SIG_DFL)
+                raise(received)
+            }
+        }
+    }
+
+    // MARK: Aktualisierungswellen der Oberfläche
+
+    private let updateLock = NSLock()
+    private var updateCount = 0
+
+    func countUpdate() { updateLock.lock(); updateCount += 1; updateLock.unlock() }
+
+    fileprivate func takeUpdateCount() -> Int {
+        updateLock.lock(); defer { updateLock.unlock() }
+        let n = updateCount; updateCount = 0; return n
     }
 
     func installCrashHandler() {
