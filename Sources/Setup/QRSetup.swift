@@ -117,6 +117,8 @@ struct QRSetupView: View {
     @State private var allowHTTP = false
     @State private var message: String?
     @State private var controller: QRSetupController?
+    @State private var showCountryStep = false
+    @State private var savedAccountID: UUID?
 
     var body: some View {
         VStack(spacing: 24) {
@@ -139,6 +141,19 @@ struct QRSetupView: View {
         .padding(40)
         .task { await start() }
         .onDisappear { controller?.stop() }
+        // Wie bei der Eingabe am Fernseher: nach dem Speichern nach den Ländern fragen, danach der volle Import.
+        .appSheet(isPresented: $showCountryStep) { CountryOnboardingView().environmentObject(store) }
+        .onChange(of: showCountryStep) { _, shown in
+            if !shown, let id = savedAccountID { savedAccountID = nil; Task { await finishImport(accountID: id) } }
+        }
+    }
+
+    private func finishImport(accountID: UUID) async {
+        guard let account = store.accounts.first(where: { $0.id == accountID }) else { return }
+        let needsImport = account.type == .xtream
+            || (store.settings.dropHiddenCountriesOnImport && !store.settings.hiddenCountries.isEmpty)
+        guard needsImport else { return }
+        do { try await store.refresh(account: account) } catch { store.lastError = error.localizedDescription }
     }
 
     private func start() async {
@@ -152,8 +167,16 @@ struct QRSetupView: View {
             do {
                 try await store.addAccount(name: submission.name, type: submission.type, serverURL: submission.serverURL,
                                            username: submission.username, password: submission.password,
-                                           m3uURL: submission.m3uURL, epgURL: submission.epgURL, allowHTTP: http)
-                await MainActor.run { message = "Zugang \(submission.name.isEmpty ? "" : "„\(submission.name)“ ")wurde hinzugefügt." }
+                                           m3uURL: submission.m3uURL, epgURL: submission.epgURL, allowHTTP: http,
+                                           importNow: submission.type == .m3u)
+                await MainActor.run {
+                    message = "Zugang \(submission.name.isEmpty ? "" : "„\(submission.name)“ ")wurde hinzugefügt."
+                    if let account = store.accounts.last {
+                        savedAccountID = account.id
+                        if store.categories.contains(where: { $0.name.countryHint != nil }) { showCountryStep = true }
+                        else { savedAccountID = nil; Task { await finishImport(accountID: account.id) } }
+                    }
+                }
                 return .accepted
             } catch {
                 return .rejected(error.localizedDescription)
