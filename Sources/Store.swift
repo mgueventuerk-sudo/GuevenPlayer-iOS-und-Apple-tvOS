@@ -924,7 +924,20 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Letzter Ladefehler der Listen (bleibt stehen, bis ein Laden gelingt) – leere Listen zeigen ihn mit „Erneut laden“.
+    @Published var loadFailure: String?
+
     func refresh(account: PlaylistAccount) async throws {
+        do {
+            try await performRefresh(account: account)
+            loadFailure = nil
+        } catch {
+            loadFailure = UserMessage.text(error, "Die Inhalte konnten nicht geladen werden")
+            throw error
+        }
+    }
+
+    private func performRefresh(account: PlaylistAccount) async throws {
         let waitStart = Date()
         while isImporting {
             guard Date().timeIntervalSince(waitStart) < 90 else {

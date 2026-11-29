@@ -146,6 +146,7 @@ struct LiveView: View {
         #endif
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
+        .safeAreaInset(edge: .top) { ListStatusBar(shown: filteredChannels.count, total: store.visibleChannels.count) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 HStack {
@@ -157,11 +158,7 @@ struct LiveView: View {
             }
         }
         .overlay {
-            if filtersReady && filteredChannels.isEmpty && store.isImporting {
-                EmptyState(icon: "arrow.triangle.2.circlepath", title: "Sender werden geladen …", message: store.importMessage.isEmpty ? "Die Liste füllt sich, sobald der Import fertig ist." : store.importMessage)
-            } else if filtersReady && filteredChannels.isEmpty {
-                EmptyState(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run)
-            }
+            if filtersReady && filteredChannels.isEmpty { liveEmptyState }
         }
     }
 
@@ -247,11 +244,7 @@ struct LiveView: View {
             refreshFilteredChannels()
         }
         .overlay {
-            if filtersReady && filteredChannels.isEmpty && store.isImporting {
-                EmptyState(icon: "arrow.triangle.2.circlepath", title: "Sender werden geladen …", message: store.importMessage.isEmpty ? "Die Liste füllt sich, sobald der Import fertig ist." : store.importMessage)
-            } else if filtersReady && filteredChannels.isEmpty {
-                EmptyState(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run)
-            }
+            if filtersReady && filteredChannels.isEmpty { liveEmptyState }
         }
     }
 
@@ -515,6 +508,21 @@ struct LiveView: View {
             guard !Task.isCancelled else { return }
             filteredChannelsState = result
             filtersReady = true
+        }
+    }
+
+    private var selectionActive: Bool {
+        selectedCategoryID != nil || showFavoritesOnly || specialFilter != .none || !searchText.isEmpty
+    }
+
+    @ViewBuilder
+    private var liveEmptyState: some View {
+        if !store.accounts.isEmpty && selectionActive {
+            ListEmptyView(icon: "line.3.horizontal.decrease.circle", title: "Nichts in dieser Auswahl", message: "Gruppe, Favoriten oder Suche liefern keine Sender.", actionTitle: "Auswahl zurücksetzen") {
+                selectedCategoryID = nil; showFavoritesOnly = false; specialFilter = .none; searchText = ""
+            }
+        } else {
+            ListEmptyView(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run)
         }
     }
 

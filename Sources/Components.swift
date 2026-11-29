@@ -972,3 +972,52 @@ extension View {
         #endif
     }
 }
+
+
+/// „X von Y“ über Listen + sichtbarer Hinweis auf ausgeblendete Länder (kein versteckter Filter).
+struct ListStatusBar: View {
+    @EnvironmentObject private var store: AppStore
+    let shown: Int
+    let total: Int
+    @State private var showCountries = false
+
+    var body: some View {
+        let hidden = store.settings.hiddenCountries.count
+        HStack(spacing: 18) {
+            Text(shown == total ? "\(total.formatted()) Einträge" : "\(shown.formatted()) von \(total.formatted())")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if hidden > 0 {
+                Button("\(hidden) \(hidden == 1 ? "Land" : "Länder") ausgeblendet · Ändern") { showCountries = true }
+                    .font(.footnote)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .appSheet(isPresented: $showCountries) { NavigationStack { CountryFilterView() } }
+    }
+}
+
+/// Leere Liste: unterscheidet Laden, Ladefehler und „leer / nichts gefunden“ – nie eine Sackgasse.
+struct ListEmptyView: View {
+    @EnvironmentObject private var store: AppStore
+    let icon: String
+    let title: String
+    let message: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        if store.isImporting {
+            EmptyState(icon: "arrow.triangle.2.circlepath", title: "Wird geladen …", message: store.importMessage.isEmpty ? "Die Liste füllt sich, sobald der Import fertig ist." : store.importMessage)
+        } else if let failure = store.loadFailure {
+            EmptyState(icon: "exclamationmark.triangle", title: "Laden fehlgeschlagen", message: failure, actionTitle: "Erneut laden") {
+                Task { await store.refreshActiveAccount() }
+            }
+        } else {
+            EmptyState(icon: icon, title: title, message: message, actionTitle: actionTitle, action: action)
+        }
+    }
+}
