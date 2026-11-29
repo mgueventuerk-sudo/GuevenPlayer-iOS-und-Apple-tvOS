@@ -169,7 +169,7 @@ struct SetupView: View {
             let needsImport = account.type == .xtream
                 || (store.settings.dropHiddenCountriesOnImport && !store.settings.hiddenCountries.isEmpty)
             if needsImport {
-                do { try await store.refresh(account: account) } catch { store.lastError = error.localizedDescription }
+                do { try await store.refresh(account: account) } catch { store.lastError = "Der Zugang konnte nicht geladen werden (\(error.localizedDescription)). Prüfe Adresse und Zugangsdaten und versuche es erneut." }
             }
         }
         dismiss()
@@ -338,7 +338,7 @@ struct AccountManagementView: View {
                 Button("Aktualisieren") {
                     Task {
                         do { try await store.refresh(account: accountActionTarget) }
-                        catch { store.lastError = error.localizedDescription }
+                        catch { store.lastError = "Der Zugang konnte nicht geladen werden (\(error.localizedDescription)). Prüfe Adresse und Zugangsdaten und versuche es erneut." }
                     }
                 }
                 Button("Löschen", role: .destructive) {
@@ -391,7 +391,7 @@ struct AccountDetailView: View {
                         do {
                             if !current.customEpgURL.isEmpty { try await store.importEPG(urlString: current.customEpgURL, shiftHours: current.epgShiftHours, accountID: current.id) }
                             else { try await store.importEPG(account: current) }
-                        } catch { store.lastError = error.localizedDescription }
+                        } catch { store.lastError = "Der Zugang konnte nicht geladen werden (\(error.localizedDescription)). Prüfe Adresse und Zugangsdaten und versuche es erneut." }
                     }
                 }
             }

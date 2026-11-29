@@ -73,7 +73,7 @@ struct SettingsView: View {
             Button("Abbrechen", role: .cancel) {}
         }
         .confirmationDialog("Fehlerprotokoll löschen?", isPresented: $confirmClearLog, titleVisibility: .visible) {
-            Button("Protokoll löschen", role: .destructive) { AppLog.shared.clear() }
+            Button("Protokoll löschen", role: .destructive) { AppLog.shared.clear(); AppLog.shared.log("App", "Protokoll gelöscht") }
             Button("Abbrechen", role: .cancel) {}
         }
         .alert("Favoriten prüfen", isPresented: Binding(get: { checkResult != nil }, set: { if !$0 { checkResult = nil } })) {
@@ -713,7 +713,7 @@ struct CategoryManagementView: View {
                         VStack(alignment: .leading, spacing: 7) {
                             Text(category.name).font(.headline)
                             VStack(alignment: .leading, spacing: 4) {
-                                Toggle("Anpinnen", isOn: binding(category, \.pinned))
+                                Toggle("Favorit-Gruppe (oben anzeigen)", isOn: binding(category, \.pinned))
                                 Toggle("Mit PIN sperren", isOn: binding(category, \.locked))
                                 Toggle("Ausblenden", isOn: binding(category, \.hidden))
                             }

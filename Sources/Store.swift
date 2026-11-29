@@ -1682,6 +1682,20 @@ final class AppStore: ObservableObject {
         save([.favorites])
     }
 
+    /// Ganze Gruppe als Favorit markieren: Favorit-Gruppen stehen oben in der Gruppenliste (zusammengelegte Gruppen: alle Mitglieder).
+    func togglePinned(category: MediaCategory) {
+        let ids = Set(category.memberIDs ?? [category.id])
+        let pin = !category.pinned
+        var changed = false
+        for index in categories.indices where ids.contains(categories[index].id) && categories[index].pinned != pin {
+            categories[index].pinned = pin
+            changed = true
+        }
+        guard changed else { return }
+        AppLog.shared.log("Daten", "Favorit-Gruppe \(pin ? "gesetzt" : "entfernt"): \(category.name)")
+        save([.categories])
+    }
+
     func markChannelWatched(_ channel: Channel) {
         guard !settings.noHistory else { return }
         holdCacheInvalidation = true

@@ -317,7 +317,12 @@ struct ErrorLogView: View {
 
     private var logBody: some View {
         NavigationStack {
-            ScrollView { Text(text.isEmpty ? "Das Protokoll ist leer." : text).font(.caption.monospaced()).padding() }
+            ScrollView {
+                Text(text.isEmpty ? "Das Protokoll ist leer." : text).font(.caption.monospaced()).padding()
+                    #if os(tvOS)
+                    .focusable()
+                    #endif
+            }
                 .navigationTitle("Fehlerprotokoll")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } }

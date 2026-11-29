@@ -44,8 +44,9 @@ struct LiveView: View {
                                 .foregroundStyle(showFavoritesOnly ? .red : .primary)
                         }
                         ForEach(store.liveCategories) { category in
-                            Label(category.name, systemImage: category.locked ? "lock" : "folder")
+                            Label(category.name, systemImage: category.locked ? "lock" : (category.pinned ? "star.fill" : "folder"))
                                 .tag(category.id)
+                                .contextMenu { groupFavoriteButton(category) }
                         }
                     }
                     .navigationTitle("Live-TV")
@@ -156,7 +157,9 @@ struct LiveView: View {
             }
         }
         .overlay {
-            if filtersReady && filteredChannels.isEmpty {
+            if filtersReady && filteredChannels.isEmpty && store.isImporting {
+                EmptyState(icon: "arrow.triangle.2.circlepath", title: "Sender werden geladen …", message: store.importMessage.isEmpty ? "Die Liste füllt sich, sobald der Import fertig ist." : store.importMessage)
+            } else if filtersReady && filteredChannels.isEmpty {
                 EmptyState(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run)
             }
         }
@@ -244,7 +247,9 @@ struct LiveView: View {
             refreshFilteredChannels()
         }
         .overlay {
-            if filtersReady && filteredChannels.isEmpty {
+            if filtersReady && filteredChannels.isEmpty && store.isImporting {
+                EmptyState(icon: "arrow.triangle.2.circlepath", title: "Sender werden geladen …", message: store.importMessage.isEmpty ? "Die Liste füllt sich, sobald der Import fertig ist." : store.importMessage)
+            } else if filtersReady && filteredChannels.isEmpty {
                 EmptyState(icon: "tv", title: "Keine Sender", message: store.accounts.isEmpty ? "Richte zuerst einen Zugang ein." : "Für diese Auswahl gibt es keine Sender.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run)
             }
         }
@@ -292,13 +297,14 @@ struct LiveView: View {
                         specialFilter = .none
                     } label: {
                         HStack {
-                            Label(category.name, systemImage: category.locked ? "lock" : "folder")
+                            Label(category.name, systemImage: category.locked ? "lock" : (category.pinned ? "star.fill" : "folder"))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                             Spacer()
                         }
                     }
                     .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id))
+                    .contextMenu { groupFavoriteButton(category) }
                 }
             }
             .padding(8)
@@ -400,7 +406,7 @@ struct LiveView: View {
                         ProgressBar(fraction: Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))
                             .frame(height: 4)
                     } else {
-                        Text("Keine Programminfo").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text("–").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer()
@@ -513,6 +519,14 @@ struct LiveView: View {
     }
 
     @ViewBuilder
+    private func groupFavoriteButton(_ category: MediaCategory) -> some View {
+        Button {
+            store.togglePinned(category: category)
+        } label: {
+            Label(category.pinned ? "Favorit-Gruppe entfernen" : "Als Favorit-Gruppe oben anzeigen", systemImage: category.pinned ? "star.slash" : "star")
+        }
+    }
+
     private func channelMenu(_ channel: Channel) -> some View {
         Button(channel.favorite ? "Favorit entfernen" : "Als Favorit markieren") {
             store.toggleFavorite(channel: channel)
@@ -874,7 +888,7 @@ struct GuideView: View {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 10).fill(Brand.panel.opacity(0.3)).frame(width: timelineWidth, height: rowHeight)
                 if row.programs.isEmpty {
-                    Text("Keine Programminfo").font(.caption).foregroundStyle(.secondary).padding(.leading, 14).frame(height: rowHeight)
+                    Text("–").font(.caption).foregroundStyle(.secondary).padding(.leading, 14).frame(height: rowHeight)
                 }
                 ForEach(row.programs) { program in
                     programBlock(row.channel, program)
