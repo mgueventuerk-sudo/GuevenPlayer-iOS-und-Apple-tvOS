@@ -246,11 +246,8 @@ enum DerivedLibraryComputer {
         guard scopedAccount != nil || settings.showAllAccounts else { return [] }
         let visible = categories.filter { $0.type == type && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && context.categoryCountryVisible($0) }
         let combined = scopedAccount == nil ? CategoryMerge.merge(visible, accountCount: accountCount) : visible
-        return combined
-            .sorted { lhs, rhs in
-                if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
-                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-            }
+        let byName = combined.sortedByFoldedName(\.name)
+        return byName.filter(\.pinned) + byName.filter { !$0.pinned }
     }
 }
 
@@ -617,13 +614,8 @@ final class AppStore: ObservableObject {
     }
 
     private func sortCategories(_ rows: [MediaCategory]) -> [MediaCategory] {
-        rows.sorted { lhs, rhs in
-            if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
-            if settings.groupSort == "A–Z" || (settings.groupSort == "Automatisch" && accounts.count > 1) {
-                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-            }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-        }
+        let byName = rows.sortedByFoldedName(\.name)
+        return byName.filter(\.pinned) + byName.filter { !$0.pinned }
     }
 
     var continueWatching: [(key: String, progress: PlaybackProgress)] {
