@@ -518,7 +518,6 @@ struct LiveView: View {
         }
     }
 
-    @ViewBuilder
     private func groupFavoriteButton(_ category: MediaCategory) -> some View {
         Button {
             store.togglePinned(category: category)
@@ -527,6 +526,7 @@ struct LiveView: View {
         }
     }
 
+    @ViewBuilder
     private func channelMenu(_ channel: Channel) -> some View {
         Button(channel.favorite ? "Favorit entfernen" : "Als Favorit markieren") {
             store.toggleFavorite(channel: channel)
