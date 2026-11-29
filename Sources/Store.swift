@@ -6,6 +6,13 @@ import UserNotifications
 #endif
 import AVFoundation
 
+/// Fehlertexte für Anwender: was nicht geklappt hat, der technische Grund in Klammern und der nächste Schritt.
+enum UserMessage {
+    static func text(_ error: Error, _ what: String) -> String {
+        "\(what) (\(error.localizedDescription)). Prüfe die Verbindung und versuche es erneut."
+    }
+}
+
 enum PersistedSection: Hashable, Sendable {
     case accounts, settings, categories, channels, movies, series, episodes, epg, recordings, reminders, progress, favorites, watchCounts, lastWatched
 
@@ -783,12 +790,12 @@ final class AppStore: ObservableObject {
 
     func refreshActiveAccount() async {
         guard let account = activeAccount else { return }
-        do { try await refresh(account: account) } catch { lastError = error.localizedDescription }
+        do { try await refresh(account: account) } catch { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
     }
 
     func refreshAllAccounts() async {
         for account in accounts {
-            do { try await refresh(account: account) } catch { lastError = error.localizedDescription }
+            do { try await refresh(account: account) } catch { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
         }
     }
 
@@ -912,7 +919,7 @@ final class AppStore: ObservableObject {
         for account in accounts where account.autoRefreshDays > 0 {
             let age = Date().timeIntervalSince(account.lastUpdated ?? .distantPast)
             if age >= TimeInterval(account.autoRefreshDays * 86_400) {
-                do { try await refresh(account: account) } catch { lastError = error.localizedDescription }
+                do { try await refresh(account: account) } catch { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
             }
         }
     }

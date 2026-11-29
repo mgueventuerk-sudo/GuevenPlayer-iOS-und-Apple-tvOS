@@ -32,7 +32,7 @@ final class SpeechSearchController: NSObject, ObservableObject {
                 do {
                     try await self.beginRecording()
                 } catch {
-                    self.errorMessage = error.localizedDescription
+                    self.errorMessage = UserMessage.text(error, "Die Aufnahme konnte nicht gestartet werden")
                 }
             }
         }

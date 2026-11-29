@@ -153,7 +153,7 @@ struct QRSetupView: View {
         let needsImport = account.type == .xtream
             || (store.settings.dropHiddenCountriesOnImport && !store.settings.hiddenCountries.isEmpty)
         guard needsImport else { return }
-        do { try await store.refresh(account: account) } catch { store.lastError = error.localizedDescription }
+        do { try await store.refresh(account: account) } catch { store.lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
     }
 
     private func start() async {

@@ -1,0 +1,40 @@
+{
+  "include": [
+    "Sources/**/*.swift"
+  ],
+  "exclude": [
+    "Tests/**"
+  ],
+  "checks": {
+    "bareSpinner": {
+      "behave": "page.loading",
+      "pattern": "ProgressView\\(\\)(?!\\.accessibilityLabel)(?![^\\n]*Text\\()",
+      "fix": "Spinner mit Text oder accessibilityLabel, besser Platzhalter in Form des Bereichs"
+    },
+    "okButton": {
+      "behave": "action.primary",
+      "pattern": "Button\\(\"OK\"",
+      "fix": "Verb + Nomen, z. B. \"Verstanden\""
+    },
+    "areYouSure": {
+      "behave": "dialog.confirm",
+      "pattern": "(?i)sind sie sicher|bist du sicher|are you sure",
+      "fix": "Titel = Frage mit Objekt, Text = Folge"
+    },
+    "hiddenLabel": {
+      "behave": "ui-ux-form: visible label",
+      "pattern": "\\.labelsHidden\\(\\)",
+      "fix": "Label sichtbar lassen"
+    },
+    "rawError": {
+      "behave": "page.error / H9",
+      "pattern": "(?:lastError|errorMessage|message)\\s*=\\s*(?:store\\.)?\\w*\\.?error\\.localizedDescription|lastError\\s*=\\s*error\\.localizedDescription",
+      "fix": "UserMessage.text(error, \"Was nicht geklappt hat\")"
+    },
+    "disabledControl": {
+      "behave": "action.blocked",
+      "pattern": "\\.disabled\\(",
+      "fix": "Grund neben dem gesperrten Schalter nennen"
+    }
+  }
+}

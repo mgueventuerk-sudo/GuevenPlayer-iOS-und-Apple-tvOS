@@ -195,7 +195,7 @@ struct SportView: View {
         .tvHideNavigationBar()
         .toolbar {
             Button { Task { await store.refreshSportIfNeeded(force: true) } } label: {
-                if store.isLoadingSport { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                if store.isLoadingSport { ProgressView().accessibilityLabel("Sport-Daten werden geladen") } else { Image(systemName: "arrow.clockwise") }
             }
         }
         .overlay {

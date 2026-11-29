@@ -267,7 +267,7 @@ struct TmdbRematchView: View {
                     TextField("Titel suchen", text: $query).onSubmit { Task { await search() } }
                     Button("Suchen") { Task { await search() } }.disabled(query.trimmingCharacters(in: .whitespaces).count < 2 || loading)
                 }
-                if loading { ProgressView() }
+                if loading { ProgressView().accessibilityLabel("Wird geladen") }
                 if let message { Text(message).foregroundStyle(.secondary) }
                 ForEach(results) { r in
                     Button { onPick(r); closePanel() } label: {
@@ -298,7 +298,7 @@ struct TmdbRematchView: View {
             if results.isEmpty { message = "Keine Treffer für „\(q)“." }
         } catch {
             results = []
-            message = error.localizedDescription
+            message = UserMessage.text(error, "Die Suche hat nicht geklappt")
         }
     }
 }
@@ -836,7 +836,7 @@ struct SeriesDetailView: View {
             episodes = try await store.loadEpisodes(for: series)
             selectedSeason = seasons.first
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(error, "Die Folgen konnten nicht geladen werden")
         }
     }
 

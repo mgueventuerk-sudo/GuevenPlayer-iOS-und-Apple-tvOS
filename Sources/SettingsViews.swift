@@ -300,7 +300,7 @@ Section("App") {
                     Spacer()
                     Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0").foregroundStyle(.secondary)
                 }
-                Button("EPG neu laden") { Task { do { try await store.importEPGFromActiveXtream() } catch { store.lastError = error.localizedDescription } } }
+                Button("EPG neu laden") { Task { do { try await store.importEPGFromActiveXtream() } catch { store.lastError = UserMessage.text(error, "Das Programm (EPG) konnte nicht geladen werden") } } }
             }
 
             }
@@ -410,7 +410,7 @@ struct BackupExportView: View {
         do {
             exportData = try store.exportBackup(password: password)
             showShare = true
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = UserMessage.text(error, "Die Sicherung konnte nicht erstellt werden") }
     }
 }
 
@@ -440,7 +440,7 @@ struct BackupImportView: View {
                     let data = try Data(contentsOf: url)
                     try store.importBackup(data: data, password: password)
                     success = true
-                } catch { errorMessage = error.localizedDescription }
+                } catch { errorMessage = UserMessage.text(error, "Die Sicherung konnte nicht eingelesen werden. Stimmen Datei und Sicherungs-Kennwort?") }
             }
         }
     }

@@ -1,0 +1,26 @@
+{
+  "bareSpinner": {
+    "Sources/HomeViews.swift": 1,
+    "Sources/GuevenPlayerApp.swift": 1,
+    "Sources/DiscoveryViews.swift": 1,
+    "Sources/Player.swift": 1
+  },
+  "okButton": {
+    "Sources/VoiceSearch.swift": 1,
+    "Sources/SettingsViews.swift": 1
+  },
+  "areYouSure": {},
+  "hiddenLabel": {},
+  "rawError": {},
+  "disabledControl": {
+    "Sources/Setup/PhoneShareViews.swift": 2,
+    "Sources/FavoriteOrder.swift": 2,
+    "Sources/DiscoveryViews.swift": 1,
+    "Sources/LibraryViews.swift": 1,
+    "Sources/Player.swift": 1,
+    "Sources/Components.swift": 1,
+    "Sources/LiveViews.swift": 3,
+    "Sources/SettingsViews.swift": 5,
+    "Sources/SetupViews.swift": 2
+  }
+}
