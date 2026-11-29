@@ -155,7 +155,7 @@ struct RootView: View {
                 .overlay(alignment: .bottom) {
                     if store.isImporting {
                         HStack(spacing: 12) {
-                            ProgressView()
+                            ProgressView().accessibilityLabel("Inhalte werden aktualisiert")
                             Text(store.importMessage.isEmpty ? "Inhalte werden aktualisiert …" : store.importMessage).lineLimit(1)
                         }
                         .font(.footnote)
