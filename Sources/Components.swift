@@ -945,7 +945,10 @@ extension View {
     func appSheet<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(tvOS)
         fullScreenCover(isPresented: isPresented) {
-            content().background(Brand.background.ignoresSafeArea()).toggleStyle(GuevenToggleStyle())
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)   // sonst deckt der Hintergrund nur den Inhalt, und die Seite darunter scheint durch
+                .background(Brand.background.ignoresSafeArea())
+                .toggleStyle(GuevenToggleStyle())
         }
         #else
         sheet(isPresented: isPresented, content: content)
@@ -955,7 +958,10 @@ extension View {
     func appSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         #if os(tvOS)
         fullScreenCover(item: item) { value in
-            content(value).background(Brand.background.ignoresSafeArea()).toggleStyle(GuevenToggleStyle())
+            content(value)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Brand.background.ignoresSafeArea())
+                .toggleStyle(GuevenToggleStyle())
         }
         #else
         sheet(item: item, content: content)

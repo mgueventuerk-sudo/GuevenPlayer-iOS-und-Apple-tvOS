@@ -28,7 +28,7 @@ struct GuevenPlayerApp: App {
                 }
                 .onAppear {
                     switch ProcessInfo.processInfo.environment["UITEST_OPEN"] {
-                    case "setup": store.showSetup = true
+                    case "setup", "qr": store.showSetup = true
                     case "countries": uiTestShowCountries = true
                     default: break
                     }

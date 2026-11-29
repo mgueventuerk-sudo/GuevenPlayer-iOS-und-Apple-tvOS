@@ -13,7 +13,13 @@ struct SetupView: View {
     @State private var allowHTTP = false
     @State private var isSaving = false
     @State private var errorMessage: String?
-    @State private var showQRSetup = false
+    @State private var showQRSetup = {
+        #if os(tvOS) && DEBUG
+        return ProcessInfo.processInfo.environment["UITEST_OPEN"] == "qr"   // nur Screenshot-Test
+        #else
+        return false
+        #endif
+    }()
     @State private var showCountryStep = false
     @State private var accountSaved = false
     @State private var isFinishing = false

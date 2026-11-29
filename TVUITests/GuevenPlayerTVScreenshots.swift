@@ -64,13 +64,13 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
 
     @MainActor
     func testDialogs() {
-        for (name, open) in [("10-Zugang-einrichten", "setup"), ("11-Laenderwahl", "countries")] {
+        for (name, open) in [("10-Zugang-einrichten", "setup"), ("11-Laenderwahl", "countries"), ("16-QR-Einrichtung", "qr")] {
             let app = XCUIApplication()
             app.launchArguments = ["-demoData"]
             app.launchEnvironment["UITEST_OPEN"] = open
             app.launch()
             _ = app.wait(for: .runningForeground, timeout: 10)
-            let marker = open == "setup" ? "Zugang einrichten" : "Welche Länder möchtest du?"
+            let marker = ["setup": "Zugang einrichten", "qr": "Mit dem Handy einrichten"][open] ?? "Welche Länder möchtest du?"
             _ = app.staticTexts[marker].waitForExistence(timeout: 10)
             shot(name)
             app.terminate()
