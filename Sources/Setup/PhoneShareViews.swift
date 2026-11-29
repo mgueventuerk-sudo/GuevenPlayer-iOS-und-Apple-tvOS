@@ -38,6 +38,35 @@ private struct NoNetworkLabel: View {
     }
 }
 
+/// Fehlerprotokoll per Handy laden: QR-Code scannen, Text lesen oder als Datei speichern (Protokoll ist bereits geschwärzt).
+struct PhoneLogView: View {
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var session = ShareSession()
+    var onClose: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text("Protokoll aufs Handy").font(.title2.bold())
+            if let address = session.address {
+                QRPanel(address: address, caption: "Scanne den Code mit dem Handy (selbes WLAN). Das Protokoll öffnet sich im Browser und lässt sich als Datei speichern.")
+            } else if session.failed {
+                NoNetworkLabel()
+            } else {
+                ProgressView("Starte …")
+            }
+            Button("Zurück") { if let onClose { onClose() } else { dismiss() } }
+        }
+        .padding(40)
+        .task { await begin() }
+        .onDisappear { session.stop() }
+    }
+
+    private func begin() async {
+        let controller = DeviceShareController(exportLog: { AppLog.shared.report() })
+        await session.start(path: "/log", controller: controller)
+    }
+}
+
 /// Sicherung per Handy herunterladen: Kennwort am Fernseher, die verschlüsselte Datei holt das Handy.
 struct PhoneBackupView: View {
     @EnvironmentObject private var store: AppStore

@@ -209,13 +209,23 @@ struct CrashReportHost: ViewModifier {
 struct ErrorLogView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var showQR = false
 
     var body: some View {
+        if showQR {
+            PhoneLogView(onClose: { showQR = false })
+        } else {
+            logBody
+        }
+    }
+
+    private var logBody: some View {
         NavigationStack {
             ScrollView { Text(text.isEmpty ? "Das Protokoll ist leer." : text).font(.caption.monospaced()).padding() }
                 .navigationTitle("Fehlerprotokoll")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Per QR-Code aufs Handy") { showQR = true } }
                     #if os(iOS)
                     ToolbarItem(placement: .primaryAction) { ShareLink(item: text) }
                     #endif

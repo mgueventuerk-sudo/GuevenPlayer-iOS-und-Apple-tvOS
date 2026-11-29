@@ -29,6 +29,19 @@ enum SharePages {
         """
     }
 
+    /// Fehlerprotokoll als Text (bereits geschwärzt) mit Download-Knopf.
+    static func logPage(token: String, text: String) -> String {
+        """
+        <!doctype html><html lang="de"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Fehlerprotokoll</title>
+        <style>\(style) pre{white-space:pre-wrap;word-break:break-word;font-size:12px;color:#e8eaf0}</style></head><body><main>
+        <h1>Fehlerprotokoll</h1>
+        <a href="/log/file?t=\(escape(token))"><button type="button">Als Datei herunterladen</button></a>
+        <pre>\(escape(text))</pre>
+        </main></body></html>
+        """
+    }
+
     /// Die Sicherung ist binär: Der Browser schickt sie als Base64 ({"backup": "…"}).
     static func restoreForm(token: String) -> String {
         """
@@ -107,13 +120,16 @@ final class DeviceShareController: @unchecked Sendable {
     private let exportBackup: (@Sendable () async -> Data?)?
     private let receiveBackup: (@Sendable (Data) async -> Reply)?
     private let receiveSearchText: (@Sendable (String) async -> Reply)?
+    private let exportLog: (@Sendable () async -> String)?
 
     /// - exportBackup: verschlüsselte Sicherung oder nil, solange am Fernseher noch kein Kennwort festgelegt wurde.
     /// - receiveBackup: hochgeladene Datei; nil = /restore ist zu (nur „Wiederherstellen“ öffnet ihn).
     /// - receiveSearchText: Suchtext vom Handy; nil = /type ist zu.
     init(exportBackup: (@Sendable () async -> Data?)? = nil,
          receiveBackup: (@Sendable (Data) async -> Reply)? = nil,
-         receiveSearchText: (@Sendable (String) async -> Reply)? = nil) {
+         receiveSearchText: (@Sendable (String) async -> Reply)? = nil,
+         exportLog: (@Sendable () async -> String)? = nil) {
+        self.exportLog = exportLog
         self.exportBackup = exportBackup
         self.receiveBackup = receiveBackup
         self.receiveSearchText = receiveSearchText
@@ -136,6 +152,10 @@ final class DeviceShareController: @unchecked Sendable {
         let closedRestore = HTTPResponse.html(404, SharePages.message("Nicht verfügbar", "Bitte am Fernseher „Sicherung wiederherstellen“ öffnen."))
         switch (request.method, request.path) {
         case (_, "/restore") where receiveBackup == nil: return closedRestore
+        case ("GET", "/log") where exportLog != nil: return .html(200, SharePages.logPage(token: server.token, text: await exportLog?() ?? ""))
+        case ("GET", "/log/file") where exportLog != nil:
+            return HTTPResponse(code: 200, body: Data((await exportLog?() ?? "").utf8), contentType: "text/plain; charset=utf-8",
+                                headers: ["Content-Disposition": "attachment; filename=\"GuevenPlayer-Protokoll.txt\""])
         case ("GET", "/backup") where exportBackup != nil: return .html(200, SharePages.backupPage(token: server.token))
         case ("GET", "/backup/file") where exportBackup != nil: return await backupFile()
         case ("GET", "/restore"): return .html(200, SharePages.restoreForm(token: server.token))

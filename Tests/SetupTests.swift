@@ -139,6 +139,15 @@ final class DeviceShareTests: XCTestCase {
         XCTAssertEqual(denied.code, 403)
     }
 
+    func testLogRouteNeedsTokenAndIsEscaped() async {
+        let c = DeviceShareController(exportLog: { "a <b> & c" })
+        let denied = await c.handle(HTTPRequest(method: "GET", path: "/log", query: [:], body: ""))
+        XCTAssertEqual(denied.code, 403)
+        let page = SharePages.logPage(token: "t", text: "a <b> & c")
+        XCTAssertTrue(page.contains("a &lt;b> &amp; c"))
+        XCTAssertFalse(page.contains("<b>"))
+    }
+
     func testRestoreAndTypeClosedWithoutHandler() async {
         let c = DeviceShareController(exportBackup: { nil })
         // Token unbekannt → 403; die geschlossenen Pfade (404) werden über die Handler-Abwesenheit geprüft.
