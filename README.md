@@ -46,3 +46,14 @@ Die finalen unsignierten IPA-Dateien liegen nach dem Release-Build im Verzeichni
 ## Plattformbedingte Grenzen
 
 WireGuard/per-App-VPN, externe Player-Engines, dauerhafte Hintergrundaufzeichnung und Android-spezifische Launcher-/Codec-Integrationen sind auf iOS/tvOS nicht 1:1 verfügbar. Die Apple-Version nutzt stattdessen AVFoundation, System-PiP, Keychain, Swift Concurrency und plattformkonforme Aufnahme-/Recovery-Mechanismen.
+
+## Download per QR-Code
+
+Mit dem Handy scannen – lädt immer die neueste IPA (unsigniert, per Sideloading installieren).
+
+| tvOS (AVPlayer) | tvOS (VLC) |
+| --- | --- |
+| ![tvOS](docs/qr/tvos.png) | ![tvOS VLC](docs/qr/tvos-vlc.png) |
+
+- https://github.com/mgueventuerk-sudo/GuevenPlayer-iOS-und-Apple-tvOS/releases/latest/download/GuevenPlayer-tvOS-unsigned.ipa
+- https://github.com/mgueventuerk-sudo/GuevenPlayer-iOS-und-Apple-tvOS/releases/latest/download/GuevenPlayer-tvOS-VLC-unsigned.ipa
