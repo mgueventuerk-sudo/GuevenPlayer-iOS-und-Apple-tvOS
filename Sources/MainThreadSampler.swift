@@ -21,7 +21,7 @@ final class MainThreadSampler: @unchecked Sendable {
     init?() {
         guard Thread.isMainThread else { return nil }
         port = mach_thread_self()
-        let main = pthread_main_thread_np()
+        let main = pthread_self()
         top = UInt(bitPattern: pthread_get_stackaddr_np(main))
         low = top &- UInt(pthread_get_stacksize_np(main))
     }
