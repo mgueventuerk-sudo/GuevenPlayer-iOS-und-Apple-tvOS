@@ -13,14 +13,14 @@
   "hiddenLabel": {},
   "rawError": {},
   "disabledControl": {
+    "Sources/SetupViews.swift": 3,
     "Sources/Setup/PhoneShareViews.swift": 2,
-    "Sources/FavoriteOrder.swift": 2,
-    "Sources/DiscoveryViews.swift": 1,
     "Sources/LibraryViews.swift": 1,
-    "Sources/Player.swift": 1,
+    "Sources/FavoriteOrder.swift": 2,
     "Sources/Components.swift": 1,
     "Sources/LiveViews.swift": 3,
+    "Sources/DiscoveryViews.swift": 1,
     "Sources/SettingsViews.swift": 5,
-    "Sources/SetupViews.swift": 2
+    "Sources/Player.swift": 1
   }
 }
