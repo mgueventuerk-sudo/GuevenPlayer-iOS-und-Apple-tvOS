@@ -73,8 +73,11 @@ struct SettingsView: View {
             Button("Abbrechen", role: .cancel) {}
         }
         .confirmationDialog("Fehlerprotokoll löschen?", isPresented: $confirmClearLog, titleVisibility: .visible) {
+            Button("Erst per QR-Code sichern") { showLog = true }
             Button("Protokoll löschen", role: .destructive) { AppLog.shared.clear(); AppLog.shared.log("App", "Protokoll gelöscht") }
             Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Das Protokoll hilft bei der Fehlersuche. Du kannst es vorher aufs Handy übertragen.")
         }
         .alert("Favoriten prüfen", isPresented: Binding(get: { checkResult != nil }, set: { if !$0 { checkResult = nil } })) {
             Button("OK") { checkResult = nil }
@@ -355,7 +358,7 @@ struct PINSetupView: View {
             Form {
                 SecureField("Neue PIN", text: $pin).keyboardType(.numberPad)
                 SecureField("PIN wiederholen", text: $repeatPIN).keyboardType(.numberPad)
-                if error { Text("PINs stimmen nicht überein oder sind kürzer als 6 Ziffern").foregroundStyle(.red) }
+                if error { Text("PINs stimmen nicht überein oder sind kürzer als 6 Ziffern").foregroundStyle(Brand.errorText) }
                 Text("Die PIN wird als PBKDF2-HMAC-SHA256 mit 100.000 Runden gespeichert.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -393,7 +396,7 @@ struct BackupExportView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Die Datei wird mit PBKDF2 und AES-256-GCM verschlüsselt.")
                     .font(.caption).foregroundStyle(.secondary)
-                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+                if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText) }
             }
             .navigationTitle("Sicherung erstellen")
             .toolbar {
@@ -430,7 +433,7 @@ struct BackupImportView: View {
                 SecureField("Sicherungs-Kennwort", text: $password)
                 Button("Datei wählen") { showPicker = true }.disabled(password.count < 10)
                 if password.count < 10 { Text("Das Kennwort der Sicherung eingeben (mindestens 10 Zeichen), dann die Datei wählen.").font(.caption).foregroundStyle(.secondary) }
-                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+                if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText) }
                 if success { Text("Sicherung wiederhergestellt").foregroundStyle(.green) }
             }
             .navigationTitle("Sicherung wiederherstellen")

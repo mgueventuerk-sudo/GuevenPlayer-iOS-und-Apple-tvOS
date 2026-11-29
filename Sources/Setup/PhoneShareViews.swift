@@ -34,7 +34,7 @@ private final class ShareSession: ObservableObject {
 private struct NoNetworkLabel: View {
     var body: some View {
         Label("Kein Heimnetz gefunden. Verbinde den Fernseher mit WLAN oder LAN und öffne diese Seite erneut.", systemImage: "wifi.slash")
-            .foregroundStyle(.red).multilineTextAlignment(.center)
+            .foregroundStyle(Brand.errorText).multilineTextAlignment(.center)
     }
 }
 

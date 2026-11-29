@@ -13,6 +13,9 @@ struct SetupView: View {
     @State private var allowHTTP = false
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var failCount = 0
+    @State private var showPassword = false
+    @State private var confirmDiscard = false
     @State private var showQRSetup = {
         #if os(tvOS) && DEBUG
         return ProcessInfo.processInfo.environment["UITEST_OPEN"] == "qr"   // nur Screenshot-Test
@@ -52,10 +55,18 @@ struct SetupView: View {
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                        schemeHint(for: serverURL)
                         TextField("Benutzername", text: $username)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField("Passwort", text: $password)
+                        if showPassword {
+                            TextField("Passwort", text: $password)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } else {
+                            SecureField("Passwort", text: $password)
+                        }
+                        Toggle("Passwort anzeigen", isOn: $showPassword)
                     } header: { Text("Xtream Codes") } footer: { Text(verbatim: "Beispiel für die Server-Adresse: http://server:8080") }
                 } else {
                     Section("M3U") {
@@ -63,6 +74,7 @@ struct SetupView: View {
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                        schemeHint(for: m3uURL)
                         TextField("Eigene EPG-Adresse (optional)", text: $epgURL)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
@@ -74,20 +86,24 @@ struct SetupView: View {
                     Toggle("Unsicheres HTTP für diesen Zugang erlauben", isOn: $allowHTTP)
                     if insecureWarning {
                         Label("HTTP überträgt Zugangsdaten unverschlüsselt", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Brand.errorText)
                             .font(.footnote)
                     }
                 } header: { Text("Sicherheit") }
 
                 if let errorMessage {
                     Section {
-                        Text(errorMessage).foregroundStyle(.red)
+                        Text(errorMessage).foregroundStyle(Brand.errorText)
                     }
                 }
             }
             .onChange(of: serverURL) { _, _ in errorMessage = nil }
             .onChange(of: m3uURL) { _, _ in errorMessage = nil }
             .onChange(of: type) { _, _ in errorMessage = nil }
+            .confirmationDialog("Eingaben verwerfen?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Verwerfen", role: .destructive) { dismiss() }
+                Button("Weiter bearbeiten", role: .cancel) {}
+            } message: { Text("Die bereits eingetippten Angaben für diesen Zugang gehen verloren.") }
             .appSheet(isPresented: $showQRSetup) { QRSetupView() }
             .appSheet(isPresented: $showCountryStep) {
                 CountryOnboardingView().environmentObject(store)
@@ -102,7 +118,7 @@ struct SetupView: View {
             #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if !store.accounts.isEmpty { Button("Abbrechen") { dismiss() } }
+                    if !store.accounts.isEmpty { Button("Abbrechen") { cancel() }.disabled(isSaving) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
@@ -122,7 +138,7 @@ struct SetupView: View {
     private var tvHeader: some View {
         HStack {
             if !store.accounts.isEmpty {
-                Button { dismiss() } label: {
+                Button { cancel() } label: {
                     Text("Abbrechen")
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.white)
@@ -193,6 +209,22 @@ struct SetupView: View {
         return missing.isEmpty ? nil : "Es fehlen: " + missing.joined(separator: ", ")
     }
 
+    private var hasInput: Bool {
+        !name.isEmpty || !serverURL.isEmpty || !username.isEmpty || !password.isEmpty || !m3uURL.isEmpty || !epgURL.isEmpty
+    }
+
+    private func cancel() {
+        if hasInput { confirmDiscard = true } else { dismiss() }
+    }
+
+    @ViewBuilder
+    private func schemeHint(for value: String) -> some View {
+        if !value.isEmpty && !value.contains("://") {
+            Text("Ohne Angabe wird http:// (unverschlüsselt) verwendet. Besser mit https:// beginnen.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private var insecureWarning: Bool {
         let raw = type == .xtream ? serverURL : m3uURL
         return raw.lowercased().hasPrefix("http://") && !allowHTTP
@@ -223,7 +255,10 @@ struct SetupView: View {
                 await finishSetup()
             }
         } catch {
-            errorMessage = UserMessage.text(error, "Der Zugang konnte nicht eingerichtet werden")
+            failCount += 1
+            var text = UserMessage.text(error, "Der Zugang konnte nicht eingerichtet werden")
+            if failCount >= 3 { text += " Tipp: Prüfe beim Anbieter Adresse (mit Port), Benutzername und Passwort." }
+            errorMessage = text
         }
     }
 }
@@ -341,19 +376,20 @@ struct AccountManagementView: View {
                         catch { store.lastError = "Der Zugang konnte nicht geladen werden (\(error.localizedDescription)). Prüfe Adresse und Zugangsdaten und versuche es erneut." }
                     }
                 }
-                Button("Löschen", role: .destructive) {
+                Button("Zugang löschen", role: .destructive) {
                     accountToDelete = accountActionTarget
                 }
                 Button("Abbrechen", role: .cancel) {}
             }
         }
-        .confirmationDialog("Zugang löschen?", isPresented: Binding(get: { accountToDelete != nil }, set: { if !$0 { accountToDelete = nil } })) {
-            Button("Löschen", role: .destructive) {
+        .confirmationDialog("Zugang „\(accountToDelete?.name ?? "")“ löschen?", isPresented: Binding(get: { accountToDelete != nil }, set: { if !$0 { accountToDelete = nil } }), titleVisibility: .visible) {
+            Button("Zugang löschen", role: .destructive) {
                 if let accountToDelete { store.deleteAccount(accountToDelete) }
             }
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Zugang und alle importierten Inhalte werden von diesem Gerät entfernt.")
+            let id = accountToDelete?.id
+            Text("Der Zugang, seine importierten Inhalte (\(store.channels.filter { $0.accountID == id }.count.formatted()) Sender, \(store.movies.filter { $0.accountID == id }.count.formatted()) Filme, \(store.series.filter { $0.accountID == id }.count.formatted()) Serien) und die gespeicherten Zugangsdaten werden von diesem Gerät entfernt. Mit neuen Zugangsdaten lässt sich alles wieder laden.")
         }
     }
 }

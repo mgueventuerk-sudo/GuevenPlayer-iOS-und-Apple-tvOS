@@ -96,6 +96,7 @@ struct RootView: View {
     @EnvironmentObject private var playback: PlaybackManager
     @State private var selection: AppTab = RootView.initialSelection()
     @State private var startupDone = false
+    @StateObject private var network = NetworkMonitor()
 
     private static func initialSelection() -> AppTab {
         #if os(tvOS)
@@ -152,19 +153,7 @@ struct RootView: View {
                     #endif
                     tab(.more) { NavigationStack { MoreView().rootBack() } }
                 }
-                .overlay(alignment: .bottom) {
-                    if store.isImporting {
-                        HStack(spacing: 12) {
-                            ProgressView().accessibilityLabel("Inhalte werden aktualisiert")
-                            Text(store.importMessage.isEmpty ? "Inhalte werden aktualisiert …" : store.importMessage).lineLimit(1)
-                        }
-                        .font(.footnote)
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.bottom, 24)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
+                .overlay(alignment: .bottom) { StatusStack(network: network) }
                 .environment(\.rootBack, selection == .home ? nil : { selection = .home })
                 #if os(tvOS)
                 .toggleStyle(GuevenToggleStyle())
@@ -176,13 +165,14 @@ struct RootView: View {
                 .id(store.settings.hideGuide ? "tabs-without-guide" : "tabs-with-guide")
                 .largeTextIfEnabled(store.settings.largeText)
                 .environment(\.guevenReduceEffects, store.settings.reducedEffects)
-                .alert("Hinweis", isPresented: Binding(
-                    get: { store.lastError != nil },
-                    set: { if !$0 { store.lastError = nil } }
-                )) {
-                    Button("Verstanden") { store.lastError = nil }
-                } message: {
-                    Text(store.lastError ?? "")
+                .onChange(of: store.lastError) { _, message in
+                    guard let message else { return }
+                    store.lastError = nil
+                    if store.loadFailure != nil {
+                        store.showNotice(message, kind: .error, actionTitle: "Erneut versuchen") { Task { await store.refreshActiveAccount() } }
+                    } else {
+                        store.showNotice(message, kind: .error)
+                    }
                 }
                 .task(id: store.isLibraryLoaded) {
                     guard store.isLibraryLoaded else { return }

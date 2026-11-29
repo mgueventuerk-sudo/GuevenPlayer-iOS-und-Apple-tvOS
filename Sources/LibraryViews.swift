@@ -712,7 +712,7 @@ struct SeriesDetailView: View {
                 if isLoading {
                     HStack { ProgressView(); Text("Folgen werden geladen…") }.padding(.horizontal)
                 }
-                if let errorMessage { Text(errorMessage).foregroundStyle(.red).padding(.horizontal) }
+                if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText).padding(.horizontal) }
                 seasonPicker
                 episodeList
                 CastRow(title: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year, isSeries: true)

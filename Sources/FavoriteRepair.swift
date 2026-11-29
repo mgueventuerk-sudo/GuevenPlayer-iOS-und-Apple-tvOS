@@ -67,9 +67,16 @@ extension AppStore {
 
     func discardOrphan(_ orphan: OrphanFavorite) {
         guard favoriteKeys.contains(orphan.id), !channels.contains(where: { $0.id == orphan.id }) else { return }
+        let oldMeta = UserDefaults.standard.object(forKey: metaKey(orphan.id))
         favoriteKeys.remove(orphan.id)
         UserDefaults.standard.removeObject(forKey: metaKey(orphan.id))
         save([.favorites])
+        showNotice("Favorit entfernt.", kind: .success, actionTitle: "Rückgängig") { [weak self] in
+            guard let self else { return }
+            self.favoriteKeys.insert(orphan.id)
+            if let oldMeta { UserDefaults.standard.set(oldMeta, forKey: self.metaKey(orphan.id)) }
+            self.save([.favorites])
+        }
     }
 }
 

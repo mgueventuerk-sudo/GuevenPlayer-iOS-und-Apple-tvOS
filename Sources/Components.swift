@@ -154,6 +154,10 @@ enum Studio {
 enum Brand {
     static let yellow = Color(red: 1.0, green: 0.74, blue: 0.05)
     static let red = Color(red: 0.86, green: 0.08, blue: 0.14)
+    /// Fehlertext mit mindestens 4,5 : 1 Kontrast (das kräftige Rot ist nur für Flächen und Symbole).
+    static let errorText = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark ? UIColor(red: 1.0, green: 0.42, blue: 0.42, alpha: 1) : UIColor(red: 0.70, green: 0.06, blue: 0.10, alpha: 1)
+    })
     static let background = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark ? UIColor(red: 0.039, green: 0.047, blue: 0.071, alpha: 1) : UIColor(red: 0.94, green: 0.95, blue: 0.98, alpha: 1)
     })
@@ -981,12 +985,21 @@ struct ListStatusBar: View {
     let total: Int
     @State private var showCountries = false
 
+    private var staleDays: Int? {
+        guard let updated = store.activeAccount?.lastUpdated else { return nil }
+        return Calendar.current.dateComponents([.day], from: updated, to: Date()).day
+    }
+
     var body: some View {
         let hidden = store.settings.hiddenCountries.count
         HStack(spacing: 18) {
             Text(shown == total ? "\(total.formatted()) Einträge" : "\(shown.formatted()) von \(total.formatted())")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
+            if let days = staleDays, days >= 7 {
+                Button("Stand vor \(days) Tagen · Aktualisieren") { Task { await store.refreshActiveAccount() } }
+                    .font(.footnote)
+            }
             if hidden > 0 {
                 Button("\(hidden) \(hidden == 1 ? "Land" : "Länder") ausgeblendet · Ändern") { showCountries = true }
                     .font(.footnote)

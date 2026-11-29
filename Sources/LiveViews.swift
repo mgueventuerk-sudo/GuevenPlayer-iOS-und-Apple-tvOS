@@ -988,7 +988,7 @@ struct CategoryUnlockView: View {
                     .frame(maxWidth: 240)
                 if lockSeconds > 0 {
                     Text("Zu viele Versuche. Erneut in \(lockSeconds) s.").font(.caption).foregroundStyle(.orange)
-                } else if failed { Text("PIN ist falsch").foregroundStyle(.red) }
+                } else if failed { Text("PIN ist falsch").foregroundStyle(Brand.errorText) }
                 Button("Entsperren") {
                     now = Date()
                     if store.unlock(with: pin) {

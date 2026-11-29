@@ -130,7 +130,7 @@ struct QRSetupView: View {
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
             } else if failed {
                 Label("Kein Heimnetz gefunden. Verbinde den Fernseher mit WLAN oder LAN und öffne diese Seite erneut.", systemImage: "wifi.slash")
-                    .foregroundStyle(.red).multilineTextAlignment(.center)
+                    .foregroundStyle(Brand.errorText).multilineTextAlignment(.center)
             } else {
                 ProgressView("Starte Einrichtung …")
             }

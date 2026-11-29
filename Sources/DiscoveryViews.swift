@@ -378,8 +378,8 @@ struct RecordingsView: View {
         }
         .navigationTitle("Aufnahmen")
         .tvHideNavigationBar()
-        .confirmationDialog("Aufnahme löschen?", isPresented: Binding(get: { recordingToDelete != nil }, set: { if !$0 { recordingToDelete = nil } }), titleVisibility: .visible) {
-            Button("Löschen", role: .destructive) { if let r = recordingToDelete { store.deleteRecording(r) }; recordingToDelete = nil }
+        .confirmationDialog("„\(recordingToDelete?.title ?? "")“ löschen?", isPresented: Binding(get: { recordingToDelete != nil }, set: { if !$0 { recordingToDelete = nil } }), titleVisibility: .visible) {
+            Button("Aufnahme löschen", role: .destructive) { if let r = recordingToDelete { store.deleteRecording(r) }; recordingToDelete = nil }
             Button("Abbrechen", role: .cancel) { recordingToDelete = nil }
         } message: { Text("Die Datei wird vom Gerät entfernt.") }
         .confirmationDialog("Aufnahme abbrechen?", isPresented: Binding(get: { recordingToCancel != nil }, set: { if !$0 { recordingToCancel = nil } }), titleVisibility: .visible) {

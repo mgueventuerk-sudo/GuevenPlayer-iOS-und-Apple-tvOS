@@ -317,6 +317,7 @@ final class AppStore: ObservableObject {
         didSet { if isImporting != oldValue { AppLog.shared.log("Import", isImporting ? "läuft" : "beendet") } }
     }
     @Published var importMessage = ""
+    @Published var notice: AppNotice?
     @Published var lastError: String? {
         didSet { if let lastError, lastError != oldValue { AppLog.shared.log("Fehler", lastError) } }
     }
@@ -771,6 +772,7 @@ final class AppStore: ObservableObject {
     }
 
     func deleteAccount(_ account: PlaylistAccount) {
+        let removedCounts = (channels.filter { $0.accountID == account.id }.count, movies.filter { $0.accountID == account.id }.count, series.filter { $0.accountID == account.id }.count)
         accounts.removeAll { $0.id == account.id }
         categories.removeAll { $0.accountID == account.id }
         channels.removeAll { $0.accountID == account.id }
@@ -781,6 +783,7 @@ final class AppStore: ObservableObject {
         KeychainStore.delete(account.credentialKey)
         if settings.activePlaylistID == account.id { settings.activePlaylistID = accounts.first?.id }
         save()
+        showNotice("Zugang „\(account.name)“ gelöscht (\(removedCounts.0.formatted()) Sender, \(removedCounts.1.formatted()) Filme, \(removedCounts.2.formatted()) Serien).", kind: .success)
     }
 
     func switchAccount(_ account: PlaylistAccount) {
@@ -790,7 +793,10 @@ final class AppStore: ObservableObject {
 
     func refreshActiveAccount() async {
         guard let account = activeAccount else { return }
-        do { try await refresh(account: account) } catch { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
+        do {
+            try await refresh(account: account)
+            showNotice("„\(account.name)“ ist aktualisiert.", kind: .success)
+        } catch { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
     }
 
     func refreshAllAccounts() async {
@@ -1841,6 +1847,11 @@ final class AppStore: ObservableObject {
     }
 
     func deleteReminder(_ reminder: ReminderItem) {
+        defer {
+            showNotice("Erinnerung „\(reminder.title)“ gelöscht.", kind: .success, actionTitle: "Rückgängig") { [weak self] in
+                Task { await self?.scheduleReminder(title: reminder.title, channelID: reminder.channelID, date: reminder.fireDate) }
+            }
+        }
         #if os(iOS)
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [reminder.id.uuidString])
         #endif
