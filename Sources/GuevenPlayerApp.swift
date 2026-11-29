@@ -207,6 +207,7 @@ struct RootView: View {
             #endif
             .tabItem { Label(item.rawValue, systemImage: icon(item)) }
             .tag(item)
+            .onAppear { AppLog.shared.log("Ansicht", "erscheint: \(item.rawValue)") }
     }
 
     private func icon(_ tab: AppTab) -> String {

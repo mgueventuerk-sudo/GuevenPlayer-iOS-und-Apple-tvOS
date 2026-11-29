@@ -61,6 +61,18 @@ final class AppLog: @unchecked Sendable {
         queue.async { self.append(line) }
     }
 
+    /// Misst einen Block und schreibt Anfang und Ende ins Protokoll. Bleibt das Ende aus, hängt der Block (Anfang steht trotzdem da).
+    /// Anfang wird synchron geschrieben, damit er auch bei einem Kill durch das System vorhanden ist.
+    @discardableResult
+    func timed<T>(_ name: String, _ body: () -> T) -> T {
+        let thread = Thread.isMainThread ? "Hauptthread" : "Hintergrund"
+        queue.sync { self.append(Self.stamp() + "  [Start]  \(name) (\(thread))\n") }
+        let started = Date()
+        let result = body()
+        log("Ende", "\(name) nach \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+        return result
+    }
+
     func error(_ tag: String, _ message: String, _ error: Error) {
         log(tag, "\(message): \(type(of: error)): \(error.localizedDescription)")
     }

@@ -548,40 +548,46 @@ final class AppStore: ObservableObject {
 
     var visibleChannels: [Channel] {
         if let visibleChannelsCache { return visibleChannelsCache }
-        let result = DerivedLibraryComputer.visibleChannels(
-            channels: channels,
-            categories: categories,
-            settings: settings,
-            activeAccount: activeAccount,
-            unlockedCategoryIDs: unlockedCategoryIDs,
-            favoriteKeys: favoriteKeys
-        )
+        let result = AppLog.shared.timed("visibleChannels ohne Zwischenspeicher berechnet") {
+            DerivedLibraryComputer.visibleChannels(
+                channels: channels,
+                categories: categories,
+                settings: settings,
+                activeAccount: activeAccount,
+                unlockedCategoryIDs: unlockedCategoryIDs,
+                favoriteKeys: favoriteKeys
+            )
+        }
         visibleChannelsCache = result
         return result
     }
 
     var visibleMovies: [Movie] {
         if let visibleMoviesCache { return visibleMoviesCache }
-        let result = DerivedLibraryComputer.visibleMovies(
-            movies: movies,
-            categories: categories,
-            settings: settings,
-            activeAccount: activeAccount,
-            unlockedCategoryIDs: unlockedCategoryIDs
-        )
+        let result = AppLog.shared.timed("visibleMovies ohne Zwischenspeicher berechnet") {
+            DerivedLibraryComputer.visibleMovies(
+                movies: movies,
+                categories: categories,
+                settings: settings,
+                activeAccount: activeAccount,
+                unlockedCategoryIDs: unlockedCategoryIDs
+            )
+        }
         visibleMoviesCache = result
         return result
     }
 
     var visibleSeries: [Series] {
         if let visibleSeriesCache { return visibleSeriesCache }
-        let result = DerivedLibraryComputer.visibleSeries(
-            series: series,
-            categories: categories,
-            settings: settings,
-            activeAccount: activeAccount,
-            unlockedCategoryIDs: unlockedCategoryIDs
-        )
+        let result = AppLog.shared.timed("visibleSeries ohne Zwischenspeicher berechnet") {
+            DerivedLibraryComputer.visibleSeries(
+                series: series,
+                categories: categories,
+                settings: settings,
+                activeAccount: activeAccount,
+                unlockedCategoryIDs: unlockedCategoryIDs
+            )
+        }
         visibleSeriesCache = result
         return result
     }
@@ -594,42 +600,48 @@ final class AppStore: ObservableObject {
 
     var liveCategories: [MediaCategory] {
         if let liveCategoriesCache { return liveCategoriesCache }
-        let result = DerivedLibraryComputer.categories(
-            categories,
-            type: .live,
-            settings: settings,
-            activeAccount: activeAccount,
-            unlockedCategoryIDs: unlockedCategoryIDs,
-            accountCount: accounts.count
-        )
+        let result = AppLog.shared.timed("liveCategories ohne Zwischenspeicher berechnet") {
+            DerivedLibraryComputer.categories(
+                categories,
+                type: .live,
+                settings: settings,
+                activeAccount: activeAccount,
+                unlockedCategoryIDs: unlockedCategoryIDs,
+                accountCount: accounts.count
+            )
+        }
         liveCategoriesCache = result
         return result
     }
 
     var movieCategories: [MediaCategory] {
         if let movieCategoriesCache { return movieCategoriesCache }
-        let result = DerivedLibraryComputer.categories(
-            categories,
-            type: .movie,
-            settings: settings,
-            activeAccount: activeAccount,
-            unlockedCategoryIDs: unlockedCategoryIDs,
-            accountCount: accounts.count
-        )
+        let result = AppLog.shared.timed("movieCategories ohne Zwischenspeicher berechnet") {
+            DerivedLibraryComputer.categories(
+                categories,
+                type: .movie,
+                settings: settings,
+                activeAccount: activeAccount,
+                unlockedCategoryIDs: unlockedCategoryIDs,
+                accountCount: accounts.count
+            )
+        }
         movieCategoriesCache = result
         return result
     }
 
     var seriesCategories: [MediaCategory] {
         if let seriesCategoriesCache { return seriesCategoriesCache }
-        let result = DerivedLibraryComputer.categories(
-            categories,
-            type: .series,
-            settings: settings,
-            activeAccount: activeAccount,
-            unlockedCategoryIDs: unlockedCategoryIDs,
-            accountCount: accounts.count
-        )
+        let result = AppLog.shared.timed("seriesCategories ohne Zwischenspeicher berechnet") {
+            DerivedLibraryComputer.categories(
+                categories,
+                type: .series,
+                settings: settings,
+                activeAccount: activeAccount,
+                unlockedCategoryIDs: unlockedCategoryIDs,
+                accountCount: accounts.count
+            )
+        }
         seriesCategoriesCache = result
         return result
     }

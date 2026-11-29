@@ -67,14 +67,16 @@ struct HomeView: View {
         }
         .task(id: "\(store.epgPrograms.count)-\(store.visibleChannels.count)") {
             // Nicht im body: Der EPG-Abgleich über alle Sender ist teuer.
-            tonight = store.tonightPicks()
-            liveNow = store.liveNowChannels()
+            tonight = AppLog.shared.timed("Home: Heute Abend") { store.tonightPicks() }
+            liveNow = AppLog.shared.timed("Home: Jetzt live") { store.liveNowChannels() }
         }
         .task(id: "\(store.progress.count)-\(store.visibleMovies.count)-\(store.visibleSeries.count)-\(store.visibleChannels.count)") {
-            featured = pickFeatured()
+            featured = AppLog.shared.timed("Home: Hervorgehoben") { pickFeatured() }
         }
         .task(id: store.visibleMovies.count + store.visibleSeries.count) {
+            AppLog.shared.log("Start", "Home: TMDB-Reihen laden")
             let rows = await store.tmdbHomeRows()
+            AppLog.shared.log("Ende", "Home: TMDB-Reihen (\(rows.values.reduce(0) { $0 + $1.count }) Einträge)")
             tmdbRows = rows
             // Der Abgleich mit der Bibliothek ist teuer (Titel zerlegen): einmal abseits des Hauptthreads, nicht in jedem body.
             let recs = Array(rows.values.joined())
