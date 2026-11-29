@@ -55,7 +55,9 @@ final class PlaybackManager: NSObject, ObservableObject {
     var position: TimeInterval { get { progress.position } set { progress.position = newValue } }
     var duration: TimeInterval { get { progress.duration } set { progress.duration = newValue } }
     var buffered: TimeInterval { get { progress.buffered } set { progress.buffered = newValue } }
-    @Published var errorMessage: String?
+    @Published var errorMessage: String? {
+        didSet { if let errorMessage, errorMessage != oldValue { AppLog.shared.log("Player", "Fehler: \(errorMessage)") } }
+    }
     @Published var isBuffering = false
     @Published var recoveryMessage: String?
     @Published var playbackRate: Float = 1.0
@@ -429,6 +431,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func play(_ item: PlaybackItem) {
+        AppLog.shared.log("Player", "Wiedergabe: \(item.title)\(item.isLive ? " (live)" : "") ab \(Int(item.startPosition)) s")
         isPreviewing = false
         player?.isMuted = false
         startPlayback(item)
@@ -900,6 +903,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func stop(clearItem: Bool = true) {
+        AppLog.shared.log("Player", "Stopp (Position \(Int(position)) s)")
         if let current = currentItem, !current.isLive, !skipProgressSaveOnStop {
             store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
         }

@@ -42,7 +42,7 @@ final class AppLog: @unchecked Sendable {
     static let shared = AppLog()
 
     private let queue = DispatchQueue(label: "guevenplayer.log", qos: .utility)
-    private let maxBytes = 256 * 1024
+    private let maxBytes = 4 * 1024 * 1024
     private let reportChars = 60_000
     private let runningKey = "applog.sessionRunning"
     private let fileURL: URL
@@ -70,10 +70,15 @@ final class AppLog: @unchecked Sendable {
     func clear() { queue.async { try? "".write(to: self.fileURL, atomically: true, encoding: .utf8) } }
 
     /// Bericht zum Weiterschicken: Gerät, Version und das Ende des Protokolls (geschwärzt).
-    func report(device: String = AppLog.deviceDescription()) -> String {
+    /// `limit` nil = das ganze Protokoll (QR-Download); die Anzeige in der App nimmt nur das Ende.
+    func report(device: String = AppLog.deviceDescription(), limit: Int? = nil) -> String {
         let text = read()
-        return device + "\n\n" + LogRedactor.redact(String(text.suffix(reportChars)))
+        let part = limit.map { String(text.suffix($0)) } ?? text
+        return device + "\n\n" + LogRedactor.redact(part)
     }
+
+    /// Das Ende für die Anzeige in der App.
+    func displayReport() -> String { report(limit: reportChars) }
 
     /// Absturz oder unerwartetes Ende des letzten Laufs (nur einmal), sonst nil.
     func takeLastProblem() -> String? {
@@ -124,6 +129,35 @@ final class AppLog: @unchecked Sendable {
 
     /// Meldet, wenn der Hauptthread länger als 2 s nicht antwortet (nach 5 s beendet ihn das System).
     func startDiagnostics() {
+        log("App", "Start · \(Self.deviceDescription()) · \(Self.memoryDescription())")
+        #if canImport(UIKit)
+        for (name, text) in [
+            (UIApplication.didBecomeActiveNotification, "aktiv"),
+            (UIApplication.willResignActiveNotification, "wird inaktiv"),
+            (UIApplication.didEnterBackgroundNotification, "im Hintergrund"),
+            (UIApplication.willEnterForegroundNotification, "kommt in den Vordergrund"),
+            (UIApplication.willTerminateNotification, "wird beendet"),
+        ] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                self?.log("App", "\(text) · \(Self.memoryDescription())")
+            }
+        }
+        #endif
+        // Speicherverlauf: alle 5 s prüfen, schreiben bei ≥ 25 MB Änderung oder spätestens nach 60 s.
+        let memoryThread = Thread { [weak self] in
+            var lastMB = -1, lastWrite = Date.distantPast
+            while let self {
+                let now = Self.memoryDescription()
+                let used = Int(now.dropFirst(4).prefix { $0.isNumber }) ?? -1
+                if abs(used - lastMB) >= 25 || Date().timeIntervalSince(lastWrite) >= 60 {
+                    lastMB = used; lastWrite = Date()
+                    self.log("Speicher", now)
+                }
+                Thread.sleep(forTimeInterval: 5)
+            }
+        }
+        memoryThread.qualityOfService = .background
+        memoryThread.start()
         #if canImport(UIKit)
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
             self?.mark("Speicherwarnung")
@@ -236,7 +270,7 @@ struct ErrorLogView: View {
                     #endif
                 }
         }
-        .task { text = AppLog.shared.report() }
+        .task { text = AppLog.shared.displayReport() }
     }
 }
 

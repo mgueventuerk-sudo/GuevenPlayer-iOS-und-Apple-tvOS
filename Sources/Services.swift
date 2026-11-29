@@ -613,7 +613,17 @@ final class XtreamService: @unchecked Sendable {
         if url.isInsecureHTTP && !allowInsecureHTTP {
             throw AppError.network("HTTP ist für diesen Zugang gesperrt – bei Bedarf in den Zugangseinstellungen freigeben")
         }
-        let (data, response) = try await session.data(from: url)
+        let started = Date()
+        let label = "\(url.host ?? "?")\(url.lastPathComponent.isEmpty ? "" : "/" + url.lastPathComponent)"
+        let result: (Data, URLResponse)
+        do {
+            result = try await session.data(from: url)
+        } catch {
+            AppLog.shared.log("Netz", "\(label) fehlgeschlagen nach \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(error.localizedDescription)")
+            throw error
+        }
+        let (data, response) = result
+        AppLog.shared.log("Netz", "\(label) → HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1), \(data.count / 1024) KB, \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
         guard let http = response as? HTTPURLResponse else { throw AppError.network("Keine gültige Serverantwort") }
         if http.statusCode == 401 || http.statusCode == 403 { throw AppError.credentialsRejected }
         guard (200..<300).contains(http.statusCode) else { throw AppError.network("Server antwortet mit HTTP \(http.statusCode)") }

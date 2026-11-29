@@ -304,9 +304,13 @@ final class AppStore: ObservableObject {
     private var lastWatchedDates: [String: Date] = [:]
     @Published var favoriteKeys: Set<String> = []
     @Published var isLibraryLoaded = false
-    @Published var isImporting = false
+    @Published var isImporting = false {
+        didSet { if isImporting != oldValue { AppLog.shared.log("Import", isImporting ? "läuft" : "beendet") } }
+    }
     @Published var importMessage = ""
-    @Published var lastError: String?
+    @Published var lastError: String? {
+        didSet { if let lastError, lastError != oldValue { AppLog.shared.log("Fehler", lastError) } }
+    }
     @Published var showSetup: Bool = false
     @Published var sportEvents: [SportEvent] = []
     @Published var isLoadingSport = false
@@ -345,6 +349,7 @@ final class AppStore: ObservableObject {
 
     private func invalidateDerivedCaches() {
         if holdCacheInvalidation { return }
+        AppLog.shared.log("Listen", "Zwischenspeicher verworfen (Revision \(derivedRevision + 1))")
         derivedRevision += 1
         visibleChannelsCache = nil
         visibleMoviesCache = nil
@@ -366,6 +371,8 @@ final class AppStore: ObservableObject {
         let snapshotUnlocked = unlockedCategoryIDs
         let snapshotFavorites = favoriteKeys
         let accountCount = accounts.count
+        let warmStart = Date()
+        AppLog.shared.log("Listen", "Aufbau startet: \(snapshotChannels.count) Sender, \(snapshotMovies.count) Filme, \(snapshotSeries.count) Serien")
         let warmed = await Task.detached(priority: .userInitiated) {
             let visibleChannels = DerivedLibraryComputer.visibleChannels(
                 channels: snapshotChannels,
@@ -394,7 +401,12 @@ final class AppStore: ObservableObject {
             let series = DerivedLibraryComputer.categories(snapshotCategories, type: .series, settings: snapshotSettings, activeAccount: snapshotAccount, unlockedCategoryIDs: snapshotUnlocked, accountCount: accountCount)
             return (visibleChannels, visibleMovies, visibleSeries, live, movie, series)
         }.value
-        guard revision == derivedRevision else { return }
+        let warmSeconds = String(format: "%.1f", Date().timeIntervalSince(warmStart))
+        guard revision == derivedRevision else {
+            AppLog.shared.log("Listen", "Aufbau nach \(warmSeconds) s verworfen (veraltet)")
+            return
+        }
+        AppLog.shared.log("Listen", "Aufbau fertig nach \(warmSeconds) s: \(warmed.0.count) Sender, \(warmed.1.count) Filme, \(warmed.2.count) Serien sichtbar")
         visibleChannelsCache = warmed.0
         visibleMoviesCache = warmed.1
         visibleSeriesCache = warmed.2
@@ -938,6 +950,8 @@ final class AppStore: ObservableObject {
         let favorites = favoriteKeys
         let hidden = settings.dropHiddenCountriesOnImport ? Set(settings.hiddenCountries) : []
         let accountExisted = accounts.contains { $0.id == accountID }
+        let mergeStart = Date()
+        AppLog.shared.log("Import", "Zusammenführen startet: \(newChannels.count) Sender, \(newMovies.count) Filme, \(newSeries.count) Serien, \(newEpisodes.count) Folgen")
         let merged = await Task.detached(priority: .userInitiated) { () -> (categories: [MediaCategory], channels: [Channel], movies: [Movie], series: [Series], episodes: [Episode]) in
             let oldFavoriteChannels = Set(oldChannels.lazy.filter(\.favorite).map(\.id))
             let oldFavoriteMovies = Set(oldMovies.lazy.filter(\.favorite).map(\.id))
@@ -983,6 +997,7 @@ final class AppStore: ObservableObject {
         if accountExisted && !accounts.contains(where: { $0.id == accountID }) { return }
         // Die abgeleiteten Listen (visibleMovies …) bleiben beim Zuweisen stehen (alter Stand), sonst berechnen die Ansichten
         // sie bei 100 000+ Zeilen auf dem Hauptthread neu (Watchdog-Kill). Der neue Stand wird abseits des Hauptthreads gebaut.
+        AppLog.shared.log("Import", "Zusammenführen fertig nach \(String(format: "%.1f", Date().timeIntervalSince(mergeStart))) s, Zuweisen startet")
         holdCacheInvalidation = true
         categories = categories.filter { $0.accountID != accountID } + merged.categories.filter { $0.accountID == accountID }
         channels = channels.filter { $0.accountID != accountID } + merged.channels.filter { $0.accountID == accountID }
@@ -990,6 +1005,7 @@ final class AppStore: ObservableObject {
         series = series.filter { $0.accountID != accountID } + merged.series.filter { $0.accountID == accountID }
         episodes = episodes.filter { $0.accountID != accountID } + merged.episodes.filter { $0.accountID == accountID }
         holdCacheInvalidation = false
+        AppLog.shared.log("Import", "Zuweisen fertig")
         derivedRevision += 1
         await warmDerivedCaches()
     }
@@ -1994,6 +2010,7 @@ final class AppStore: ObservableObject {
     private func writePersistedFiles() {
         let sections = dirtySections
         dirtySections.removeAll()
+        AppLog.shared.log("Speichern", "Schreiben startet: \(sections.map { "\($0)" }.sorted().joined(separator: ", "))")
         let folder = storageFolder()
         let snapshot = (
             accounts: accounts,
@@ -2030,6 +2047,7 @@ final class AppStore: ObservableObject {
                 if sections.contains(.watchCounts) { try writeJSONFile(snapshot.watchCounts, url: folder.appendingPathComponent("watchCounts.json")) }
                 if sections.contains(.lastWatched) { try writeJSONFile(snapshot.lastWatched, url: folder.appendingPathComponent("lastWatched.json")) }
                 if sections.contains(.favorites) { try writeJSONArrayFile(Array(snapshot.favoriteKeys), url: folder.appendingPathComponent("favorites.json")) }
+                AppLog.shared.log("Speichern", "Schreiben fertig")
             } catch {
                 await MainActor.run {
                     self?.dirtySections.formUnion(sections)

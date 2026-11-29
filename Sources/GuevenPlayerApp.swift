@@ -41,6 +41,7 @@ struct GuevenPlayerApp: App {
                 .crashReportHost()
                 .onChange(of: scenePhase) { _, phase in
                     AppLog.shared.sessionActive(phase == .active)
+                    AppLog.shared.log("App", "Szene → \(phase)")
                     if phase == .background {
                         if store.settings.appLock { store.unlockedUntil = nil }
                         if !store.unlockedCategoryIDs.isEmpty { store.unlockedCategoryIDs = [] }
@@ -155,6 +156,7 @@ struct RootView: View {
                 .toggleStyle(GuevenToggleStyle())
                 #endif
                 .onChange(of: selection) { _, newValue in
+                    AppLog.shared.log("Ansicht", "Tab → \(newValue)")
                     if newValue != .live, playback.isPreviewing { playback.stop() }
                 }
                 .id(store.settings.hideGuide ? "tabs-without-guide" : "tabs-with-guide")

@@ -62,7 +62,7 @@ struct PhoneLogView: View {
     }
 
     private func begin() async {
-        let controller = DeviceShareController(exportLog: { AppLog.shared.report() })
+        let controller = DeviceShareController(exportLog: { AppLog.shared.report(limit: nil) })
         await session.start(path: "/log", controller: controller)
     }
 }
