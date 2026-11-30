@@ -106,7 +106,9 @@ struct RootView: View {
     private static func initialSelection() -> AppTab {
         #if os(tvOS)
         let raw = ProcessInfo.processInfo.environment["UITEST_INITIAL_TAB"] ?? ""
-        return AppTab(rawValue: raw) ?? .home
+        if let tab = AppTab(rawValue: raw) { return tab }
+        // Produktiv startet die App direkt im Live-TV; UI-Tests (-demoData) beginnen weiter auf „Start“.
+        return ProcessInfo.processInfo.arguments.contains("-demoData") ? .home : .live
         #else
         return .home
         #endif
