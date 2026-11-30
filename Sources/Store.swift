@@ -1499,6 +1499,8 @@ final class AppStore: ObservableObject {
         if streamURL.hasPrefix("/") {
             return (URL(fileURLWithPath: streamURL), [:])
         }
+        // Ausweichquellen aus anderen Zugängen („Alle Zugänge“): die Adresse trägt ihren eigenen Zugang (xt://<Zugangs-ID>/…).
+        let accountID = Self.owningAccountID(of: streamURL) ?? accountID
         if streamURL.hasPrefix("xt://") {
             guard let account = accounts.first(where: { $0.id == accountID }),
                   let password = KeychainStore.get(account.credentialKey),
@@ -1516,8 +1518,15 @@ final class AppStore: ObservableObject {
         return (url, channel?.headers ?? [:])
     }
 
+    nonisolated static func owningAccountID(of streamURL: String) -> UUID? {
+        guard streamURL.hasPrefix("xt://") else { return nil }
+        let first = streamURL.dropFirst(5).split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first
+        return first.flatMap { UUID(uuidString: String($0)) }
+    }
+
     /// Warum `playbackURL` nichts liefert – damit die Meldung die Ursache nennt statt „nicht aufgelöst“.
     func playbackURLFailureReason(for streamURL: String, accountID: UUID) -> String {
+        let accountID = Self.owningAccountID(of: streamURL) ?? accountID
         guard let account = accounts.first(where: { $0.id == accountID }) else {
             return "Der Zugang dieses Senders existiert nicht mehr. Aktualisiere die Liste."
         }
@@ -1909,6 +1918,7 @@ final class AppStore: ObservableObject {
     let sourceStats = SourceStats(defaults: .standard)
 
     func refreshConnectionStatuses(force: Bool = false) async {
+        var changed = false
         for account in accounts where account.type == .xtream {
             guard let password = KeychainStore.get(account.credentialKey) else { continue }
             guard connectionBackoff.shouldFetch(account.id, now: Date(), force: force) else { continue }
@@ -1917,13 +1927,16 @@ final class AppStore: ObservableObject {
                 continue
             }
             connectionBackoff.record(account.id, success: true)
-            if let index = accounts.firstIndex(where: { $0.id == account.id }) {
+            if let index = accounts.firstIndex(where: { $0.id == account.id }),
+               accounts[index].activeConnections != status.active || accounts[index].maxConnections != status.max || accounts[index].expiresAt != status.expires {
                 accounts[index].activeConnections = status.active
                 accounts[index].maxConnections = status.max
                 accounts[index].expiresAt = status.expires
+                changed = true
             }
         }
-        save([.accounts])
+        // Nur bei echter Änderung veröffentlichen und speichern (sonst alle 30 s Neuberechnung und Schreibvorgang).
+        if changed { save([.accounts]) }
     }
 
     func refreshSportIfNeeded(force: Bool = false) async {
