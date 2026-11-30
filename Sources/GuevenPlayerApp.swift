@@ -184,7 +184,9 @@ struct RootView: View {
                         store.recoverInterruptedRecordings()
                         store.processDueRecordings()
                         store.processDueReminders()
-                        if store.settings.startWithLastChannel,
+                        if ProcessInfo.processInfo.environment["UITEST_PLAYER"] == "1", let first = store.channels.first {
+                            playback.play(store.playbackItem(for: first))
+                        } else if store.settings.startWithLastChannel,
                            let id = store.settings.lastChannelID,
                            let channel = store.channels.first(where: { $0.id == id }) {
                             playback.play(store.playbackItem(for: channel))

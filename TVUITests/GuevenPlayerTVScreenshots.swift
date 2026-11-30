@@ -37,6 +37,20 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
     }
 
     @MainActor
+    func testPlayerControls() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launchEnvironment["UITEST_PLAYER"] = "1"
+        app.launch()
+        Thread.sleep(forTimeInterval: 4)
+        XCUIRemote.shared.press(.select)
+        shot("player-controls")
+        XCUIRemote.shared.press(.right)
+        shot("player-controls-focus")
+        app.terminate()
+    }
+
+    @MainActor
     func testMovieDetailAndSettings() {
         let app = launch(tab: "Filme")
         XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 10))

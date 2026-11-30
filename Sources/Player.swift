@@ -1470,7 +1470,7 @@ struct PlayerView: View {
             }
             .padding(.horizontal, controlEdge)
             .padding(.top, 28)
-            .background(.linearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 160), alignment: .top)
+            .background(alignment: .top) { LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 160) }
             .tvFocusSection()
             Spacer()
             VStack(alignment: .leading, spacing: 16) {
@@ -1564,7 +1564,7 @@ struct PlayerView: View {
             .padding(.horizontal, controlEdge)
             .padding(.bottom, 44)
             .padding(.top, 90)
-            .background(.linearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .top, endPoint: .bottom))
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .top, endPoint: .bottom))
             .tvFocusSection()
         }
     }
