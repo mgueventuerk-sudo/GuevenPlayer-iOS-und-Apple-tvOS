@@ -219,7 +219,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .switchVariant:
             let variants = [item.streamURL] + item.fallbackStreamURLs
             guard variants.count > 1 else { return false }
-            variantIndex = (variantIndex + 1) % variants.count
+            variantIndex = warmIndex ?? (variantIndex + 1) % variants.count
             reload(item, variant: variantIndex)
             return true
         case .seekToLive:
@@ -271,7 +271,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// Wechselt zur nächsten ungetesteten Quelle. false = keine weitere Quelle (normale Fehlerbehandlung folgt).
     @discardableResult
     private func failOver(reason: String, remember: Bool) -> Bool {
-        guard let item = currentItem, let next = SourceFailover.nextIndex(current: variantIndex, count: 1 + item.fallbackStreamURLs.count) else { return false }
+        guard let item = currentItem, let next = warmIndex ?? SourceFailover.nextIndex(current: variantIndex, count: 1 + item.fallbackStreamURLs.count) else { return false }
         AppLog.shared.log("Player", "Quellenwechsel \(variantIndex + 1) → \(next + 1) (\(reason))")
         if !remember { failoverRemember = false }
         variantIndex = next
@@ -297,7 +297,140 @@ final class PlaybackManager: NSObject, ObservableObject {
         teardownEngineOnly()
         errorMessage = nil
         resetFailoverClock()
+        if adoptStandby(index: variant, item: reloaded) { return }
         start(reloaded)
+    }
+
+    // MARK: Ersatzquelle auf Vorrat (Android StandbyPreloader)
+
+    /// Spielt der Sender, hält ein zweiter, stummer Player dieselbe Quelle aus einem ANDEREN, unbelegten Zugang bereit.
+    /// Fällt die laufende Quelle aus, übernimmt dieser Player ohne Ladezeit (Wächter und Quellenwechsel).
+    private struct Standby {
+        var index: Int
+        var player: AVPlayer
+        var sessionID: String?
+        var ready = false
+        var since = Date()
+        var observer: NSKeyValueObservation?
+    }
+    private var standby: Standby?
+    private var standbyLoading = false
+    private var standbyFailed = Set<Int>()
+    private var standbyRetryAt = Date.distantPast
+
+    /// Index der bereitliegenden Ersatzquelle (nur wenn sie spielbereit ist).
+    private var warmIndex: Int? {
+        guard let standby, standby.ready, standby.index > variantIndex else { return nil }
+        return standby.index
+    }
+
+    private func releaseStandby() {
+        guard let held = standby else { return }
+        held.observer?.invalidate()
+        held.player.pause()
+        held.player.replaceCurrentItem(with: nil)
+        if let id = held.sessionID { LocalHLSProxy.shared.close(id) }
+        standby = nil
+    }
+
+    private func standbyTick() {
+        guard store?.settings.standbyPreload == true, let item = currentItem, item.isLive, !item.fallbackStreamURLs.isEmpty,
+              !isPreviewing, vlcEngine == nil, errorMessage == nil, lastPathSatisfied else {
+            if standby != nil { releaseStandby() }
+            return
+        }
+        let now = Date()
+        if let held = standby {
+            if !held.ready, now.timeIntervalSince(held.since) > 20 {
+                AppLog.shared.log("Player", "Ersatzquelle \(held.index + 1) nicht bereit nach 20 s – verworfen")
+                standbyFailed.insert(held.index)
+                standbyRetryAt = now.addingTimeInterval(20)
+                releaseStandby()
+            }
+            return
+        }
+        guard !standbyLoading, failoverPlayedOnce, isPlaying, !isBuffering, now >= standbyRetryAt, let store else { return }
+        let variants = [item.streamURL] + item.fallbackStreamURLs
+        let currentOwner = AppStore.owningAccountID(of: variants[min(variantIndex, variants.count - 1)]) ?? item.accountID
+        for index in (variantIndex + 1)..<max(variants.count, variantIndex + 1) where !standbyFailed.contains(index) {
+            // Nur ein anderer Zugang mit nachweislich freiem Platz (sonst droht „Zugang belegt“ für die laufende Quelle).
+            guard let owner = AppStore.owningAccountID(of: variants[index]), owner != currentOwner,
+                  let account = store.accounts.first(where: { $0.id == owner }),
+                  account.activeConnections == 0, (account.maxConnections ?? 0) > 0 else { continue }
+            startStandby(index: index, streamURL: variants[index], owner: owner)
+            return
+        }
+        standbyRetryAt = now.addingTimeInterval(20)
+    }
+
+    private func startStandby(index: Int, streamURL: String, owner: UUID) {
+        guard let item = currentItem, let source = store?.playbackURL(for: streamURL, accountID: owner) else {
+            standbyFailed.insert(index)
+            return
+        }
+        standbyLoading = true
+        let generation = playbackGeneration
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.standbyLoading = false }
+            guard let first = StreamPlan.candidates(for: source.url, isLive: true).first else { self.standbyFailed.insert(index); return }
+            var headers = source.headers
+            var sessionID: String?
+            let url: URL
+            switch first {
+            case .direct(let u):
+                url = u
+                if headers["User-Agent"] == nil { headers["User-Agent"] = "GuevenPlayer" }
+            case .repackaged(let u):
+                guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers) else { self.standbyFailed.insert(index); return }
+                sessionID = opened.id
+                url = opened.playlist
+                headers = [:]
+            case .vlc:
+                self.standbyFailed.insert(index)
+                return
+            }
+            guard self.playbackGeneration == generation, self.standby == nil else {
+                if let sessionID { LocalHLSProxy.shared.close(sessionID) }
+                return
+            }
+            let player = self.makeAVPlayer(item, url: url, headers: headers)
+            player.isMuted = true
+            player.play()
+            var held = Standby(index: index, player: player, sessionID: sessionID)
+            held.observer = player.currentItem?.observe(\.status, options: [.new]) { [weak self] playerItem, _ in
+                Task { @MainActor in self?.standbyStatusChanged(playerItem, index: index) }
+            }
+            self.standby = held
+            AppLog.shared.log("Player", "Ersatzquelle wird vorgeladen: Quelle \(index + 1)")
+        }
+    }
+
+    private func standbyStatusChanged(_ playerItem: AVPlayerItem, index: Int) {
+        guard standby?.index == index, standby?.player.currentItem === playerItem else { return }
+        switch playerItem.status {
+        case .readyToPlay:
+            standby?.ready = true
+            AppLog.shared.log("Player", "Ersatzquelle bereit: Quelle \(index + 1)")
+        case .failed:
+            AppLog.shared.log("Player", "Ersatzquelle \(index + 1) fehlgeschlagen: \(playerItem.error?.localizedDescription ?? "?")")
+            standbyFailed.insert(index)
+            standbyRetryAt = Date().addingTimeInterval(20)
+            releaseStandby()
+        default: break
+        }
+    }
+
+    /// Übernimmt die bereitliegende Ersatzquelle als Hauptplayer. false = nichts bereit (kalter Start folgt).
+    private func adoptStandby(index: Int, item: PlaybackItem) -> Bool {
+        guard item.isLive, let held = standby, held.ready, held.index == index else { return false }
+        held.observer?.invalidate()
+        standby = nil
+        proxySessionID = held.sessionID
+        attachEngine(held.player, item: item)
+        if let playerItem = held.player.currentItem { itemStatusChanged(playerItem) }
+        AppLog.shared.log("Player", "Wechsel auf vorgeladene Ersatzquelle \(index + 1) – ohne Ladezeit")
+        return true
     }
 
     // MARK: Quellen und Streaminfo (Android: SourceLabels, StreamInfoPanel)
@@ -497,6 +630,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 if self.supervisorEnabled, self.currentItem != nil { self.supervisor?.onTick(self.healthSnapshot()) }
                 self.failoverTick()
+                self.standbyTick()
             }
         }
         start(item)
@@ -595,7 +729,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         tearDownPlayer()
     }
 
-    private func startEngine(_ item: PlaybackItem, url: URL, headers: [String: String]) {
+    private func makeAVPlayer(_ item: PlaybackItem, url: URL, headers: [String: String]) -> AVPlayer {
         let options = headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
         let asset = AVURLAsset(url: url, options: options)
         let playerItem = AVPlayerItem(asset: asset)
@@ -610,6 +744,12 @@ final class PlaybackManager: NSObject, ObservableObject {
         let player = AVPlayer(playerItem: playerItem)
         player.automaticallyWaitsToMinimizeStalling = true
         player.allowsExternalPlayback = true
+        return player
+    }
+
+    /// Macht einen fertig aufgebauten AVPlayer zum Hauptplayer (Beobachter, Spuren, Start).
+    private func attachEngine(_ player: AVPlayer, item: PlaybackItem) {
+        guard let playerItem = player.currentItem, let asset = playerItem.asset as? AVURLAsset else { return }
         player.isMuted = isPreviewing
         self.player = player
         configureTrackOptions(asset: asset, item: item)
@@ -630,6 +770,10 @@ final class PlaybackManager: NSObject, ObservableObject {
         player.rate = playbackRate
         isPlaying = true
         if supervisorEnabled { supervisor?.onPrepared() }
+    }
+
+    private func startEngine(_ item: PlaybackItem, url: URL, headers: [String: String]) {
+        attachEngine(makeAVPlayer(item, url: url, headers: headers), item: item)
     }
 
     private func startVLC(_ item: PlaybackItem, url: URL, headers: [String: String]) {
@@ -919,6 +1063,9 @@ final class PlaybackManager: NSObject, ObservableObject {
         supervisorTicker?.cancel()
         supervisorTicker = nil
         supervisor?.stop()
+        releaseStandby()
+        standbyFailed.removeAll()
+        standbyRetryAt = .distantPast
         teardownEngineOnly()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         if clearItem { currentItem = nil }

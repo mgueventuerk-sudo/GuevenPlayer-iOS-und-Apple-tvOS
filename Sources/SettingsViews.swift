@@ -206,6 +206,7 @@ Section("Wiedergabe") {
                     Text("Aus").tag("Aus")
                 }
                 Toggle("Wiedergabe-Wächter", isOn: $store.settings.playbackSupervisor)
+                Toggle("Ersatzquelle vorladen (anderer Zugang)", isOn: $store.settings.standbyPreload)
                 Toggle("Nächste Folge automatisch", isOn: $store.settings.autoPlayNext)
                 CompatibleStepper("Intro überspringen nach \(store.settings.introSkipSeconds) s", value: $store.settings.introSkipSeconds, in: 10...180, step: 5)
                 Toggle("Mit zuletzt gesehenem Sender starten", isOn: $store.settings.startWithLastChannel)

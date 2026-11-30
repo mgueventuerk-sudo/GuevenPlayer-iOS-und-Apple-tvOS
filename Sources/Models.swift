@@ -392,6 +392,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var themeMode: ThemeMode = .automatic
     var accent: AccentChoice = .brand
     var playbackSupervisor: Bool = true
+    var standbyPreload: Bool = true
     var groupSort: String = "Automatisch"
     var sportLeagues: [String] = ["soccer", "motorsport", "fighting", "us-sports", "tennis"]
     var onlineExtras: Bool = true
@@ -414,7 +415,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var httpWarningAccepted: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
     }
 
     init() {}
@@ -441,6 +442,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         themeMode = try container.decodeIfPresent(ThemeMode.self, forKey: .themeMode) ?? .automatic
         accent = try container.decodeIfPresent(AccentChoice.self, forKey: .accent) ?? .brand
         playbackSupervisor = try container.decodeIfPresent(Bool.self, forKey: .playbackSupervisor) ?? true
+        standbyPreload = try container.decodeIfPresent(Bool.self, forKey: .standbyPreload) ?? true
         groupSort = try container.decodeIfPresent(String.self, forKey: .groupSort) ?? "Automatisch"
         sportLeagues = try container.decodeIfPresent([String].self, forKey: .sportLeagues) ?? ["soccer", "motorsport", "fighting", "us-sports", "tennis"]
         onlineExtras = try container.decodeIfPresent(Bool.self, forKey: .onlineExtras) ?? true
@@ -482,6 +484,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(themeMode, forKey: .themeMode)
         try container.encode(accent, forKey: .accent)
         try container.encode(playbackSupervisor, forKey: .playbackSupervisor)
+        try container.encode(standbyPreload, forKey: .standbyPreload)
         try container.encode(groupSort, forKey: .groupSort)
         try container.encode(sportLeagues, forKey: .sportLeagues)
         try container.encode(onlineExtras, forKey: .onlineExtras)
