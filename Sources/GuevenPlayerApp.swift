@@ -139,9 +139,9 @@ struct RootView: View {
     var body: some View {
         ZStack {
             #if os(tvOS)
-            Brand.background.ignoresSafeArea()   // Studio: flache Fläche statt Verläufen
+            BrandBackdrop()
             #else
-            Brand.background.ignoresSafeArea()
+            BrandBackdrop()
             #endif
             if !store.isLibraryLoaded {
                 VStack(spacing: 22) {
@@ -265,19 +265,19 @@ struct MoreView: View {
                         .foregroundStyle(.secondary)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 24)], spacing: 24) {
-                    NavigationLink { SearchView() } label: {
+                    NavigationLink { SearchView().detailBack() } label: {
                         TVMoreCard(icon: "magnifyingglass", title: "Suche", subtitle: "Sender, Filme und Serien finden")
                     }
                     .buttonStyle(TVMoreCardButtonStyle())
-                    NavigationLink { SportView() } label: {
+                    NavigationLink { SportView().detailBack() } label: {
                         TVMoreCard(icon: "sportscourt.fill", title: "Sport", subtitle: "Live-Spiele und Sportprogramm")
                     }
                     .buttonStyle(TVMoreCardButtonStyle())
-                    NavigationLink { RecordingsView() } label: {
+                    NavigationLink { RecordingsView().detailBack() } label: {
                         TVMoreCard(icon: "record.circle", title: "Aufnahmen", subtitle: "Geplante und fertige Aufnahmen")
                     }
                     .buttonStyle(TVMoreCardButtonStyle())
-                    NavigationLink { SettingsView() } label: {
+                    NavigationLink { SettingsView().detailBack() } label: {
                         TVMoreCard(icon: "gearshape.fill", title: "Einstellungen", subtitle: "Player, Oberfläche und Filter")
                     }
                     .buttonStyle(TVMoreCardButtonStyle())

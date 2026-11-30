@@ -47,7 +47,7 @@ struct AccentPalette {
         LinearGradient(colors: [primary, secondary], startPoint: .leading, endPoint: .trailing)
     }
 
-    static let brand = AccentPalette(primary: Brand.yellow, secondary: Brand.red)
+    static let brand = AccentPalette(primary: Brand.yellow, secondary: Brand.orange)
 }
 
 struct AccentPaletteKey: EnvironmentKey {
@@ -147,29 +147,42 @@ extension Font {
 
 /// Studio-Designsystem: feste Flächen, klare Rundung, ein Akzent (Gelb). Gemeinsame Werte für alle Ansichten.
 enum Studio {
-    static let radius: CGFloat = 14
+    static let radius: CGFloat = 22
     static let panelPadding: CGFloat = 16
 }
 
 enum Brand {
-    static let yellow = Color(red: 1.0, green: 0.74, blue: 0.05)
+    static let yellow = Color(red: 1.0, green: 0.784, blue: 0.239)   // Gold #FFC83D
+    static let orange = Color(red: 1.0, green: 0.624, blue: 0.263)   // #FF9F43
     static let red = Color(red: 0.86, green: 0.08, blue: 0.14)
     /// Fehlertext mit mindestens 4,5 : 1 Kontrast (das kräftige Rot ist nur für Flächen und Symbole).
     static let errorText = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark ? UIColor(red: 1.0, green: 0.42, blue: 0.42, alpha: 1) : UIColor(red: 0.70, green: 0.06, blue: 0.10, alpha: 1)
     })
     static let background = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark ? UIColor(red: 0.039, green: 0.047, blue: 0.071, alpha: 1) : UIColor(red: 0.94, green: 0.95, blue: 0.98, alpha: 1)
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.031, green: 0.039, blue: 0.071, alpha: 1) : UIColor(red: 0.94, green: 0.95, blue: 0.98, alpha: 1)
     })
     static let panel = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark ? UIColor(red: 0.082, green: 0.098, blue: 0.145, alpha: 1) : UIColor(red: 0.98, green: 0.985, blue: 1.0, alpha: 1)
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.098, green: 0.110, blue: 0.165, alpha: 1) : UIColor(red: 0.98, green: 0.985, blue: 1.0, alpha: 1)
     })
     static let panelLight = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark ? UIColor(red: 0.145, green: 0.173, blue: 0.267, alpha: 1) : UIColor(red: 0.88, green: 0.90, blue: 0.95, alpha: 1)
+        trait.userInterfaceStyle == .dark ? UIColor(red: 0.160, green: 0.176, blue: 0.250, alpha: 1) : UIColor(red: 0.88, green: 0.90, blue: 0.95, alpha: 1)
     })
 
     static var accent: LinearGradient {
-        LinearGradient(colors: [yellow, red], startPoint: .leading, endPoint: .trailing)
+        LinearGradient(colors: [Color(red: 1.0, green: 0.831, blue: 0.353), orange], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+/// Stil „Glas & Verlauf“: violetter und blauer Schein auf dunklem Grund.
+struct BrandBackdrop: View {
+    var body: some View {
+        ZStack {
+            Brand.background
+            RadialGradient(colors: [Color(red: 0.165, green: 0.106, blue: 0.353).opacity(0.8), .clear], center: .topTrailing, startRadius: 0, endRadius: 900)
+            RadialGradient(colors: [Color(red: 0.043, green: 0.227, blue: 0.353).opacity(0.7), .clear], center: .bottomLeading, startRadius: 0, endRadius: 700)
+        }
+        .ignoresSafeArea()
     }
 }
 
@@ -197,7 +210,7 @@ struct GuevenCardButtonStyle: ButtonStyle {
             .scaleEffect((isFocused ? 1.04 : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
             .overlay {
                 RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
-                    .stroke(Brand.yellow, lineWidth: isFocused ? 5 : 0)
+                    .stroke(Color.white, lineWidth: isFocused ? 4 : 0)
             }
             .shadow(color: .black.opacity(isFocused ? 0.5 : 0), radius: isFocused ? 20 : 0, y: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)
@@ -493,7 +506,7 @@ struct PinGate: View {
 
     var body: some View {
         ZStack {
-            Brand.background.ignoresSafeArea()
+            BrandBackdrop()
             VStack(spacing: 22) {
                 Image(systemName: "lock.shield.fill")
                     .font(.system(size: 54))
@@ -588,7 +601,7 @@ struct TVPreviewButtonStyle: ButtonStyle {
             .clipShape(RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
-                    .stroke(isFocused ? Brand.yellow : Color.clear, lineWidth: 5)
+                    .stroke(isFocused ? Color.white : Color.clear, lineWidth: 4)
             }
             .scaleEffect(isFocused ? 1.025 : 1)
             .shadow(color: .black.opacity(isFocused ? 0.45 : 0.22), radius: isFocused ? 22 : 10, y: 8)
@@ -936,7 +949,21 @@ private struct RootBackModifier: ViewModifier {
     }
 }
 
+private struct DetailBackModifier: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        #if os(tvOS)
+        // Das Handler im TabView sitzt über allen Ansichten; ohne dies würde Zurück in Detailansichten zu Start springen.
+        content.onExitCommand { dismiss() }
+        #else
+        content
+        #endif
+    }
+}
+
 extension View {
+    /// Auf jede per NavigationLink/navigationDestination geöffnete Ansicht setzen: Zurück = eine Ebene zurück.
+    func detailBack() -> some View { modifier(DetailBackModifier()) }
     /// Auf die Wurzel jedes Tabs setzen (innerhalb des NavigationStack), nie auf Detailansichten.
     func rootBack() -> some View { modifier(RootBackModifier()) }
 }
@@ -953,7 +980,7 @@ extension View {
                 .onAppear { AppLog.shared.log("Ansicht", "Fenster geöffnet: \(Content.self)") }
                 .onDisappear { AppLog.shared.log("Ansicht", "Fenster geschlossen: \(Content.self)") }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)   // sonst deckt der Hintergrund nur den Inhalt, und die Seite darunter scheint durch
-                .background(Brand.background.ignoresSafeArea())
+                .background(BrandBackdrop())
                 .toggleStyle(GuevenToggleStyle())
         }
         #else
@@ -968,7 +995,7 @@ extension View {
                 .onAppear { AppLog.shared.log("Ansicht", "Fenster geöffnet: \(Content.self)") }
                 .onDisappear { AppLog.shared.log("Ansicht", "Fenster geschlossen: \(Content.self)") }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Brand.background.ignoresSafeArea())
+                .background(BrandBackdrop())
                 .toggleStyle(GuevenToggleStyle())
         }
         #else

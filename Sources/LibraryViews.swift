@@ -84,7 +84,7 @@ struct MoviesView: View {
                             if index >= displayedMovies.count - 12, visibleLimit < filtered.count { visibleLimit += 120 }
                         }
                     #else
-                    NavigationLink { MovieDetailView(movie: movie) } label: { MovieCard(movie: movie) }
+                    NavigationLink { MovieDetailView(movie: movie).detailBack() } label: { MovieCard(movie: movie) }
                         .buttonStyle(GuevenCardButtonStyle())
                     #endif
                 }
@@ -96,7 +96,7 @@ struct MoviesView: View {
             await ImageCache.shared.prefetch(filtered.prefix(24).compactMap(\.posterURL), maxPixelSize: 500)
         }
         #if os(tvOS)
-        .navigationDestination(item: $selectedMovie) { movie in MovieDetailView(movie: movie) }
+        .navigationDestination(item: $selectedMovie) { movie in MovieDetailView(movie: movie).detailBack() }
         #endif
         #if os(tvOS)
         .safeAreaInset(edge: .top) {
@@ -545,7 +545,7 @@ struct SeriesView: View {
             await ImageCache.shared.prefetch(filtered.prefix(24).compactMap(\.posterURL), maxPixelSize: 500)
         }
         #if os(tvOS)
-        .navigationDestination(item: $selectedSeries) { series in SeriesDetailView(series: series) }
+        .navigationDestination(item: $selectedSeries) { series in SeriesDetailView(series: series).detailBack() }
         #endif
         #if os(tvOS)
         .safeAreaInset(edge: .top) {

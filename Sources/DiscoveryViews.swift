@@ -95,8 +95,8 @@ struct SearchView: View {
             }
         }
         // Gepusht statt als Vollbild-Cover: Der Player hängt am Wurzel-Cover und erscheint sonst erst nach dem Schließen des Details.
-        .navigationDestination(item: $openedSeries) { series in SeriesDetailView(series: series) }
-        .navigationDestination(item: $openedMovie) { movie in MovieDetailView(movie: movie) }
+        .navigationDestination(item: $openedSeries) { series in SeriesDetailView(series: series).detailBack() }
+        .navigationDestination(item: $openedMovie) { movie in MovieDetailView(movie: movie).detailBack() }
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -191,7 +191,7 @@ struct SportView: View {
             }
         }
         .navigationTitle("Sport")
-        .navigationDestination(isPresented: $showLeagues) { SportLeagueSelectionView() }
+        .navigationDestination(isPresented: $showLeagues) { SportLeagueSelectionView().detailBack() }
         .tvHideNavigationBar()
         .toolbar {
             Button { Task { await store.refreshSportIfNeeded(force: true) } } label: {
