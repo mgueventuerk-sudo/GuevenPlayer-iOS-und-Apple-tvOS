@@ -996,6 +996,9 @@ struct ListStatusBar: View {
             Text(shown == total ? "\(total.formatted()) Einträge" : "\(shown.formatted()) von \(total.formatted())")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
+            Text("Sortiert A–Z")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             if let days = staleDays, days >= 7 {
                 Button("Stand vor \(days) Tagen · Aktualisieren") { Task { await store.refreshActiveAccount() } }
                     .font(.footnote)

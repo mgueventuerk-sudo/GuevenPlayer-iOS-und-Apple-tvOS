@@ -93,6 +93,9 @@ struct HomeView: View {
         .overlay {
             if store.accounts.isEmpty {
                 EmptyState(icon: "tv.badge.wifi", title: "Willkommen bei GuevenPlayer", message: "Richte zuerst einen Xtream- oder M3U-Zugang ein.")
+            } else if store.loadFailure != nil && store.channels.isEmpty {
+                EmptyState(icon: "wifi.exclamationmark", title: "Laden fehlgeschlagen", message: "Die Mediathek konnte nicht geladen werden.",
+                           actionTitle: "Erneut laden") { Task { await store.refreshActiveAccount() } }
             }
         }
     }

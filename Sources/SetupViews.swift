@@ -94,6 +94,7 @@ struct SetupView: View {
                 if let errorMessage {
                     Section {
                         Text(errorMessage).foregroundStyle(Brand.errorText)
+                        Button("Erneut versuchen") { Task { await save() } }
                     }
                 }
             }

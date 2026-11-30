@@ -206,6 +206,9 @@ struct SportView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+            } else if groupedEvents.isEmpty && store.sportLoadFailed {
+                EmptyState(icon: "wifi.exclamationmark", title: "Laden fehlgeschlagen", message: "Die Sport-Daten sind gerade nicht erreichbar. Prüfe die Verbindung.",
+                           actionTitle: "Erneut laden") { Task { await store.refreshSportIfNeeded(force: true) } }
             } else if groupedEvents.isEmpty {
                 EmptyState(icon: "sportscourt", title: "Keine Spiele", message: "Für diesen Zeitraum wurden keine Sport-Events gefunden.",
                            actionTitle: "Ligen wählen") { showLeagues = true }

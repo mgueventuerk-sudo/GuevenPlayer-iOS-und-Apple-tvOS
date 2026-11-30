@@ -561,7 +561,7 @@ struct LiveView: View {
                 Button(other.name) { store.useEpg(of: other, for: channel) }
             }
             if store.hasEpgOverride(channel) {
-                Button("Zurück zur Automatik", role: .destructive) { store.useEpg(of: nil, for: channel) }
+                Button("Zurück zur Automatik", role: .destructive) { store.resetEpg(for: channel) }
             }
         }
         Button("Aufnahme planen") {
@@ -756,7 +756,12 @@ struct GuideView: View {
                 Text(info).font(.callout.weight(.semibold)).foregroundStyle(accent.primary)
             }
             if rows.isEmpty {
+                if store.loadFailure != nil && store.channels.isEmpty {
+                    EmptyState(icon: "wifi.exclamationmark", title: "Laden fehlgeschlagen", message: "Die Mediathek konnte nicht geladen werden.",
+                               actionTitle: "Erneut laden") { Task { await store.refreshActiveAccount() } }
+                } else {
                 EmptyState(icon: "calendar", title: "Kein Guide verfügbar", message: "Keine Sender in dieser Gruppe oder keine EPG-Daten. Lade EPG-Daten über den Zugang oder eine XMLTV-Adresse.")
+                }
             } else {
                 timeHeader
                 ScrollView(.vertical, showsIndicators: false) {

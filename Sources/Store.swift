@@ -848,6 +848,17 @@ final class AppStore: ObservableObject {
         objectWillChange.send()
     }
 
+    /// „Zurück zur Automatik“ mit Rückgängig.
+    func resetEpg(for channel: Channel) {
+        let before = epgOverrides.get(channel.id)
+        useEpg(of: nil, for: channel)
+        guard let before else { return }
+        showNotice("Programmdaten von „\(channel.name)“ wieder automatisch.", kind: .success, actionTitle: "Rückgängig") { [weak self] in
+            self?.epgOverrides.set(channel.id, before)
+            self?.objectWillChange.send()
+        }
+    }
+
     func hasEpgOverride(_ channel: Channel) -> Bool { epgOverrides.get(channel.id) != nil }
 
     /// Andere Sender mit EPG und ähnlichem Namen (zum Wählen der Programmdaten), höchstens 12.
@@ -932,6 +943,7 @@ final class AppStore: ObservableObject {
 
     /// Letzter Ladefehler der Listen (bleibt stehen, bis ein Laden gelingt) – leere Listen zeigen ihn mit „Erneut laden“.
     @Published var loadFailure: String?
+    @Published var sportLoadFailed = false
 
     func refresh(account: PlaylistAccount) async throws {
         do {
@@ -1906,7 +1918,9 @@ final class AppStore: ObservableObject {
         isLoadingSport = true
         defer { isLoadingSport = false }
         let service = sport
-        let rows = await withTimeout(seconds: 12) { await service.fetchEvents() } ?? []
+        let fetched = await withTimeout(seconds: 12) { await service.fetchEvents() }
+        sportLoadFailed = fetched == nil
+        let rows = fetched ?? []
         var filtered = rows.filter { settings.sportLeagues.contains(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
         // Optional: TV-Sender je Spiel von Bzzoiro (eigener Schlüssel); ergänzt, überschreibt keine vorhandene Senderangabe.
         if let key = KeychainStore.get("settings.bzzoiro.apiKey"), !key.isEmpty {
