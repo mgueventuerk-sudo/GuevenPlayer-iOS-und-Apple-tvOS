@@ -1516,6 +1516,21 @@ final class AppStore: ObservableObject {
         return (url, channel?.headers ?? [:])
     }
 
+    /// Warum `playbackURL` nichts liefert – damit die Meldung die Ursache nennt statt „nicht aufgelöst“.
+    func playbackURLFailureReason(for streamURL: String, accountID: UUID) -> String {
+        guard let account = accounts.first(where: { $0.id == accountID }) else {
+            return "Der Zugang dieses Senders existiert nicht mehr. Aktualisiere die Liste."
+        }
+        if streamURL.hasPrefix("xt://"), (KeychainStore.get(account.credentialKey) ?? "").isEmpty {
+            return "Das Passwort für „\(account.name)“ fehlt. Zugang bearbeiten und Passwort neu eingeben."
+        }
+        let revealed = revealCredentials(in: streamURL, username: account.username, password: KeychainStore.get(account.credentialKey) ?? "")
+        if let url = URL(string: revealed), url.isInsecureHTTP, !account.allowInsecureHTTP {
+            return "„\(account.name)“ nutzt HTTP ohne Verschlüsselung. Erlaube das im Zugang, wenn du dem Anbieter vertraust."
+        }
+        return "Die Stream-Adresse von „\(account.name)“ ist ungültig. Liste aktualisieren oder Zugang prüfen."
+    }
+
     private func xtreamResolve(account: PlaylistAccount, password: String, placeholder: String) -> String? {
         xtream.resolveStreamURL(account: account, password: password, placeholder: placeholder)
     }

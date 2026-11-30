@@ -509,7 +509,9 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     private func start(_ item: PlaybackItem) {
         guard let source = store?.playbackURL(for: item.streamURL, accountID: item.accountID) else {
-            errorMessage = "Stream-Adresse konnte nicht aufgelöst werden"
+            let reason = store?.playbackURLFailureReason(for: item.streamURL, accountID: item.accountID) ?? "Stream-Adresse konnte nicht aufgelöst werden"
+            AppLog.shared.log("Player", "Adresse nicht auflösbar: \(reason)")
+            errorMessage = reason
             return
         }
         StreamPlan.vlcAvailable = VLCEngine.isAvailable
