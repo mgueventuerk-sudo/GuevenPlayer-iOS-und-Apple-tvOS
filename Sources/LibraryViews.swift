@@ -237,7 +237,7 @@ struct MovieCard: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                if let year = movie.year { Text(year).foregroundStyle(.secondary) }
+                if let year = movie.year { Text(year).foregroundStyle(Color.dimText) }
                 if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
             }
             .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
@@ -269,12 +269,12 @@ struct TmdbRematchView: View {
                     Button("Suchen") { Task { await search() } }.disabled(query.trimmingCharacters(in: .whitespaces).count < 2 || loading)
                 }
                 if loading { ProgressView().accessibilityLabel("Wird geladen") }
-                if let message { Text(message).foregroundStyle(.secondary) }
+                if let message { Text(message).foregroundStyle(Color.dimText) }
                 ForEach(results) { r in
                     Button { onPick(r); closePanel() } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(r.title + (r.year.map { " (\($0))" } ?? "")).font(.headline)
-                            if let o = r.metadata.overview { Text(o).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                            if let o = r.metadata.overview { Text(o).font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(2) }
                         }
                     }
                 }
@@ -336,10 +336,10 @@ struct MovieDetailView: View {
                         BadgeRow(badges: currentMovie.badges)
                     }
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.dimText)
                     Text(currentMovie.plot?.isEmpty == false ? currentMovie.plot! : "Keine Beschreibung verfügbar.")
                         .font(.body)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.dimText)
                         .lineLimit(8)
                 }
                 .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1000 : .infinity, alignment: .leading)
@@ -388,7 +388,7 @@ struct MovieDetailView: View {
                 if let progress = store.progress[PlaybackProgress.movieKey(movie.id)], progress.fraction > 0.02 {
                     VStack(alignment: .leading) {
                         Text("Fortschritt: \(Int(progress.fraction * 100)) %")
-                            .font(.caption)
+                            .font(.tvSmall)
                         ProgressBar(fraction: progress.fraction)
                     }
                     .padding(.horizontal)
@@ -396,7 +396,7 @@ struct MovieDetailView: View {
                 if let plot = currentMovie.plot, !plot.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Handlung").font(.title3.weight(.bold))
-                        Text(plot).foregroundStyle(.secondary)
+                        Text(plot).foregroundStyle(Color.dimText)
                     }
                     .padding(.horizontal)
                 }
@@ -641,7 +641,7 @@ struct SeriesCard: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                if let year = series.year { Text(year).foregroundStyle(.secondary) }
+                if let year = series.year { Text(year).foregroundStyle(Color.dimText) }
                 if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
             }
             .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
@@ -769,9 +769,9 @@ struct SeriesDetailView: View {
                 if let rating = currentSeries.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
                 BadgeRow(badges: series.badges)
             }
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(Color.dimText)
             if let plot = currentSeries.plot, !plot.isEmpty {
-                Text(plot).font(.body).foregroundStyle(.secondary).lineLimit(6)
+                Text(plot).font(.body).foregroundStyle(Color.dimText).lineLimit(6)
             }
         }
         .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1000 : .infinity, alignment: .leading)
@@ -864,10 +864,10 @@ struct EpisodeRow: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(episode.code).font(.caption.weight(.semibold)).foregroundStyle(accent.primary)
+                    Text(episode.code).font(.tvSmall.weight(.semibold)).foregroundStyle(accent.primary)
                     Text(episode.title).font(.headline).lineLimit(1)
                     if let plot = episode.plot, !plot.isEmpty {
-                        Text(plot).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(plot).font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(2)
                     }
                 }
                 Spacer()

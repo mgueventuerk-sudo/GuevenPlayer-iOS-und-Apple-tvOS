@@ -124,9 +124,9 @@ struct HomeView: View {
         let label = VStack(alignment: .leading, spacing: 6) {
             PosterImage(urlString: rec.posterURL).frame(width: PlatformLayout.posterWidth)
                 .opacity(copy == nil ? 0.55 : 1)
-            Text(rec.title).font(.caption).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
+            Text(rec.title).font(.tvSmall).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
             Text(copy == nil ? "Nicht im Zugang" : (copy?.approximate == true ? "Ähnlicher Titel im Zugang" : "Im Zugang"))
-                .font(.caption2).foregroundStyle(copy == nil ? .secondary : Color.green)
+                .font(.tvTiny).foregroundStyle(copy == nil ? .secondary : Color.green)
         }
         if let movie = copy?.movie {
             Button { playMovie(movie) } label: { label }.buttonStyle(GuevenCardButtonStyle())
@@ -142,9 +142,9 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 ForEach(tonight, id: \.channel.id) { pick in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(pick.start.formatted(date: .omitted, time: .shortened)).font(.caption.weight(.bold)).foregroundStyle(accent.primary)
+                        Text(pick.start.formatted(date: .omitted, time: .shortened)).font(.tvSmall.weight(.bold)).foregroundStyle(accent.primary)
                         ChannelCard(channel: pick.channel) { playChannel(pick.channel) }
-                        Text(pick.title).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                        Text(pick.title).font(.tvSmall).lineLimit(2).foregroundStyle(Color.dimText)
                     }
                     .frame(maxWidth: 260, alignment: .leading)
                 }
@@ -239,7 +239,7 @@ struct HomeView: View {
                 .font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 54 : 30, relativeTo: .largeTitle))
                 .lineLimit(2)
             if let body, !body.isEmpty {
-                Text(body).font(PlatformLayout.posterWidth > 150 ? .title3 : .subheadline).foregroundStyle(.secondary).lineLimit(3)
+                Text(body).font(PlatformLayout.posterWidth > 150 ? .title3 : .subheadline).foregroundStyle(Color.dimText).lineLimit(3)
             }
         }
         .frame(maxWidth: 900, alignment: .leading)
@@ -282,7 +282,7 @@ struct HomeView: View {
 
     private func stat(icon: String, value: Int, label: String) -> some View {
         Label("\(value) \(singularLabel(value, label))", systemImage: icon)
-            .font(.caption.weight(.semibold))
+            .font(.tvSmall.weight(.semibold))
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background(reduceEffects ? AnyShapeStyle(Brand.panel) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
@@ -308,7 +308,7 @@ struct HomeView: View {
                 VStack(alignment: .leading) {
                     PosterImage(urlString: movie.posterURL).frame(width: PlatformLayout.posterWidth)
                     ProgressBar(fraction: progress.fraction)
-                    Text(movie.name).font(.caption).lineLimit(1)
+                    Text(movie.name).font(.tvSmall).lineLimit(1)
                 }
                 .frame(width: PlatformLayout.posterWidth)
             }
@@ -320,7 +320,7 @@ struct HomeView: View {
                 VStack(alignment: .leading) {
                     PosterImage(urlString: episode.imageURL, aspect: 16/9).frame(width: PlatformLayout.episodeCardWidth)
                     ProgressBar(fraction: progress.fraction)
-                    Text("\(episode.code) · \(episode.title)").font(.caption).lineLimit(1)
+                    Text("\(episode.code) · \(episode.title)").font(.tvSmall).lineLimit(1)
                 }
                 .frame(width: PlatformLayout.episodeCardWidth)
             }
@@ -360,7 +360,7 @@ struct HomeView: View {
                     Button { playMovie(movie) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             PosterImage(urlString: movie.posterURL).frame(width: PlatformLayout.posterWidth)
-                            Text(movie.name).font(.caption).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
+                            Text(movie.name).font(.tvSmall).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
                             BadgeRow(badges: movie.badges)
                         }
                     }
@@ -380,7 +380,7 @@ struct HomeView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             PosterImage(urlString: show.posterURL).frame(width: PlatformLayout.posterWidth)
-                            Text(show.name).font(.caption).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
+                            Text(show.name).font(.tvSmall).lineLimit(2).frame(width: PlatformLayout.posterWidth, alignment: .leading)
                             BadgeRow(badges: show.badges)
                         }
                     }
@@ -430,12 +430,12 @@ struct ChannelCard: View {
                 if let now = store.nowNext(for: channel).now {
                     Text(now.title)
                         .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.dimText)
                         .lineLimit(1)
                 } else {
                     Text(store.categoryName(for: channel.categoryID))
                         .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.dimText)
                         .lineLimit(1)
                 }
                 BadgeRow(badges: channel.qualityBadges)

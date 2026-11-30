@@ -162,7 +162,7 @@ struct RootView: View {
                     HStack(spacing: 12) {
                         ProgressView()
                         Text("Mediathek wird geladen…")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.dimText)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -275,7 +275,7 @@ struct MoreView: View {
                         .font(.largeTitle.weight(.bold))
                     Text("Sport, Aufnahmen und Einstellungen")
                         .font(.headline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.dimText)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 24)], spacing: 24) {
                     NavigationLink { SportView().detailBack() } label: {
@@ -330,7 +330,7 @@ private struct TVMoreCard: View {
                     .fixedSize(horizontal: true, vertical: false)
                 Text(subtitle)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.dimText)
                     .lineLimit(2)
                     .minimumScaleFactor(0.82)
             }

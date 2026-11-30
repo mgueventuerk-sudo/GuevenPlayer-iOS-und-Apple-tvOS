@@ -172,7 +172,7 @@ struct LiveView: View {
                 HStack {
                     Text("\(filteredChannels.count) Sender")
                         .font(.headline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.dimText)
                     Spacer()
                     if showSearch {
                         TextField("Sender suchen", text: $searchText)
@@ -325,7 +325,7 @@ struct LiveView: View {
                         } else {
                             Image(systemName: "tv")
                                 .font(.system(size: 52))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.dimText)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -336,8 +336,8 @@ struct LiveView: View {
                                 .font(.headline.weight(.semibold))
                                 .lineLimit(1)
                             Text(player.isPreviewing ? "Vorschau läuft · Auswahl für Vollbild" : "Vorschau wird vorbereitet…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(.tvSmall)
+                                .foregroundStyle(Color.dimText)
                         }
                         Spacer()
                         Image(systemName: "arrow.up.left.and.arrow.down.right.rectangle")
@@ -359,7 +359,7 @@ struct LiveView: View {
             } else {
                 Text("Wähle einen Sender – hier erscheinen die laufende Sendung und was danach kommt.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.dimText)
                     .padding(.horizontal, 8)
             }
         }
@@ -386,20 +386,20 @@ struct LiveView: View {
             HStack(spacing: 14) {
                 Text("\(number)")
                     .font(.headline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.dimText)
                     .frame(width: 48, alignment: .trailing)
                 LogoImage(urlString: channel.logoURL, size: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(channel.name).font(.headline.weight(.bold)).lineLimit(1)
-                        if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.caption) }
+                        if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.tvSmall) }
                     }
                     if let now {
-                        Text(now.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(now.title).font(.subheadline).foregroundStyle(Color.dimText).lineLimit(1)
                         ProgressBar(fraction: Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))
                             .frame(height: 4)
                     } else {
-                        Text("–").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text("–").font(.subheadline).foregroundStyle(Color.dimText).lineLimit(1)
                     }
                 }
                 Spacer()
@@ -602,8 +602,8 @@ struct RecordingScheduleView: View {
                     CompatibleStepper("Start in \(startOffsetMinutes) Minuten", value: $startOffsetMinutes, in: 1...(7 * 24 * 60), step: 5)
                     CompatibleStepper("Dauer: \(durationMinutes) Minuten", value: $durationMinutes, in: 5...360, step: 5)
                     Text("\(startDate.formatted(date: .abbreviated, time: .shortened)) – \(endDate.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.tvSmall)
+                        .foregroundStyle(Color.dimText)
                 }
             }
             .navigationTitle("Aufnahme planen")
@@ -630,20 +630,20 @@ struct ChannelRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(channel.name).font(.headline).lineLimit(1)
-                    if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.caption) }
-                    if channel.hasArchive { Image(systemName: "clock.arrow.circlepath").foregroundStyle(.blue).font(.caption) }
+                    if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.tvSmall) }
+                    if channel.hasArchive { Image(systemName: "clock.arrow.circlepath").foregroundStyle(.blue).font(.tvSmall) }
                 }
                 let nowNext = store.nowNext(for: channel)
                 if let now = nowNext.now {
                     Text(now.title).font(.subheadline).lineLimit(1)
                     ProgressBar(fraction: progress(now))
                     if let next = nowNext.next {
-                        Text("Danach: \(next.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text("Danach: \(next.title)").font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(1)
                     }
                 } else {
                     Text(store.categoryName(for: channel.categoryID))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.tvSmall)
+                        .foregroundStyle(Color.dimText)
                         .lineLimit(1)
                 }
             }
@@ -673,10 +673,10 @@ struct CatchupView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(program.title).font(.headline)
                     Text("\(program.start.formatted(date: .abbreviated, time: .shortened)) – \(program.end.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.tvSmall)
+                        .foregroundStyle(Color.dimText)
                     if let description = program.description {
-                        Text(description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(description).font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(2)
                     }
                 }
             }
@@ -815,13 +815,13 @@ struct GuideView: View {
                 if let f = focusedInfo {
                     Text(f.program.title).font(.title3.weight(.bold)).lineLimit(1)
                     Text("\(f.channel.name) · \(f.program.start.formatted(date: .omitted, time: .shortened))–\(f.program.end.formatted(date: .omitted, time: .shortened))")
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.callout).foregroundStyle(Color.dimText).lineLimit(1)
                     if let d = f.program.description, !d.isEmpty {
-                        Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(d).font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(2)
                     }
                 } else {
                     Text(windowStart.formatted(date: .complete, time: .omitted)).font(.title3.weight(.bold))
-                    Text("Programm wählen für Details").font(.callout).foregroundStyle(.secondary)
+                    Text("Programm wählen für Details").font(.callout).foregroundStyle(Color.dimText)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -884,8 +884,8 @@ struct GuideView: View {
             Color.clear.frame(width: channelWidth + 12, height: 26)
             ForEach(0..<Int(windowHours * 2), id: \.self) { slot in
                 Text(windowStart.addingTimeInterval(Double(slot) * 1800).formatted(date: .omitted, time: .shortened))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.tvSmall.weight(.semibold))
+                    .foregroundStyle(Color.dimText)
                     .frame(width: hourWidth / 2, alignment: .leading)
             }
         }
@@ -894,7 +894,7 @@ struct GuideView: View {
     private func guideRow(_ row: (channel: Channel, programs: [EpgProgram]), number: Int) -> some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
-                Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 30, alignment: .trailing)
+                Text("\(number)").font(.tvSmall.monospacedDigit()).foregroundStyle(Color.dimText).frame(width: 30, alignment: .trailing)
                 LogoImage(urlString: row.channel.logoURL, size: 40)
                 Text(row.channel.name).font(.callout.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
             }
@@ -902,7 +902,7 @@ struct GuideView: View {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 10).fill(Brand.panel.opacity(0.3)).frame(width: timelineWidth, height: rowHeight)
                 if row.programs.isEmpty {
-                    Text("–").font(.caption).foregroundStyle(.secondary).padding(.leading, 14).frame(height: rowHeight)
+                    Text("–").font(.tvSmall).foregroundStyle(Color.dimText).padding(.leading, 14).frame(height: rowHeight)
                 }
                 ForEach(row.programs) { program in
                     programBlock(row.channel, program)
@@ -932,7 +932,7 @@ struct GuideView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(program.title).font(.callout.weight(.semibold)).lineLimit(1)
                 Text("\(program.start.formatted(date: .omitted, time: .shortened))–\(program.end.formatted(date: .omitted, time: .shortened))")
-                    .font(.caption2).opacity(0.75)
+                    .font(.tvTiny).opacity(0.75)
             }
             .foregroundStyle(program.isLive ? Color.white : Color.primary)
             .padding(.horizontal, 10)
@@ -993,7 +993,7 @@ struct CategoryUnlockView: View {
                     .compatibleRoundedTextField()
                     .frame(maxWidth: 240)
                 if lockSeconds > 0 {
-                    Text("Zu viele Versuche. Erneut in \(lockSeconds) s.").font(.caption).foregroundStyle(.orange)
+                    Text("Zu viele Versuche. Erneut in \(lockSeconds) s.").font(.tvSmall).foregroundStyle(.orange)
                 } else if failed { Text("PIN ist falsch").foregroundStyle(Brand.errorText) }
                 Button("Entsperren") {
                     now = Date()
@@ -1042,7 +1042,7 @@ struct MosaicView: View {
                     Spacer()
                     Text("Live-Mosaik").font(.headline)
                     Spacer()
-                    Text("\(selectedIDs.count) Sender").foregroundStyle(.secondary)
+                    Text("\(selectedIDs.count) Sender").foregroundStyle(Color.dimText)
                 }
                 .padding(.horizontal)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -1097,7 +1097,7 @@ struct MosaicChannelTile: View {
                 } else {
                     VStack(spacing: 8) {
                         LogoImage(urlString: channel.logoURL, size: 72)
-                        Text(isAudio ? "Lädt …" : "Ton wählen, um zu starten").font(.caption).foregroundStyle(.secondary)
+                        Text(isAudio ? "Lädt …" : "Ton wählen, um zu starten").font(.tvSmall).foregroundStyle(Color.dimText)
                     }
                 }
             }
@@ -1109,9 +1109,9 @@ struct MosaicChannelTile: View {
                 .allowsHitTesting(false)
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(channel.name).font(.caption.weight(.bold)).lineLimit(1)
+                    Text(channel.name).font(.tvSmall.weight(.bold)).lineLimit(1)
                     if let now = store.nowNext(for: channel).now {
-                        Text(now.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Text(now.title).font(.tvTiny).foregroundStyle(Color.dimText).lineLimit(1)
                     }
                 }
                 Spacer()

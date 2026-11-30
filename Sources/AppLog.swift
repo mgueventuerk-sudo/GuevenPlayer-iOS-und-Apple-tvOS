@@ -315,7 +315,7 @@ struct ErrorLogView: View {
     private var logBody: some View {
         NavigationStack {
             ScrollView {
-                Text(text.isEmpty ? "Das Protokoll ist leer." : text).font(.caption.monospaced()).padding()
+                Text(text.isEmpty ? "Das Protokoll ist leer." : text).font(.tvSmall.monospaced()).padding()
                     #if os(tvOS)
                     .focusable()
                     #endif

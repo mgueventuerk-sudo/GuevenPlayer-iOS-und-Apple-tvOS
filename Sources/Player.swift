@@ -1647,7 +1647,7 @@ struct PlayerView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let recovery = manager.recoveryMessage {
                     Text(recovery)
-                        .font(.caption)
+                        .font(.tvSmall)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(.orange.opacity(0.85), in: Capsule())
@@ -1667,7 +1667,7 @@ struct PlayerView: View {
                     HStack(spacing: 14) {
                         if manager.currentItem?.isLive == true {
                             Text("LIVE")
-                                .font(.caption.weight(.heavy))
+                                .font(.tvSmall.weight(.heavy))
                                 .tracking(2)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
@@ -1675,7 +1675,7 @@ struct PlayerView: View {
                         }
                         if let end = manager.sleepTimerEnd {
                             Label("Schlaf-Timer \(end.formatted(date: .omitted, time: .shortened))", systemImage: "moon.fill")
-                                .font(.caption)
+                                .font(.tvSmall)
                                 .foregroundStyle(.white.opacity(0.82))
                         }
                     }
@@ -1784,7 +1784,7 @@ struct ZapBanner: View {
                         .tint(accent.primary)
                 }
                 if let next = epg.next {
-                    Text("Danach: \(next.title)").font(.headline).foregroundStyle(.secondary).lineLimit(1)
+                    Text("Danach: \(next.title)").font(.headline).foregroundStyle(Color.dimText).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -1837,7 +1837,7 @@ struct PlayerSidePanel: View {
                             let labels = manager.sourceLabels
                             if labels.count < 2 {
                                 Text("Für diesen Titel gibt es nur eine Quelle.")
-                                    .font(.callout).foregroundStyle(.secondary).padding()
+                                    .font(.callout).foregroundStyle(Color.dimText).padding()
                             }
                             ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
                                 Button {
@@ -1859,7 +1859,7 @@ struct PlayerSidePanel: View {
                             let _ = tick
                             ForEach(Array(manager.streamInfoLines().enumerated()), id: \.offset) { _, line in
                                 HStack {
-                                    Text(line.0).foregroundStyle(.secondary)
+                                    Text(line.0).foregroundStyle(Color.dimText)
                                     Spacer()
                                     Text(line.1).fontWeight(.semibold)
                                 }
@@ -1930,7 +1930,7 @@ struct QuickZapPanel: View {
                                             .font(quickFont.weight(.semibold))
                                             .lineLimit(1)
                                         if let now = store.nowNext(for: channel).now {
-                                            Text(now.title).font(quickSubFont).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(now.title).font(quickSubFont).foregroundStyle(Color.dimText).lineLimit(1)
                                         }
                                     }
                                     Spacer()

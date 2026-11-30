@@ -413,7 +413,7 @@ struct EmptyState: View {
             Text(title).font(.title3.weight(.semibold))
             Text(message)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.dimText)
                 .multilineTextAlignment(.center)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
@@ -477,7 +477,7 @@ struct AccountSwitcher: View {
                 #endif
                 if let account = store.activeAccount, let active = account.activeConnections, let max = account.maxConnections {
                     Text("\(active)/\(max)")
-                        .font(.caption.weight(.bold))
+                        .font(.tvSmall.weight(.bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
@@ -528,7 +528,7 @@ struct PinGate: View {
                 if failed { Text("PIN ist falsch").foregroundStyle(.red) }
                 if isTemporarilyLocked, let lockedUntil = store.pinLockedUntil {
                     Text("Zu viele Versuche. Erneut in \(Int(lockedUntil.timeIntervalSince(now).rounded(.up))) s.")
-                        .font(.caption)
+                        .font(.tvSmall)
                         .foregroundStyle(.orange)
                 }
                 Button("Entsperren", action: submit)
@@ -792,14 +792,14 @@ struct CastRow: View {
                                             if let photo = member.photoURL, let url = URL(string: photo) {
                                                 AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
                                             } else {
-                                                Text(String(member.name.prefix(1))).font(.title2.weight(.bold)).foregroundStyle(.secondary)
+                                                Text(String(member.name.prefix(1))).font(.title2.weight(.bold)).foregroundStyle(Color.dimText)
                                             }
                                         }
                                         .frame(width: 84, height: 84)
                                         .clipShape(Circle())
-                                        Text(member.name).font(.caption.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                                        Text(member.name).font(.tvSmall.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
                                         if let character = member.character {
-                                            Text(character).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(character).font(.tvTiny).foregroundStyle(Color.dimText).lineLimit(1)
                                         }
                                     }
                                     .frame(width: 130)
@@ -1031,18 +1031,18 @@ struct ListStatusBar: View {
         let hidden = store.settings.hiddenCountries.count
         HStack(spacing: 18) {
             Text(shown == total ? "\(total.formatted()) Einträge" : "\(shown.formatted()) von \(total.formatted())")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.tvSmall.weight(.semibold))
+                .foregroundStyle(Color.dimText)
             Text("Sortiert A–Z")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.tvSmall)
+                .foregroundStyle(Color.dimText)
             if let days = staleDays, days >= 7 {
                 Button("Stand vor \(days) Tagen · Aktualisieren") { Task { await store.refreshActiveAccount() } }
-                    .font(.footnote)
+                    .font(.tvSmall)
             }
             if hidden > 0 {
                 Button("\(hidden) \(hidden == 1 ? "Land" : "Länder") ausgeblendet · Ändern") { showCountries = true }
-                    .font(.footnote)
+                    .font(.tvSmall)
             }
             Spacer(minLength: 0)
         }
@@ -1072,5 +1072,34 @@ struct ListEmptyView: View {
         } else {
             EmptyState(icon: icon, title: title, message: message, actionTitle: actionTitle, action: action)
         }
+    }
+}
+
+
+/// Lesbare Schriftgrößen für den Blick aus 3 m (tvOS: feste Punktgrößen) und der Zweittext-Ton auf den dunklen Aurora-Flächen.
+extension Font {
+    static var tvSmall: Font {
+        #if os(tvOS)
+        .system(size: 27)
+        #else
+        .caption
+        #endif
+    }
+    static var tvTiny: Font {
+        #if os(tvOS)
+        .system(size: 24)
+        #else
+        .caption2
+        #endif
+    }
+}
+
+extension Color {
+    static var dimText: Color {
+        #if os(tvOS)
+        Color.white.opacity(0.82)
+        #else
+        Color.secondary
+        #endif
     }
 }

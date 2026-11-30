@@ -87,7 +87,7 @@ struct SetupView: View {
                     if insecureWarning {
                         Label("HTTP überträgt Zugangsdaten unverschlüsselt", systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(Brand.errorText)
-                            .font(.footnote)
+                            .font(.tvSmall)
                     }
                 } header: { Text("Sicherheit") }
 
@@ -222,7 +222,7 @@ struct SetupView: View {
     private func schemeHint(for value: String) -> some View {
         if !value.isEmpty && !value.contains("://") {
             Text("Ohne Angabe wird http:// (unverschlüsselt) verwendet. Besser mit https:// beginnen.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.tvSmall).foregroundStyle(.secondary)
         }
     }
 
@@ -322,11 +322,11 @@ struct AccountManagementView: View {
                         Text(account.name).font(.headline)
                         Spacer()
                         if account.id == store.activeAccount?.id {
-                            Text("Aktiv").font(.caption.weight(.bold)).foregroundStyle(.green)
+                            Text("Aktiv").font(.tvSmall.weight(.bold)).foregroundStyle(.green)
                         }
                     }
                     Text("\(account.type.title) · \(account.displayHost)")
-                        .font(.caption)
+                        .font(.tvSmall)
                         .foregroundStyle(.secondary)
                     HStack(spacing: 12) {
                         if let active = account.activeConnections, let max = account.maxConnections {
@@ -336,7 +336,7 @@ struct AccountManagementView: View {
                             Label(updated.formatted(date: .abbreviated, time: .shortened), systemImage: "arrow.clockwise")
                         }
                     }
-                    .font(.caption2)
+                    .font(.tvTiny)
                     .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
                         Button("Aktivieren") { store.switchAccount(account) }

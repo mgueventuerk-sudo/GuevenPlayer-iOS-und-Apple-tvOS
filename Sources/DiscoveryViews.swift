@@ -17,7 +17,7 @@ struct SearchView: View {
         List {
             Section {
                 HStack(spacing: 9) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color.dimText)
                     TextField("Titel, Sender oder Serie", text: $query)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -25,7 +25,7 @@ struct SearchView: View {
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(GuevenCardButtonStyle())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.dimText)
                     }
                     Button { showPhoneTyping = true } label: { Label("Am Handy eingeben", systemImage: "iphone.and.arrow.forward").lineLimit(1) }
                         .buttonStyle(GuevenCardButtonStyle())
@@ -149,8 +149,8 @@ struct SearchHitRow: View {
                         Text(hit.type.title)
                         if let subtitle = hit.subtitle { Text("· \(subtitle)") }
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.tvSmall)
+                    .foregroundStyle(Color.dimText)
                     BadgeRow(badges: hit.badges)
                 }
                 Spacer()
@@ -204,7 +204,7 @@ struct SportView: View {
                     ProgressView()
                     Text("Sportdaten werden geladen…")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.dimText)
                 }
             } else if groupedEvents.isEmpty && store.sportLoadFailed {
                 EmptyState(icon: "wifi.exclamationmark", title: "Laden fehlgeschlagen", message: "Die Sport-Daten sind gerade nicht erreichbar. Prüfe die Verbindung.",
@@ -260,9 +260,9 @@ struct SportEventRow: View {
         } label: {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(event.league).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                Text(event.league).font(.tvSmall.weight(.bold)).foregroundStyle(Color.dimText)
                 Spacer()
-                if event.isLive { Text("LIVE").font(.caption2.weight(.black)).padding(.horizontal, 6).padding(.vertical, 2).background(.red, in: Capsule()) }
+                if event.isLive { Text("LIVE").font(.tvTiny.weight(.black)).padding(.horizontal, 6).padding(.vertical, 2).background(.red, in: Capsule()) }
             }
             HStack {
                 VStack(alignment: .leading) {
@@ -281,8 +281,8 @@ struct SportEventRow: View {
                 Label(event.start.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
                 if let channel = event.channelHint { Label(channel, systemImage: "tv") }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.tvSmall)
+            .foregroundStyle(Color.dimText)
         }
         .padding(.vertical, 4)
         }
@@ -292,12 +292,12 @@ struct SportEventRow: View {
         #endif
         .overlay(alignment: .bottomTrailing) {
             if matches.isEmpty {
-                Text("Kein passender Sender im Zugang").font(.caption2).foregroundStyle(.secondary).padding(4)
+                Text("Kein passender Sender im Zugang").font(.tvTiny).foregroundStyle(Color.dimText).padding(4)
             } else {
                 VStack(alignment: .trailing, spacing: 2) {
-                    Label(scored.first?.channel.name ?? "Sender", systemImage: "play.fill").font(.caption2.weight(.bold))
+                    Label(scored.first?.channel.name ?? "Sender", systemImage: "play.fill").font(.tvTiny.weight(.bold))
                         .foregroundStyle(scored.first?.source.guessed == true ? .orange : .green)
-                    if let source = scored.first?.source { Text(source.label).font(.caption2).foregroundStyle(.secondary) }
+                    if let source = scored.first?.source { Text(source.label).font(.tvTiny).foregroundStyle(Color.dimText) }
                 }
                 .padding(4)
             }
@@ -321,7 +321,7 @@ struct RecordingsView: View {
                         VStack(alignment: .leading) {
                             Text(reminder.title).font(.headline)
                             Text(reminder.fireDate.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.tvSmall).foregroundStyle(Color.dimText)
                             #if os(tvOS)
                             Button("Erinnerung löschen", role: .destructive) { store.deleteReminder(reminder) }
                                 .buttonStyle(.bordered)
@@ -340,14 +340,14 @@ struct RecordingsView: View {
                         HStack {
                             Text(recording.title).font(.headline)
                             Spacer()
-                            Text(recording.state).font(.caption.weight(.bold)).foregroundStyle(.orange)
+                            Text(recording.state).font(.tvSmall.weight(.bold)).foregroundStyle(.orange)
                         }
-                        Text(recording.channelName).font(.caption).foregroundStyle(.secondary)
+                        Text(recording.channelName).font(.tvSmall).foregroundStyle(Color.dimText)
                         Text("\(recording.scheduledStart.formatted(date: .abbreviated, time: .shortened)) – \(recording.scheduledEnd.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.tvTiny).foregroundStyle(Color.dimText)
                         if let error = recording.errorMessage, !error.isEmpty {
                             Text(error)
-                                .font(.caption2)
+                                .font(.tvTiny)
                                 .foregroundStyle(.red)
                                 .lineLimit(2)
                         }

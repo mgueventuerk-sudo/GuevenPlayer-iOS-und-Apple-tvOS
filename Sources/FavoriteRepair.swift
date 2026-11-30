@@ -95,7 +95,7 @@ struct FavoriteRepairView: View {
                     if let suggestion = orphan.suggestion {
                         Button("Mit „\(suggestion.name)“ verknüpfen") { store.linkOrphan(orphan, to: suggestion); reload() }
                     } else {
-                        Text("Kein passender Sender gefunden.").font(.caption).foregroundStyle(.secondary)
+                        Text("Kein passender Sender gefunden.").font(.tvSmall).foregroundStyle(.secondary)
                     }
                     Button("Entfernen", role: .destructive) { store.discardOrphan(orphan); reload() }
                 }

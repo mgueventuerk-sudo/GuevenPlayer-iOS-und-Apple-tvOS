@@ -41,7 +41,7 @@ struct SettingsView: View {
                     Label {
                         VStack(alignment: .leading) {
                             Text(item.label)
-                            Text(status(item)).font(.caption).foregroundStyle(.secondary)
+                            Text(status(item)).font(.tvSmall).foregroundStyle(.secondary)
                         }
                     } icon: { Image(systemName: item.icon) }
                 }
@@ -156,7 +156,7 @@ struct SettingsView: View {
                             .background(page == item ? Color.white.opacity(0.18) : Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.label).font(.headline).lineLimit(1)
-                            Text(status(item)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(status(item)).font(.tvSmall).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
                     }
@@ -228,7 +228,7 @@ Section("Favoriten") {
                 Button(checkProgress ?? "Favoriten prüfen") { runFavoriteCheck() }
                     .disabled(checkProgress != nil || store.activeAccount == nil)
                 Text("Öffnet nacheinander kurz jeden Favoriten-Sender des aktiven Zugangs und prüft, ob der Anbieter Daten liefert. Nichts wird gelöscht.")
-                    .font(.caption)
+                    .font(.tvSmall)
                     .foregroundStyle(.secondary)
             }
             case .sport:
@@ -240,14 +240,14 @@ Section("Sport & Online-Zusatzinfos") {
                 TextField("Trailer-Server (Invidious, https://…)", text: $store.settings.trailerInstanceURL)
                     .autocorrectionDisabled()
                 Text("tvOS hat kein WebKit. Trailer laufen deshalb über einen Invidious-Server deiner Wahl (https) als MP4. Ohne Eintrag gibt es keinen Trailer-Knopf.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.tvSmall).foregroundStyle(.secondary)
                 SecureField("Bzzoiro-Schlüssel (TV-Sender je Spiel)", text: keyBinding("settings.bzzoiro.apiKey"))
                 SecureField("Sportmonks-Schlüssel (Spiele)", text: keyBinding("settings.sportmonks.apiKey"))
                 TextField("Sportmonks-Liga-Kennungen (z. B. 82, 8)", text: $sportmonksLeagues)
                 NavigationLink("Ligen wählen") { SportLeagueSelectionView() }
                 Button("Sport jetzt aktualisieren") { Task { await store.refreshSportIfNeeded(force: true) } }
                     .disabled(!store.settings.onlineExtras)
-                if !store.settings.onlineExtras { Text("Gesperrt, solange „Online-Zusatzinfos“ aus ist.").font(.caption).foregroundStyle(.secondary) }
+                if !store.settings.onlineExtras { Text("Gesperrt, solange „Online-Zusatzinfos“ aus ist.").font(.tvSmall).foregroundStyle(.secondary) }
             }
             case .security:
 Section("Sicherheit & Datenschutz") {
@@ -258,7 +258,7 @@ Section("Sicherheit & Datenschutz") {
                 }
                 Toggle("Ohne Verlauf", isOn: $store.settings.noHistory)
                 Text("Gesperrte Kategorien und PIN wirken nur innerhalb dieser App.")
-                    .font(.caption)
+                    .font(.tvSmall)
                     .foregroundStyle(.secondary)
             }
             case .look:
@@ -281,7 +281,7 @@ Section("Oberfläche") {
                 Button("Sicherung aufs Handy laden") { showPhoneBackup = true }
                 Button("Sicherung vom Handy wiederherstellen") { showPhoneRestore = true }
                 Text("Das Handy holt bzw. liefert die verschlüsselte Datei im selben WLAN; das Kennwort gibst du nur am Fernseher ein.")
-                    .font(.caption)
+                    .font(.tvSmall)
                     .foregroundStyle(.secondary)
             }
             #endif
@@ -290,13 +290,13 @@ Section("Oberfläche") {
                 Button("Verschlüsselte Sicherung erstellen") { showBackup = true }
                 Button("Sicherung wiederherstellen") { showRestore = true }
                 Text("Sicherungen enthalten Zugänge, Zugangsdaten, Einstellungen, Favoriten und Fortschritt – vollständig mit dem Sicherungs-Kennwort verschlüsselt.")
-                    .font(.caption)
+                    .font(.tvSmall)
                     .foregroundStyle(.secondary)
             }
             #endif
 
 Section("Fehlerprotokoll") {
-                Text("Zeigt, was die App zuletzt getan hat – hilfreich bei Abstürzen. Per QR-Code aufs Handy übertragbar.").font(.caption).foregroundStyle(.secondary)
+                Text("Zeigt, was die App zuletzt getan hat – hilfreich bei Abstürzen. Per QR-Code aufs Handy übertragbar.").font(.tvSmall).foregroundStyle(.secondary)
                 Button("Protokoll ansehen") { showLog = true }
                 Button("Protokoll löschen", role: .destructive) { confirmClearLog = true }
             }
@@ -366,7 +366,7 @@ struct PINSetupView: View {
                 SecureField("PIN wiederholen", text: $repeatPIN).keyboardType(.numberPad)
                 if error { Text("PINs stimmen nicht überein oder sind kürzer als 6 Ziffern").foregroundStyle(Brand.errorText) }
                 Text("Die PIN wird als PBKDF2-HMAC-SHA256 mit 100.000 Runden gespeichert.")
-                    .font(.caption)
+                    .font(.tvSmall)
                     .foregroundStyle(.secondary)
             }
             .navigationTitle("PIN einrichten")
@@ -399,9 +399,9 @@ struct BackupExportView: View {
             Form {
                 SecureField("Sicherungs-Kennwort", text: $password)
                 Text("Mindestens 10 Zeichen; ideal ist ein langes, eindeutiges Kennwort.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.tvSmall).foregroundStyle(.secondary)
                 Text("Die Datei wird mit PBKDF2 und AES-256-GCM verschlüsselt.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.tvSmall).foregroundStyle(.secondary)
                 if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText) }
             }
             .navigationTitle("Sicherung erstellen")
@@ -438,7 +438,7 @@ struct BackupImportView: View {
             Form {
                 SecureField("Sicherungs-Kennwort", text: $password)
                 Button("Datei wählen") { showPicker = true }.disabled(password.count < 10)
-                if password.count < 10 { Text("Das Kennwort der Sicherung eingeben (mindestens 10 Zeichen), dann die Datei wählen.").font(.caption).foregroundStyle(.secondary) }
+                if password.count < 10 { Text("Das Kennwort der Sicherung eingeben (mindestens 10 Zeichen), dann die Datei wählen.").font(.tvSmall).foregroundStyle(.secondary) }
                 if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText) }
                 if success { Text("Sicherung wiederhergestellt").foregroundStyle(.green) }
             }
@@ -570,10 +570,10 @@ struct CountryFilterView: View {
         List {
             Section {
                 Text("Ausgeblendete Länder erscheinen weder in Live-TV, Guide, Filmen noch Serien.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.tvSmall).foregroundStyle(.secondary)
                 Toggle("Beim Aktualisieren gar nicht laden (spart Speicher)", isOn: $store.settings.dropHiddenCountriesOnImport)
                 Text("Wieder eingeblendete Inhalte erscheinen erst nach dem nächsten Aktualisieren der Playlist.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.tvSmall).foregroundStyle(.secondary)
             }
             ForEach(countries) { country in
                 Toggle(isOn: Binding(
@@ -584,7 +584,7 @@ struct CountryFilterView: View {
                         Text(country.flag).font(.title)
                         VStack(alignment: .leading) {
                             Text(country.name).font(.headline)
-                            Text(country.code).font(.caption).foregroundStyle(.secondary)
+                            Text(country.code).font(.tvSmall).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -705,7 +705,7 @@ struct DeviationsView: View {
     private func deviation(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.headline)
-            Text(detail).font(.caption).foregroundStyle(.secondary)
+            Text(detail).font(.tvSmall).foregroundStyle(.secondary)
         }
     }
 
@@ -729,7 +729,7 @@ struct CategoryManagementView: View {
                                 Toggle("Mit PIN sperren", isOn: binding(category, \.locked))
                                 Toggle("Ausblenden", isOn: binding(category, \.hidden))
                             }
-                            .font(.caption)
+                            .font(.tvSmall)
                         }
                     }
                 }

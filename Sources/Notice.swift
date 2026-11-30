@@ -84,7 +84,7 @@ struct StatusStack: View {
 
     private func pill<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 12) { content() }
-            .font(.footnote)
+            .font(.tvSmall)
             .padding(.horizontal, 18).padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())
             .accessibilityElement(children: .contain)
