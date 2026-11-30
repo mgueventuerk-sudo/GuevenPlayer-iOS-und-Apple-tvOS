@@ -101,6 +101,7 @@ final class GuevenPlayerTVUITests: XCTestCase {
         remote.press(.down)
         remote.press(.select)
         Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(app.buttons["Abspielen"].exists, "Detail wurde nicht geöffnet (Fokus-Pfad im Test)")
         remote.press(.menu)
         Thread.sleep(forTimeInterval: 1.5)
         XCTAssertEqual(app.state, .runningForeground)
