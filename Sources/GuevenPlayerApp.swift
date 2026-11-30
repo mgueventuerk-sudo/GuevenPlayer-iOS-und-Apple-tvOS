@@ -98,6 +98,7 @@ struct RootView: View {
     @State private var startupDone = false
     /// Nach dem ersten Zurück auf „Start“: kurz scharf, ein zweites Zurück beendet die App (system-Standard).
     @State private var exitArmed = false
+    @StateObject private var navDepth = NavDepth()
     @StateObject private var network = NetworkMonitor()
 
     private static func initialSelection() -> AppTab {
@@ -111,6 +112,7 @@ struct RootView: View {
 
     /// Zurück auf einer Wurzelansicht: erst nach „Start“, dort erst warnen, dann beenden (nil = System beendet die App).
     private var rootBackAction: (() -> Void)? {
+        if navDepth.count > 0 { return nil }
         if selection == .home && exitArmed { return nil }
         return {
             if selection != .home {
@@ -173,6 +175,7 @@ struct RootView: View {
                     tab(.more) { NavigationStack { MoreView().rootBack() } }
                 }
                 .overlay(alignment: .bottom) { StatusStack(network: network) }
+                .environmentObject(navDepth)
                 .environment(\.rootBack, rootBackAction)
                 #if os(tvOS)
                 // Auch wenn der Fokus in der Tab-Leiste liegt (dort greifen die Handler der Inhalte nicht).

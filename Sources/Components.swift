@@ -949,15 +949,18 @@ private struct RootBackModifier: ViewModifier {
     }
 }
 
+/// Zählt geöffnete Detailansichten: Solange eine offen ist, überlässt der Tab-Handler „Zurück“ dem System (eine Ebene zurück).
+@MainActor
+final class NavDepth: ObservableObject {
+    @Published var count = 0
+}
+
 private struct DetailBackModifier: ViewModifier {
-    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var depth: NavDepth
     func body(content: Content) -> some View {
-        #if os(tvOS)
-        // Das Handler im TabView sitzt über allen Ansichten; ohne dies würde Zurück in Detailansichten zu Start springen.
-        content.onExitCommand { dismiss() }
-        #else
         content
-        #endif
+            .onAppear { depth.count += 1 }
+            .onDisappear { depth.count = max(0, depth.count - 1) }
     }
 }
 
