@@ -81,7 +81,7 @@ jobs:
           pod install
       - name: Release-Build mit allen Engines (unsigniert)
         run: |
-          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.32-tvos' }}"
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.33-tvos' }}"
           VER=$(echo "$TAG" | sed -E 's/^v([0-9.]+).*/\1/')
           xcodebuild -workspace GuevenPlayer.xcworkspace -scheme GuevenPlayerTV -configuration Release \
             -sdk appletvos -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
@@ -98,11 +98,11 @@ jobs:
           path: |
             GuevenPlayer-tvOS-unsigned.ipa
             GuevenPlayer-tvOS-unsigned.ipa.sha256
-      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.8.32-tvos)
+      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.8.33-tvos)
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.32-tvos' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.33-tvos' }}
           target_commitish: ${{ github.sha }}
           files: |
             GuevenPlayer-tvOS-unsigned.ipa
