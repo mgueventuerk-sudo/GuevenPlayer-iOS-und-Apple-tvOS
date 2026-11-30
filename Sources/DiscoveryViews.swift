@@ -74,6 +74,8 @@ struct SearchView: View {
                 }
                 ForEach(filteredHits) { hit in
                     SearchHitRow(hit: hit) { open(hit) }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 }
             }
         }
@@ -141,7 +143,7 @@ struct SearchHitRow: View {
                 if hit.type == .live {
                     LogoImage(urlString: hit.imageURL, size: 58)
                 } else {
-                    PosterImage(urlString: hit.imageURL).frame(width: 58)
+                    PosterImage(urlString: hit.imageURL).frame(width: 58, height: 87)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(hit.title).font(.headline).lineLimit(2)
@@ -157,6 +159,10 @@ struct SearchHitRow: View {
                 Image(systemName: hit.type == .series ? "chevron.right" : "play.circle.fill")
                     .foregroundStyle(accent.primary)
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
+            .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
         }
         .buttonStyle(GuevenCardButtonStyle())
     }

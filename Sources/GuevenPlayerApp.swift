@@ -277,7 +277,7 @@ struct MoreView: View {
                         .font(.headline)
                         .foregroundStyle(Color.dimText)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 24)], spacing: 24) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 36, alignment: .top), count: 3), spacing: 36) {
                     NavigationLink { SportView().detailBack() } label: {
                         TVMoreCard(icon: "sportscourt.fill", title: "Sport", subtitle: "Live-Spiele und Sportprogramm")
                     }
@@ -326,8 +326,7 @@ private struct TVMoreCard: View {
                 Text(title)
                     .font(.title3.weight(.bold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .minimumScaleFactor(0.6)
                 Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(Color.dimText)
