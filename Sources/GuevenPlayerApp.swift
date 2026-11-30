@@ -134,6 +134,7 @@ struct RootView: View {
         case guide = "Guide"
         case movies = "Filme"
         case series = "Serien"
+        case search = "Suche"
         case more = "Mehr"
         var id: String { rawValue }
     }
@@ -171,6 +172,8 @@ struct RootView: View {
                     tab(.movies) { MoviesView() }
                     #if os(tvOS)
                     tab(.series) { NavigationStack { SeriesView().rootBack() } }
+                    // Suche direkt neben Filme/Serien: durchsucht Live-TV, Filme und Serien aller Zugänge.
+                    tab(.search) { NavigationStack { SearchView().rootBack() } }
                     #endif
                     tab(.more) { NavigationStack { MoreView().rootBack() } }
                 }
@@ -249,6 +252,7 @@ struct RootView: View {
         case .guide: "calendar"
         case .movies: "film.fill"
         case .series: "tv.inset.filled"
+        case .search: "magnifyingglass"
         case .more: "ellipsis.circle.fill"
         }
     }
@@ -263,15 +267,11 @@ struct MoreView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Mehr")
                         .font(.largeTitle.weight(.bold))
-                    Text("Suche, Sport, Aufnahmen und Einstellungen")
+                    Text("Sport, Aufnahmen und Einstellungen")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 24)], spacing: 24) {
-                    NavigationLink { SearchView().detailBack() } label: {
-                        TVMoreCard(icon: "magnifyingglass", title: "Suche", subtitle: "Sender, Filme und Serien finden")
-                    }
-                    .buttonStyle(TVMoreCardButtonStyle())
                     NavigationLink { SportView().detailBack() } label: {
                         TVMoreCard(icon: "sportscourt.fill", title: "Sport", subtitle: "Live-Spiele und Sportprogramm")
                     }

@@ -28,7 +28,7 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
 
     @MainActor
     func testTabs() {
-        for (index, tab) in ["Start", "Live-TV", "Guide", "Filme", "Serien", "Mehr"].enumerated() {
+        for (index, tab) in ["Start", "Live-TV", "Guide", "Filme", "Serien", "Suche", "Mehr"].enumerated() {
             let app = launch(tab: tab)
             _ = app.wait(for: .runningForeground, timeout: 10)
             shot("\(index + 1)-\(tab)")
@@ -111,7 +111,7 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
 
     @MainActor
     func testMoreSubpages() {
-        for (name, rights) in [("13-Suche", 0), ("14-Sport", 1), ("15-Aufnahmen", 2)] {
+        for (name, rights) in [("14-Sport", 0), ("15-Aufnahmen", 1)] {
             let app = launch(tab: "Mehr")
             _ = app.wait(for: .runningForeground, timeout: 10)
             let remote = XCUIRemote.shared

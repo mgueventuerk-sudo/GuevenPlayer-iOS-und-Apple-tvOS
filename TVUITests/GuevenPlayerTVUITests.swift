@@ -52,7 +52,7 @@ final class GuevenPlayerTVUITests: XCTestCase {
 
     @MainActor
     func testBackFromEveryTabGoesHomeInsteadOfQuitting() {
-        for tab in ["Live-TV", "Guide", "Filme", "Serien", "Mehr"] {
+        for tab in ["Live-TV", "Guide", "Filme", "Serien", "Suche", "Mehr"] {
             let app = launchApp(initialTab: tab)
             _ = app.wait(for: .runningForeground, timeout: 10)
             Thread.sleep(forTimeInterval: 2)
