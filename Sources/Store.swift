@@ -941,7 +941,11 @@ final class AppStore: ObservableObject {
         guard result.moved > 0 else { return }
         var updated = channels
         for i in updated.indices { updated[i].groupKey = result.channels[i].groupKey }
+        holdCacheInvalidation = true
         channels = updated
+        holdCacheInvalidation = false
+        derivedRevision += 1
+        await warmDerivedCaches()
         AppLog.shared.log("Gruppen", "\(result.moved) Quellen gleicher Sender zusammengefasst")
         save([.channels])
     }
