@@ -47,4 +47,64 @@ final class GuevenPlayerTVUITests: XCTestCase {
         let app = launchApp(initialTab: "Serien")
         XCTAssertTrue(app.staticTexts["Demo Serie"].waitForExistence(timeout: 8))
     }
+
+    // MARK: Zurück-Taste (Menü): darf die App nie unerwartet schließen
+
+    @MainActor
+    func testBackFromEveryTabGoesHomeInsteadOfQuitting() {
+        for tab in ["Live-TV", "Guide", "Filme", "Serien", "Mehr"] {
+            let app = launchApp(initialTab: tab)
+            _ = app.wait(for: .runningForeground, timeout: 10)
+            Thread.sleep(forTimeInterval: 2)
+            XCUIRemote.shared.press(.menu)
+            XCTAssertTrue(app.staticTexts["Für dich"].waitForExistence(timeout: 6), "Zurück aus \(tab) führt nicht zu Start")
+            XCTAssertEqual(app.state, .runningForeground, "App beendet bei Zurück aus \(tab)")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testBackWithFocusOnTabBarGoesHome() {
+        let app = launchApp(initialTab: "Live-TV")
+        _ = app.wait(for: .runningForeground, timeout: 10)
+        Thread.sleep(forTimeInterval: 2)
+        XCUIRemote.shared.press(.up)
+        XCUIRemote.shared.press(.up)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.staticTexts["Für dich"].waitForExistence(timeout: 6), "Zurück aus der Tab-Leiste führt nicht zu Start")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    @MainActor
+    func testBackOnHomeAsksFirstThenQuits() {
+        let app = launchApp()
+        XCTAssertTrue(app.staticTexts["Für dich"].waitForExistence(timeout: 8))
+        Thread.sleep(forTimeInterval: 1)
+        XCUIRemote.shared.press(.menu)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(app.state, .runningForeground, "Erstes Zurück auf Start beendet die App")
+        XCTAssertTrue(app.staticTexts["Zum Beenden nochmals Zurück drücken"].exists)
+        XCUIRemote.shared.press(.menu)
+        let gone = NSPredicate(format: "state != %d", XCUIApplication.State.runningForeground.rawValue)
+        expectation(for: gone, evaluatedWith: app)
+        waitForExpectations(timeout: 8)
+    }
+
+    @MainActor
+    func testBackFromMovieDetailReturnsToListNotHome() {
+        let app = launchApp(initialTab: "Filme")
+        XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        let remote = XCUIRemote.shared
+        remote.press(.down)
+        remote.press(.right)
+        remote.press(.down)
+        remote.press(.select)
+        Thread.sleep(forTimeInterval: 2)
+        remote.press(.menu)
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(app.staticTexts["Für dich"].exists, "Detail-Zurück springt zu Start statt zur Liste")
+        XCTAssertTrue(app.staticTexts["Demo Film"].exists)
+    }
 }

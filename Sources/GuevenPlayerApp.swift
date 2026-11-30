@@ -96,6 +96,8 @@ struct RootView: View {
     @EnvironmentObject private var playback: PlaybackManager
     @State private var selection: AppTab = RootView.initialSelection()
     @State private var startupDone = false
+    /// Nach dem ersten Zurück auf „Start“: kurz scharf, ein zweites Zurück beendet die App (system-Standard).
+    @State private var exitArmed = false
     @StateObject private var network = NetworkMonitor()
 
     private static func initialSelection() -> AppTab {
@@ -105,6 +107,23 @@ struct RootView: View {
         #else
         return .home
         #endif
+    }
+
+    /// Zurück auf einer Wurzelansicht: erst nach „Start“, dort erst warnen, dann beenden (nil = System beendet die App).
+    private var rootBackAction: (() -> Void)? {
+        if selection == .home && exitArmed { return nil }
+        return {
+            if selection != .home {
+                selection = .home
+                return
+            }
+            exitArmed = true
+            store.showNotice("Zum Beenden nochmals Zurück drücken", kind: .info)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                exitArmed = false
+            }
+        }
     }
 
     enum AppTab: String, CaseIterable, Identifiable {
@@ -154,7 +173,11 @@ struct RootView: View {
                     tab(.more) { NavigationStack { MoreView().rootBack() } }
                 }
                 .overlay(alignment: .bottom) { StatusStack(network: network) }
-                .environment(\.rootBack, selection == .home ? nil : { selection = .home })
+                .environment(\.rootBack, rootBackAction)
+                #if os(tvOS)
+                // Auch wenn der Fokus in der Tab-Leiste liegt (dort greifen die Handler der Inhalte nicht).
+                .onExitCommand(perform: rootBackAction)
+                #endif
                 #if os(tvOS)
                 .toggleStyle(GuevenToggleStyle())
                 #endif
