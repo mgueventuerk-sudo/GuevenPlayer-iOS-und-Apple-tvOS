@@ -118,7 +118,7 @@ struct RootView: View {
 
     /// Zurück auf einer Wurzelansicht: erst nach „Start“, dort erst warnen, dann beenden (nil = System beendet die App).
     private var rootBackAction: (() -> Void)? {
-        if navDepth.count > 0 { return nil }
+        if navDepth.count > 0 || navDepth.covered.contains(selection.rawValue) { return nil }
         if selection == .home && exitArmed { return nil }
         return {
             if selection != .home {
@@ -170,18 +170,18 @@ struct RootView: View {
                 PinGate()
             } else {
                 TabView(selection: $selection) {
-                    tab(.home) { NavigationStack { HomeView().rootBack() } }
+                    tab(.home) { NavigationStack { HomeView().rootBack("Start") } }
                     tab(.live) { LiveView() }
                     if !store.settings.hideGuide {
-                        tab(.guide) { NavigationStack { GuideView().rootBack() } }
+                        tab(.guide) { NavigationStack { GuideView().rootBack("Guide") } }
                     }
                     tab(.movies) { MoviesView() }
                     #if os(tvOS)
-                    tab(.series) { NavigationStack { SeriesView().rootBack() } }
+                    tab(.series) { NavigationStack { SeriesView().rootBack("Serien") } }
                     // Suche direkt neben Filme/Serien: durchsucht Live-TV, Filme und Serien aller Zugänge.
-                    tab(.search) { NavigationStack { SearchView().rootBack() } }
+                    tab(.search) { NavigationStack { SearchView().rootBack("Suche") } }
                     #endif
-                    tab(.more) { NavigationStack { MoreView().rootBack() } }
+                    tab(.more) { NavigationStack { MoreView().rootBack("Mehr") } }
                 }
                 .overlay(alignment: .bottom) { StatusStack(network: network) }
                 .environmentObject(navDepth)

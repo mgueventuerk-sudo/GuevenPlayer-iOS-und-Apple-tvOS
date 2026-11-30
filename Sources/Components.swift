@@ -947,9 +947,14 @@ extension EnvironmentValues {
 
 private struct RootBackModifier: ViewModifier {
     @Environment(\.rootBack) private var back
+    @EnvironmentObject private var depth: NavDepth
+    let key: String
     func body(content: Content) -> some View {
         #if os(tvOS)
-        content.onExitCommand(perform: back)
+        content
+            .onExitCommand(perform: back)
+            // Meldet, wann die Wurzel von einer (auch system-)gepushten Seite verdeckt ist.
+            .background(CoverProbe(key: key, depth: depth))
         #else
         content
         #endif
@@ -960,7 +965,34 @@ private struct RootBackModifier: ViewModifier {
 @MainActor
 final class NavDepth: ObservableObject {
     @Published var count = 0
+    /// Tab-Schlüssel, deren Wurzelansicht gerade von einer gepushten Seite verdeckt ist (z. B. Picker in Einstellungen).
+    @Published var covered: Set<String> = []
 }
+
+#if os(tvOS)
+private struct CoverProbe: UIViewControllerRepresentable {
+    let key: String
+    let depth: NavDepth
+    final class Probe: UIViewController {
+        var key = ""
+        weak var depth: NavDepth?
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            let k = key
+            Task { @MainActor [weak depth] in depth?.covered.insert(k) }
+        }
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            let k = key
+            Task { @MainActor [weak depth] in depth?.covered.remove(k) }
+        }
+    }
+    func makeUIViewController(context: Context) -> Probe {
+        let p = Probe(); p.key = key; p.depth = depth; return p
+    }
+    func updateUIViewController(_ vc: Probe, context: Context) { vc.key = key; vc.depth = depth }
+}
+#endif
 
 private struct DetailBackModifier: ViewModifier {
     @EnvironmentObject private var depth: NavDepth
@@ -975,7 +1007,7 @@ extension View {
     /// Auf jede per NavigationLink/navigationDestination geöffnete Ansicht setzen: Zurück = eine Ebene zurück.
     func detailBack() -> some View { modifier(DetailBackModifier()) }
     /// Auf die Wurzel jedes Tabs setzen (innerhalb des NavigationStack), nie auf Detailansichten.
-    func rootBack() -> some View { modifier(RootBackModifier()) }
+    func rootBack(_ key: String) -> some View { modifier(RootBackModifier(key: key)) }
 }
 
 // MARK: - Lesbare Sheets (tvOS: Vollbild, deckender Hintergrund)

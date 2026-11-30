@@ -108,4 +108,25 @@ final class GuevenPlayerTVUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Für dich"].exists, "Detail-Zurück springt zu Start statt zur Liste")
         XCTAssertTrue(app.staticTexts["Demo Film"].exists)
     }
+
+    @MainActor
+    func testBackInsideMoreSubpageStaysInMoreNotHome() throws {
+        let app = launchApp(initialTab: "Mehr")
+        XCTAssertTrue(app.staticTexts["Einstellungen"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        let remote = XCUIRemote.shared
+        remote.press(.down)
+        for _ in 0..<6 {
+            if app.buttons["Einstellungen"].exists, app.buttons["Einstellungen"].hasFocus { break }
+            remote.press(.right)
+        }
+        remote.press(.select)
+        Thread.sleep(forTimeInterval: 2)
+        try XCTSkipIf(app.staticTexts["Sport, Aufnahmen und Einstellungen"].exists, "Einstellungen nicht erreicht (Fokus-Pfad)")
+        remote.press(.menu)
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(app.staticTexts["Für dich"].exists, "Zurück in Untermenü springt zu Start")
+        XCTAssertTrue(app.staticTexts["Sport, Aufnahmen und Einstellungen"].exists)
+    }
 }
