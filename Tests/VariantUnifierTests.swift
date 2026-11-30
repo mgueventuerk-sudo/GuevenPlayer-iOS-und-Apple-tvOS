@@ -59,3 +59,14 @@ final class CleanInstallTests: XCTestCase {
         XCTAssertNotNil(d.object(forKey: CleanInstall.markerKey))
     }
 }
+
+final class CleanInstallDataTests: XCTestCase {
+    func testAppHasLocalDataDetectsAccountsFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        XCTAssertFalse(CleanInstall.appHasLocalData(folder: dir))
+        try Data("[]".utf8).write(to: dir.appendingPathComponent("accounts.json"))
+        XCTAssertTrue(CleanInstall.appHasLocalData(folder: dir))
+    }
+}

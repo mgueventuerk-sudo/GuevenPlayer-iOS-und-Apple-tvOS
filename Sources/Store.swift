@@ -74,7 +74,7 @@ func guevenPersistedStorageFolder() -> URL {
     #endif
 }
 
-private func guevenLegacyStorageFolder() -> URL? {
+func guevenLegacyStorageFolder() -> URL? {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
 }
 
@@ -939,8 +939,11 @@ final class AppStore: ObservableObject {
         guard channels.count == old.count else { return }
         UserDefaults.standard.set(true, forKey: flag)
         guard result.moved > 0 else { return }
+        // Per ID zuordnen (Bestand kann sich während der Berechnung geändert haben) und nur umgehängte Zeilen anfassen.
+        var newKeys: [String: String] = [:]
+        for (before, after) in zip(old, result.channels) where before.groupKey != after.groupKey { newKeys[before.id] = after.groupKey }
         var updated = channels
-        for i in updated.indices { updated[i].groupKey = result.channels[i].groupKey }
+        for i in updated.indices { if let key = newKeys[updated[i].id] { updated[i].groupKey = key } }
         holdCacheInvalidation = true
         channels = updated
         holdCacheInvalidation = false

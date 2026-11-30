@@ -8,7 +8,9 @@ struct GuevenPlayerApp: App {
     @State private var uiTestShowCountries = false
 
     init() {
-        CleanInstall.run(hasLocalData: { CleanInstall.appHasLocalData(folder: guevenPersistedStorageFolder()) })
+        CleanInstall.run(hasLocalData: {
+            [guevenPersistedStorageFolder(), guevenLegacyStorageFolder()].compactMap { $0 }.contains { CleanInstall.appHasLocalData(folder: $0) }
+        })
         AppLog.shared.installCrashHandler(); AppLog.shared.installSignalHandlers(); AppLog.shared.startDiagnostics() }
 
     var body: some Scene {
