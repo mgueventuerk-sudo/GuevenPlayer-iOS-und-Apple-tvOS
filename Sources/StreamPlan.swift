@@ -46,7 +46,7 @@ enum StreamPlan {
     /// Reihenfolge der Versuche. Leer = Container nicht abspielbar.
     static func candidates(for url: URL, isLive: Bool) -> [StreamTransport] {
         let ext = url.pathExtension.lowercased()
-        if nativeContainers.contains(ext) { return [.direct(url)] }
+        if nativeContainers.contains(ext) { return [.direct(url)] + engineFallback(url) }  // Codec, den AVPlayer ablehnt → VLC/KSPlayer
         if unsupportedContainers.contains(ext) { return external(url) }
         if ext == "ts" {
             guard isLive else { return [.direct(url)] }
@@ -58,6 +58,6 @@ enum StreamPlan {
             return [.repackaged(url), .direct(url)] + engineFallback(url)
         }
         if isLive, ext.isEmpty { return [.repackaged(url), .direct(url)] + engineFallback(url) }
-        return [.direct(url)]
+        return [.direct(url)] + engineFallback(url)
     }
 }
