@@ -151,8 +151,8 @@ struct SettingsView: View {
             Text("Einstellungen").font(.largeTitle.weight(.bold)).padding(.bottom, 8)
             ForEach(Page.allCases) { item in
                 Button { page = item } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: item.icon).font(.title3).frame(width: 44, height: 44)
+                    HStack(spacing: 18) {
+                        Image(systemName: item.icon).font(.system(size: 26, weight: .medium)).frame(width: 56, height: 48)
                             .background(page == item ? Color.white.opacity(0.18) : Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.label).font(.headline).lineLimit(1)
