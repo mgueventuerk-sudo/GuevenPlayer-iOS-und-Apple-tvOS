@@ -1159,6 +1159,17 @@ struct PlayerTransportButton: View {
     }
 }
 
+/// Eigener Stil: kein tvOS-Standardkasten, Fokus = hell und größer.
+struct PlayerToolButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(focused ? 1.18 : (configuration.isPressed ? 0.94 : 1))
+            .shadow(color: .white.opacity(focused ? 0.45 : 0), radius: 14)
+            .animation(.easeOut(duration: 0.15), value: focused)
+    }
+}
+
 struct PlayerView: View {
     @ObservedObject var manager: PlaybackManager
     @State private var progressTick = 0
@@ -1458,6 +1469,7 @@ struct PlayerView: View {
             #endif
         }
         .foregroundStyle(.white)
+        .buttonStyle(PlayerToolButtonStyle())
     }
 
     private var controls: some View {
@@ -1466,6 +1478,7 @@ struct PlayerView: View {
                 Spacer()
                 Button { manager.stop(); dismiss() } label: { toolIcon("xmark") }
                     .accessibilityLabel("Schließen")
+                    .buttonStyle(PlayerToolButtonStyle())
                     .focused($transportFocus, equals: .close)
             }
             .padding(.horizontal, controlEdge)
