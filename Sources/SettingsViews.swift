@@ -207,6 +207,11 @@ Section("Wiedergabe") {
                 }
                 Toggle("Wiedergabe-Wächter", isOn: $store.settings.playbackSupervisor)
                 Toggle("Ersatzquelle vorladen (anderer Zugang)", isOn: $store.settings.standbyPreload)
+                if ExternalEngineKind.allCases.contains(where: \.isAvailable) {
+                    Picker("Zusatz-Engine (MKV, AVI, Notfall)", selection: $store.settings.externalEngine) {
+                        ForEach(ExternalEnginePreference.allCases.filter { !$0.order.isEmpty }) { Text($0.label).tag($0) }
+                    }
+                }
                 Toggle("Nächste Folge automatisch", isOn: $store.settings.autoPlayNext)
                 CompatibleStepper("Intro überspringen nach \(store.settings.introSkipSeconds) s", value: $store.settings.introSkipSeconds, in: 10...180, step: 5)
                 Toggle("Mit zuletzt gesehenem Sender starten", isOn: $store.settings.startWithLastChannel)

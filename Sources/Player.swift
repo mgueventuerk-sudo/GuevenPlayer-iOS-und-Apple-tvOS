@@ -44,7 +44,7 @@ final class PlaybackClock: ObservableObject {
 final class PlaybackManager: NSObject, ObservableObject {
     @Published var player: AVPlayer?
     /// MKV/AVI-Engine (nur mit VLCKit-Build); ersetzt dann den AVPlayer.
-    @Published var vlcEngine: VLCEngine?
+    @Published var vlcEngine: (any ExternalPlayerEngine)?
     private var vlcStarted = false
     @Published var currentItem: PlaybackItem?
     @Published var presentationItem: PlaybackItem?
@@ -386,7 +386,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 sessionID = opened.id
                 url = opened.playlist
                 headers = [:]
-            case .vlc:
+            case .vlc, .ksplayer:
                 self.standbyFailed.insert(index)
                 return
             }
@@ -648,7 +648,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = reason
             return
         }
-        StreamPlan.vlcAvailable = VLCEngine.isAvailable
+        StreamPlan.externalEngines = (store?.settings.externalEngine ?? .auto).order
         transports = source.url.isFileURL ? [.direct(source.url)] : StreamPlan.candidates(for: source.url, isLive: item.isLive)
         // Host hat die HLS-Variante schon abgelehnt (z. B. 401): direkt zur Umpackung, spart die Wartezeit.
         if transports.count > 1, case .direct(let first) = transports[0], first.pathExtension.lowercased() == "m3u8",
@@ -675,9 +675,11 @@ final class PlaybackManager: NSObject, ObservableObject {
             var headers = sourceHeaders
             for (key, value) in item.headers { headers[key] = value }
             switch transport {
-            case .vlc(let u):
+            case .vlc(let u), .ksplayer(let u):
                 guard let self, self.playbackGeneration == generation else { return }
-                self.startVLC(item, url: u, headers: headers)
+                var kind = ExternalEngineKind.vlc
+                if case .ksplayer = transport { kind = .ksplayer }
+                self.startVLC(item, url: u, headers: headers, kind: kind)
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 guard !Task.isCancelled, self.playbackGeneration == generation else { return }
                 if self.position < 0.2 && !self.vlcStarted {
@@ -776,16 +778,18 @@ final class PlaybackManager: NSObject, ObservableObject {
         attachEngine(makeAVPlayer(item, url: url, headers: headers), item: item)
     }
 
-    private func startVLC(_ item: PlaybackItem, url: URL, headers: [String: String]) {
+    private func startVLC(_ item: PlaybackItem, url: URL, headers: [String: String], kind: ExternalEngineKind) {
         vlcStarted = false
         let box = WeakEngineBox()
-        let engine = VLCEngine { [weak self] event in
+        let handler: @Sendable (VLCEvent) -> Void = { [weak self] event in
             Task { @MainActor in
                 // Späte Ereignisse einer alten Engine (Zappen/Neustart) nicht auf die neue Sitzung anwenden.
                 guard let self, let source = box.engine, self.vlcEngine === source else { return }
                 self.handleVLC(event)
             }
         }
+        let engine: any ExternalPlayerEngine = kind == .vlc ? VLCEngine(onEvent: handler) : KSEngine(onEvent: handler)
+        AppLog.shared.log("Player", "\(kind.label)-Engine gestartet")
         box.engine = engine
         vlcEngine = engine
         let cushion = Int(store?.settings.liveCushionSeconds ?? 4) * 1000
@@ -815,7 +819,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .failed:
             let generation = playbackGeneration
             if let item = currentItem {
-                advanceTransport(item, headers: [:], generation: generation, reason: "VLC-Fehler")
+                advanceTransport(item, headers: [:], generation: generation, reason: "Zusatz-Engine-Fehler")
             }
         case .time(let newPosition, let length):
             if abs(newPosition - position) >= 0.25 { position = newPosition }
@@ -1950,5 +1954,5 @@ struct QuickZapPanel: View {
 
 /// Schwache Referenz, damit der VLC-Callback die eigene Engine vergleichen kann, ohne sie zu halten.
 private final class WeakEngineBox: @unchecked Sendable {
-    weak var engine: VLCEngine?
+    weak var engine: (any ExternalPlayerEngine)?
 }

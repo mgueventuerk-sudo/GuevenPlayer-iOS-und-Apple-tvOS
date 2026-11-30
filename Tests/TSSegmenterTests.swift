@@ -82,6 +82,17 @@ final class TSSegmenterTests: XCTestCase {
 }
 
 final class StreamPlanTests: XCTestCase {
+    func testExternalEnginesFollowOrderForMkvAndLiveFallback() {
+        StreamPlan.externalEngines = [.vlc, .ksplayer]
+        defer { StreamPlan.externalEngines = [] }
+        let mkv = URL(string: "http://h/movie/u/p/1.mkv")!
+        XCTAssertEqual(StreamPlan.candidates(for: mkv, isLive: false), [.vlc(mkv), .ksplayer(mkv)])
+        let ts = URL(string: "http://h/live/u/p/1.ts")!
+        XCTAssertEqual(StreamPlan.candidates(for: ts, isLive: true).suffix(2), [.vlc(ts), .ksplayer(ts)])
+        StreamPlan.externalEngines = [.ksplayer]
+        XCTAssertEqual(StreamPlan.candidates(for: mkv, isLive: false), [.ksplayer(mkv)])
+    }
+
     func testXtreamLiveTsTriesHlsFirst() {
         let url = URL(string: "http://h:80/live/u/p/12.ts")!
         let c = StreamPlan.candidates(for: url, isLive: true)
