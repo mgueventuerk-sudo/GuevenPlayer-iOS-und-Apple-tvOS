@@ -25,6 +25,9 @@ enum StreamPlan {
     /// Von der App beim Start gesetzt (VLCEngine.isAvailable); in Tests und LogicCheck standardmäßig aus.
     nonisolated(unsafe) static var vlcAvailable = false
 
+    /// Letzter Ausweg bei Live-TS: die zweite Engine (VLC/KSPlayer), falls im Build vorhanden.
+    private static func engineFallback(_ url: URL) -> [StreamTransport] { vlcAvailable ? [.vlc(url)] : [] }
+
     /// Reihenfolge der Versuche. Leer = Container nicht abspielbar.
     static func candidates(for url: URL, isLive: Bool) -> [StreamTransport] {
         let ext = url.pathExtension.lowercased()
@@ -35,11 +38,11 @@ enum StreamPlan {
             // Xtream: gleicher Sender als HLS-Liste zuerst (AVPlayer-tauglich), sonst Umpackung.
             if url.path.contains("/live/"), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
                 parts.path = (parts.path as NSString).deletingPathExtension + ".m3u8"
-                if let hls = parts.url { return [.direct(hls), .repackaged(url)] }
+                if let hls = parts.url { return [.direct(hls), .repackaged(url)] + engineFallback(url) }
             }
-            return [.repackaged(url), .direct(url)]
+            return [.repackaged(url), .direct(url)] + engineFallback(url)
         }
-        if isLive, ext.isEmpty { return [.repackaged(url), .direct(url)] }
+        if isLive, ext.isEmpty { return [.repackaged(url), .direct(url)] + engineFallback(url) }
         return [.direct(url)]
     }
 }

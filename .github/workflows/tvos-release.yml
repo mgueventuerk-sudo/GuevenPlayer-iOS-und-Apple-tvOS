@@ -121,6 +121,57 @@ jobs:
             GuevenPlayer-tvOS-VLC-unsigned.ipa
             GuevenPlayer-tvOS-VLC-unsigned.ipa.sha256
 
+  build-ksplayer:
+    # Dritte Variante mit KSPlayer (FFmpeg + Metal, GPL-3.0). Nicht blockierend. Nur Gerät (kein tvOS-Simulator-Slice im Binary).
+    needs: build
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Neueste Xcode-Version wählen
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$latest" ] && sudo xcode-select -s "$latest"
+      - name: KSPlayer als lokales Paket (Remote-Pakete erlauben keine unsafeFlags)
+        run: |
+          git clone --depth 1 https://github.com/kingslay/KSPlayer.git ../KSPlayer
+          python3 - <<'PY'
+          s = open('project.yml').read()
+          marker = "    info:\n      path: Support/Info.tvOS.plist"
+          assert marker in s
+          dep = "    dependencies:\n      - package: KSPlayer\n        product: KSPlayer\n      - package: KSPlayer\n        product: KSPlayerUI\n"
+          s = s.replace(marker, dep + marker, 1)
+          s += "\npackages:\n  KSPlayer:\n    path: ../KSPlayer\n"
+          open('project.yml', 'w').write(s)
+          PY
+          brew install xcodegen && xcodegen generate
+      - name: Release-Build mit KSPlayer (unsigniert)
+        run: |
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.30-tvos' }}"
+          VER=$(echo "$TAG" | sed -E 's/^v([0-9.]+).*/\1/')
+          xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Release \
+            -sdk appletvos -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
+            build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION="$VER" CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+          mkdir -p Payload && cp -R build/Build/Products/Release-appletvos/GuevenPlayerTV.app Payload/ 2>/dev/null \
+            || cp -R build/Build/Products/Release-appletvos/*.app Payload/
+          zip -qry GuevenPlayer-tvOS-KSPlayer-unsigned.ipa Payload
+          shasum -a 256 GuevenPlayer-tvOS-KSPlayer-unsigned.ipa | tee GuevenPlayer-tvOS-KSPlayer-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tvos-ipa-ksplayer
+          path: |
+            GuevenPlayer-tvOS-KSPlayer-unsigned.ipa
+            GuevenPlayer-tvOS-KSPlayer-unsigned.ipa.sha256
+      - name: IPA ans Release hängen
+        if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.30-tvos' }}
+          files: |
+            GuevenPlayer-tvOS-KSPlayer-unsigned.ipa
+            GuevenPlayer-tvOS-KSPlayer-unsigned.ipa.sha256
+
   ui-tests:
     # Echte UI-Tests der tvOS-Oberfläche (Demo-Daten, Fernbedienung per XCUIRemote).
     runs-on: macos-latest
