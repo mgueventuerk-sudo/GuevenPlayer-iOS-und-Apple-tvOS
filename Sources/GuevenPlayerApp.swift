@@ -7,7 +7,9 @@ struct GuevenPlayerApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var uiTestShowCountries = false
 
-    init() { AppLog.shared.installCrashHandler(); AppLog.shared.installSignalHandlers(); AppLog.shared.startDiagnostics() }
+    init() {
+        CleanInstall.run(hasLocalData: { CleanInstall.appHasLocalData(folder: guevenPersistedStorageFolder()) })
+        AppLog.shared.installCrashHandler(); AppLog.shared.installSignalHandlers(); AppLog.shared.startDiagnostics() }
 
     var body: some Scene {
         WindowGroup {

@@ -65,7 +65,7 @@ private struct StoredLibrarySnapshot: Sendable {
     }
 }
 
-private func guevenPersistedStorageFolder() -> URL {
+func guevenPersistedStorageFolder() -> URL {
     #if os(tvOS)
     let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
     return base.appendingPathComponent("GuevenPlayer", isDirectory: true)
@@ -930,8 +930,25 @@ final class AppStore: ObservableObject {
         save([.channels, .movies, .series])
     }
 
+    /// Einmalig: gleiche Sender innerhalb eines Zugangs (andere Schreibweise/Qualität) unter einem Gruppenschlüssel zusammenfassen.
+    func migrateUnifyVariantsIfNeeded() async {
+        let flag = "variantsUnified.v1"
+        guard !UserDefaults.standard.bool(forKey: flag), isLibraryLoaded else { return }
+        let old = channels
+        let result = await Task.detached(priority: .utility) { VariantUnifier.unify(old) }.value
+        guard channels.count == old.count else { return }
+        UserDefaults.standard.set(true, forKey: flag)
+        guard result.moved > 0 else { return }
+        var updated = channels
+        for i in updated.indices { updated[i].groupKey = result.channels[i].groupKey }
+        channels = updated
+        AppLog.shared.log("Gruppen", "\(result.moved) Quellen gleicher Sender zusammengefasst")
+        save([.channels])
+    }
+
     func performStartupMaintenance() async {
         await migrateCleanNamesIfNeeded()
+        await migrateUnifyVariantsIfNeeded()
         await performEpgMaintenance()
         for account in accounts where account.autoRefreshDays > 0 {
             let age = Date().timeIntervalSince(account.lastUpdated ?? .distantPast)
@@ -1066,6 +1083,7 @@ final class AppStore: ObservableObject {
                 newEpisodes.removeAll { $0.accountID == accountID && !keptSeries.contains($0.seriesID) }
                 keptCategories.removeAll { category in hidden.contains(category.name.countryHint ?? CountryFilter.other) }
             }
+            newChannels = VariantUnifier.unify(newChannels).channels
             var channels = oldChannels.filter { $0.accountID != accountID }
             channels.reserveCapacity(channels.count + newChannels.count)
             for var c in newChannels { c.favorite = oldFavoriteChannels.contains(c.id) || favorites.contains(c.id); channels.append(c) }
@@ -1393,6 +1411,7 @@ final class AppStore: ObservableObject {
 
     func playbackItem(for channel: Channel, includeNowTitle: Bool = true) -> PlaybackItem {
         let preferred = preferredVariant(for: channel)
+        let sources = orderedSources(for: channel, preferred: preferred)
         return PlaybackItem(
             id: channel.id,
             title: channel.name,
@@ -1402,7 +1421,8 @@ final class AppStore: ObservableObject {
             contentKey: PlaybackProgress.channelKey(channel.id),
             isLive: true,
             headers: preferred.headers,
-            fallbackStreamURLs: orderedSources(for: channel, preferred: preferred).dropFirst().map(\.streamURL)
+            fallbackStreamURLs: sources.dropFirst().map(\.streamURL),
+            sourceNames: sources.map { $0.rawName.isEmpty ? $0.name : $0.rawName }
         )
     }
 

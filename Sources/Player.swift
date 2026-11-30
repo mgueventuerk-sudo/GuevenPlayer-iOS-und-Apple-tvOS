@@ -21,6 +21,8 @@ struct PlaybackItem: Identifiable, Hashable {
     var isLive: Bool = false
     var headers: [String: String] = [:]
     var fallbackStreamURLs: [String] = []
+    /// Anzeigenamen je Quelle (Reihenfolge wie `streamURL` + `fallbackStreamURLs`), z. B. „TR| BEIN SPORTS 1 HD“.
+    var sourceNames: [String] = []
     var seriesID: String? = nil
     var season: Int? = nil
     var episode: Int? = nil
@@ -440,6 +442,9 @@ final class PlaybackManager: NSObject, ObservableObject {
         guard let item = currentItem else { return [] }
         return ([item.streamURL] + item.fallbackStreamURLs).enumerated().map { index, raw in
             let host = URL(string: raw)?.host ?? "lokal"
+            if item.sourceNames.indices.contains(index), !item.sourceNames[index].isEmpty {
+                return "Quelle \(index + 1) · \(item.sourceNames[index])"
+            }
             return "Quelle \(index + 1) · \(host)"
         }
     }

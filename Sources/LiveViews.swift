@@ -425,30 +425,31 @@ struct LiveView: View {
                 Text(channel.name).font(.title3.weight(.semibold)).lineLimit(1)
                 if let current {
                     Text("\(current.start.formatted(date: .omitted, time: .shortened)) – \(current.end.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption.weight(.semibold))
+                        .font(.callout.weight(.bold).monospacedDigit())
                         .foregroundStyle(Brand.yellow)
-                    Text(current.title).font(.headline).lineLimit(2)
+                    Text(current.title).font(.title3.weight(.semibold)).lineLimit(2)
                     ProgressBar(fraction: nowDate.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1))
                         .frame(height: 5)
                     if let text = current.description, !text.isEmpty {
-                        Text(text).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                        Text(text).font(.callout).foregroundStyle(.white.opacity(0.85)).lineLimit(3)
                     }
                 } else {
-                    Text(epgGapText(loadFailed: false, short: true)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(epgGapText(loadFailed: false, short: true)).font(.callout).foregroundStyle(.white.opacity(0.85))
                 }
                 if !upcoming.isEmpty {
-                    Text("Danach").font(.caption.weight(.bold)).foregroundStyle(.secondary).padding(.top, 4)
+                    Text("Danach").font(.callout.weight(.bold)).foregroundStyle(Brand.yellow).padding(.top, 4)
                     ForEach(upcoming) { program in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(program.start.formatted(date: .omitted, time: .shortened))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .frame(width: 58, alignment: .leading)
-                            Text(program.title).font(.caption).lineLimit(1)
+                                .font(.callout.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .lineLimit(1).fixedSize()
+                                .frame(minWidth: 84, alignment: .leading)
+                            Text(program.title).font(.callout).foregroundStyle(.white).lineLimit(1)
                         }
                     }
                 }
-                if !facts.isEmpty { Text(facts).font(.caption).foregroundStyle(.secondary) }
+                if !facts.isEmpty { Text(facts).font(.callout).foregroundStyle(.white.opacity(0.85)) }
                 HStack(spacing: 12) {
                     Button { store.toggleFavorite(channel: channel) } label: {
                         Label(channel.favorite ? "Entfernen" : "Favorit", systemImage: channel.favorite ? "heart.slash" : "heart")
