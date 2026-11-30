@@ -1402,7 +1402,7 @@ final class AppStore: ObservableObject {
             contentKey: PlaybackProgress.channelKey(channel.id),
             isLive: true,
             headers: preferred.headers,
-            fallbackStreamURLs: fallbackStreamURLs(for: preferred).appendingMissing(CombinedChannels.alternates(for: channel.id).map(\.streamURL).filter { $0 != preferred.streamURL })
+            fallbackStreamURLs: orderedSources(for: channel, preferred: preferred).dropFirst().map(\.streamURL)
         )
     }
 
@@ -1454,6 +1454,18 @@ final class AppStore: ObservableObject {
             return rowKey == key || row.id == channel.id
         }
             .sorted { qualityRank($0.name) > qualityRank($1.name) }
+    }
+
+    /// Quellen eines Senders in Wechselreihenfolge: Zugang A Quelle 1, Zugang B Quelle 1, Zugang A Quelle 2, Zugang B Quelle 2 …
+    func orderedSources(for channel: Channel, preferred: Channel) -> [Channel] {
+        var seen = Set<String>()
+        var rows: [Channel] = []
+        let alternates = CombinedChannels.alternates(for: preferred.id) + CombinedChannels.alternates(for: channel.id)
+        for row in [preferred] + variants(for: preferred) + alternates where seen.insert(row.streamURL).inserted {
+            rows.append(row)
+        }
+        let order = accounts.map(\.id)
+        return PlaylistSources.order(rows, account: \.accountID) { order.firstIndex(of: $0) ?? Int.max }
     }
 
     func fallbackStreamURLs(for channel: Channel) -> [String] {
