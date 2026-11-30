@@ -1375,147 +1375,105 @@ struct PlayerView: View {
     private var controlPad: CGFloat { 16 }
     private var controlTransportSmall: CGFloat { 72 }
     private var controlTransportBig: CGFloat { 88 }
+    private var controlTool: CGFloat { 72 }
+    private var controlEdge: CGFloat { 80 }
+    private var controlHeadline: Font { .system(size: 56, weight: .bold) }
     #else
     private var controlIconFont: Font { .title3 }
     private var controlTitleFont: Font { .headline }
     private var controlPad: CGFloat { 12 }
     private var controlTransportSmall: CGFloat { 52 }
     private var controlTransportBig: CGFloat { 64 }
+    private var controlTool: CGFloat { 44 }
+    private var controlEdge: CGFloat { 20 }
+    private var controlHeadline: Font { .system(size: 30, weight: .bold) }
     #endif
 
-    private var controls: some View {
-        VStack {
-            HStack {
-                Button { manager.stop(); dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.title2.weight(.semibold))
-                        .padding(12)
-                        .frame(width: 48, height: 48)
-                        .background(.black.opacity(0.55), in: Circle())
-                        .contentShape(Circle())
-                }
-                .accessibilityLabel("Schließen")
-                .focused($transportFocus, equals: .close)
-                VStack(alignment: .leading) {
-                    Text(manager.currentItem?.title ?? "")
-                        .font(controlTitleFont)
-                        .lineLimit(1)
-                    if let subtitle = manager.currentItem?.subtitle {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    /// Rundes Glas-Symbol für Werkzeuge (Stil „Kino“).
+    private func toolIcon(_ name: String, tint: Color = .white) -> some View {
+        Image(systemName: name)
+            .font(controlIconFont)
+            .foregroundStyle(tint)
+            .frame(width: controlTool, height: controlTool)
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+            .contentShape(Circle())
+    }
+
+    private func trackMenu(_ tracks: [TrackChoice], selected: String?, icon: String, label: String, offTitle: String? = nil, select: @escaping (String?) -> Void) -> some View {
+        Menu {
+            if let offTitle { Button(offTitle) { select(nil) } }
+            ForEach(tracks) { track in
+                Button { select(track.id) } label: {
+                    HStack {
+                        Text(track.title)
+                        if selected == track.id { Image(systemName: "checkmark") }
                     }
-                }
-                Spacer()
-                HStack(spacing: 8) {
-                    Button { fillScreen.toggle() } label: {
-                        Image(systemName: fillScreen ? "arrow.down.right.and.arrow.up.left.rectangle" : "arrow.up.left.and.arrow.down.right.rectangle")
-                            .font(controlIconFont)
-                            .padding(controlPad)
-                            .background(.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel(fillScreen ? "Vollbildfüllung aus" : "Vollbildfüllung ein")
-                    Menu {
-                        ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                            Button("\(rate, format: .number)×") { manager.setRate(Float(rate)) }
-                        }
-                    } label: {
-                        Image(systemName: "gauge.with.dots.needle.33percent")
-                            .font(controlIconFont)
-                            .padding(controlPad)
-                            .background(.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel("Wiedergabegeschwindigkeit")
-                    if !manager.audioTracks.isEmpty {
-                        Menu {
-                            ForEach(manager.audioTracks) { track in
-                                Button {
-                                    manager.selectAudioTrack(id: track.id)
-                                } label: {
-                                    HStack {
-                                        Text(track.title)
-                                        if manager.selectedAudioTrackID == track.id { Image(systemName: "checkmark") }
-                                    }
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "waveform")
-                                .font(controlIconFont)
-                                .padding(12)
-                                .background(.black.opacity(0.55), in: Circle())
-                        }
-                        .accessibilityLabel("Tonspur")
-                    }
-                    if !manager.subtitleTracks.isEmpty {
-                        Menu {
-                            Button("Untertitel aus") { manager.selectSubtitleTrack(id: nil) }
-                            ForEach(manager.subtitleTracks) { track in
-                                Button {
-                                    manager.selectSubtitleTrack(id: track.id)
-                                } label: {
-                                    HStack {
-                                        Text(track.title)
-                                        if manager.selectedSubtitleTrackID == track.id { Image(systemName: "checkmark") }
-                                    }
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "captions.bubble")
-                                .font(controlIconFont)
-                                .padding(12)
-                                .background(.black.opacity(0.55), in: Circle())
-                        }
-                        .accessibilityLabel("Untertitel")
-                    }
-                    Menu {
-                        Button("Sleep-Timer aus") { manager.scheduleSleepTimer(minutes: nil) }
-                        ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in
-                            Button("\(minutes) Minuten") { manager.scheduleSleepTimer(minutes: minutes) }
-                        }
-                    } label: {
-                        Image(systemName: manager.sleepTimerEnd == nil ? "moon" : "moon.fill")
-                            .font(controlIconFont)
-                            .padding(controlPad)
-                            .background(.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel("Sleep-Timer")
-                    Button { showQuickZap.toggle() } label: {
-                        Image(systemName: "bolt.fill")
-                            .font(controlIconFont)
-                            .padding(controlPad)
-                            .background(.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel("Quick Zap")
-                    Button { sidePanel = .sources } label: {
-                        Image(systemName: "list.bullet.rectangle")
-                            .font(controlIconFont)
-                            .padding(controlPad)
-                            .background(.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel("Quellen")
-                    Button { sidePanel = .info } label: {
-                        Image(systemName: "info.circle")
-                            .font(controlIconFont)
-                            .padding(controlPad)
-                            .background(.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel("Streaminfo")
-                    #if os(iOS)
-                    if manager.pictureInPicturePossible {
-                        Button { manager.togglePictureInPicture() } label: {
-                            Image(systemName: "pip.enter")
-                                .font(controlIconFont)
-                                .padding(12)
-                                .background(.black.opacity(0.55), in: Circle())
-                        }
-                        .accessibilityLabel("Bild im Bild")
-                    }
-                    #endif
                 }
             }
-            .foregroundStyle(.white)
-            .padding()
+        } label: { toolIcon(icon) }
+        .accessibilityLabel(label)
+    }
+
+    private var toolRow: some View {
+        HStack(spacing: 14) {
+            Button { fillScreen.toggle() } label: {
+                toolIcon(fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            }
+            .accessibilityLabel(fillScreen ? "Vollbildfüllung aus" : "Vollbildfüllung ein")
+            Menu {
+                ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
+                    Button("\(rate, format: .number)×") { manager.setRate(Float(rate)) }
+                }
+            } label: { toolIcon("gauge.with.dots.needle.33percent") }
+            .accessibilityLabel("Wiedergabegeschwindigkeit")
+            if !manager.audioTracks.isEmpty {
+                trackMenu(manager.audioTracks, selected: manager.selectedAudioTrackID, icon: "waveform", label: "Tonspur") { id in
+                    if let id { manager.selectAudioTrack(id: id) }
+                }
+            }
+            if !manager.subtitleTracks.isEmpty {
+                trackMenu(manager.subtitleTracks, selected: manager.selectedSubtitleTrackID, icon: "captions.bubble", label: "Untertitel", offTitle: "Untertitel aus") { id in
+                    manager.selectSubtitleTrack(id: id)
+                }
+            }
+            Menu {
+                Button("Sleep-Timer aus") { manager.scheduleSleepTimer(minutes: nil) }
+                ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in
+                    Button("\(minutes) Minuten") { manager.scheduleSleepTimer(minutes: minutes) }
+                }
+            } label: { toolIcon(manager.sleepTimerEnd == nil ? "moon" : "moon.fill") }
+            .accessibilityLabel("Sleep-Timer")
+            Button { showQuickZap.toggle() } label: { toolIcon("bolt.fill", tint: Brand.yellow) }
+                .accessibilityLabel("Quick Zap")
+            Button { sidePanel = .sources } label: { toolIcon("list.bullet.rectangle") }
+                .accessibilityLabel("Quellen")
+            Button { sidePanel = .info } label: { toolIcon("info.circle") }
+                .accessibilityLabel("Streaminfo")
+            #if os(iOS)
+            if manager.pictureInPicturePossible {
+                Button { manager.togglePictureInPicture() } label: { toolIcon("pip.enter") }
+                    .accessibilityLabel("Bild im Bild")
+            }
+            #endif
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button { manager.stop(); dismiss() } label: { toolIcon("xmark") }
+                    .accessibilityLabel("Schließen")
+                    .focused($transportFocus, equals: .close)
+            }
+            .padding(.horizontal, controlEdge)
+            .padding(.top, 28)
+            .background(.linearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 160), alignment: .top)
             .tvFocusSection()
             Spacer()
-            VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 if let recovery = manager.recoveryMessage {
                     Text(recovery)
                         .font(.caption)
@@ -1533,63 +1491,80 @@ struct PlayerView: View {
                             .foregroundStyle(.black)
                     }
                 }
-                HStack(spacing: 24) {
-                    PlayerTransportButton(systemImage: "gobackward.15", label: "15 Sekunden zurück", size: controlTransportSmall) {
-                        manager.seek(by: -15)
-                        revealControls()
-                    }
-                    .focused($transportFocus, equals: .back15)
-                    if manager.isPlaying {
-                        PlayerTransportButton(systemImage: "pause.fill", label: "Wiedergabe pausieren", size: controlTransportBig) {
-                            transportPlayPause()
+                // Titelblock
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 14) {
+                        if manager.currentItem?.isLive == true {
+                            Text("LIVE")
+                                .font(.caption.weight(.heavy))
+                                .tracking(2)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color(red: 1, green: 0.23, blue: 0.31), in: RoundedRectangle(cornerRadius: 6))
                         }
-                        .focused($transportFocus, equals: .playPause)
-                    } else {
-                        PlayerTransportButton(systemImage: "play.fill", label: "Wiedergabe fortsetzen", size: controlTransportBig) {
-                            transportPlayPause()
+                        if let end = manager.sleepTimerEnd {
+                            Label("Schlaf-Timer \(end.formatted(date: .omitted, time: .shortened))", systemImage: "moon.fill")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.82))
                         }
-                        .focused($transportFocus, equals: .playPause)
                     }
-                    PlayerTransportButton(systemImage: "goforward.15", label: "15 Sekunden vor", size: controlTransportSmall) {
-                        manager.seek(by: 15)
-                        revealControls()
+                    Text(manager.currentItem?.title ?? "")
+                        .font(controlHeadline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    if let subtitle = manager.currentItem?.subtitle, !subtitle.isEmpty {
+                        Text(subtitle).font(.title3).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                     }
-                    .focused($transportFocus, equals: .forward15)
                 }
-                .foregroundStyle(.white)
-                if let end = manager.sleepTimerEnd {
-                    Text("Sleep-Timer: \(end.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.82))
-                }
+                // Fortschritt
                 if manager.currentItem?.isLive == false {
-                    HStack {
+                    HStack(spacing: 14) {
                         Text(manager.position.clockText)
                         #if os(tvOS)
-                        HStack(spacing: 12) {
-                            Button { manager.seek(by: -15) } label: { Image(systemName: "gobackward.15") }
-                                .accessibilityLabel("15 Sekunden zurück")
-                            ProgressView(value: min(max(manager.position / max(manager.duration, 1), 0), 1))
-                                .tint(accent.primary)
-                            Button { manager.seek(by: 15) } label: { Image(systemName: "goforward.15") }
-                                .accessibilityLabel("15 Sekunden vor")
-                        }
+                        ProgressView(value: min(max(manager.position / max(manager.duration, 1), 0), 1))
+                            .tint(.white)
                         #else
                         Slider(value: Binding(get: { manager.position }, set: { manager.seek(to: $0) }), in: 0...max(manager.duration, 1))
-                            .tint(accent.primary)
+                            .tint(.white)
                         #endif
                         Text(manager.duration.clockText)
                     }
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.9))
                 } else {
-                    Label("LIVE", systemImage: "dot.radiowaves.left.and.right")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.red)
+                    Capsule().fill(.white.opacity(0.25)).frame(height: 5)
+                        .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: 140, height: 5) }
+                        .accessibilityHidden(true)
                 }
+                // Wiedergabe links, Werkzeuge rechts
+                HStack(spacing: 24) {
+                    HStack(spacing: 20) {
+                        PlayerTransportButton(systemImage: "gobackward.15", label: "15 Sekunden zurück", size: controlTransportSmall) {
+                            manager.seek(by: -15)
+                            revealControls()
+                        }
+                        .focused($transportFocus, equals: .back15)
+                        PlayerTransportButton(systemImage: manager.isPlaying ? "pause.fill" : "play.fill",
+                                              label: manager.isPlaying ? "Wiedergabe pausieren" : "Wiedergabe fortsetzen",
+                                              size: controlTransportBig) {
+                            transportPlayPause()
+                        }
+                        .focused($transportFocus, equals: .playPause)
+                        PlayerTransportButton(systemImage: "goforward.15", label: "15 Sekunden vor", size: controlTransportSmall) {
+                            manager.seek(by: 15)
+                            revealControls()
+                        }
+                        .focused($transportFocus, equals: .forward15)
+                    }
+                    Spacer(minLength: 16)
+                    toolRow
+                }
+                .foregroundStyle(.white)
             }
-            .padding()
-            .background(.linearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom))
+            .padding(.horizontal, controlEdge)
+            .padding(.bottom, 44)
+            .padding(.top, 90)
+            .background(.linearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .top, endPoint: .bottom))
             .tvFocusSection()
         }
     }
