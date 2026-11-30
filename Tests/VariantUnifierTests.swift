@@ -9,8 +9,10 @@ final class VariantUnifierTests: XCTestCase {
     private let acc = UUID()
     private func ch(_ id: String, _ raw: String, account: UUID? = nil) -> Channel {
         let cleaned = NameCleaning.clean(raw)
-        return Channel(id: id, accountID: account ?? acc, name: cleaned.name, originalName: raw, logoURL: nil,
-                       streamURL: "http://h/\(id)", categoryID: "c1", epgKey: "")
+        var c = Channel(id: id, accountID: account ?? acc, name: cleaned.name, originalName: raw, logoURL: nil,
+                        streamURL: "http://h/\(id)", categoryID: "c1", epgKey: "")
+        c.groupKey = cleaned.name.normalizedChannelGroupKey
+        return c
     }
 
     func testBeinSportsVariantsShareOneGroup() {
