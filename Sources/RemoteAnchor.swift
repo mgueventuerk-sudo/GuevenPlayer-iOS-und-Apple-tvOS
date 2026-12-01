@@ -79,7 +79,7 @@ final class RemoteAnchorView: UIView {
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let handled: Set<UIPressType> = [.select, .leftArrow, .rightArrow, .upArrow, .downArrow]
+        let handled: Set<UIPress.PressType> = [.select, .leftArrow, .rightArrow, .upArrow, .downArrow]
         let rest = presses.filter { !handled.contains($0.type) }
         if !rest.isEmpty { super.pressesBegan(rest, with: event) }
     }
