@@ -58,7 +58,8 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
         app.launch()
         Thread.sleep(forTimeInterval: 4)
         let remote = XCUIRemote.shared
-        Thread.sleep(forTimeInterval: 8)  // Leiste blendet sich nach 6 s selbst aus
+        Thread.sleep(forTimeInterval: 3)  // Leiste blendet sich nach 6 s selbst aus (4 s Start + 3 s)
+        XCTAssertEqual(app.state, .runningForeground)
         remote.press(.left)
         Thread.sleep(forTimeInterval: 1.5)
         shot("player-quickzap")
