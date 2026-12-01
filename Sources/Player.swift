@@ -1392,14 +1392,21 @@ struct PlayerView: View {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                 }
+                #if os(tvOS)
+                // OK (Select) auf der Fernbedienung öffnet die Player-Leiste; echter Button statt Tap-Geste, damit Select sicher ankommt.
+                Button { revealControls() } label: {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(PlayerSurfaceButtonStyle())
+                .allowsHitTesting(!controlsVisible)
+                .focusable(!controlsVisible && !showQuickZap && sidePanel == nil)
+                .onMoveCommand { direction in handleMove(direction) }
+                #else
                 Color.clear
                     .contentShape(Rectangle())
                     .allowsHitTesting(!controlsVisible)
                     .onTapGesture { revealControls() }
-                    #if os(tvOS)
-                    .focusable(!controlsVisible && !showQuickZap && sidePanel == nil)
-                    .onMoveCommand { direction in handleMove(direction) }
-                    #endif
+                #endif
                 if manager.isBuffering {
                     ProgressView()
                         .tint(.white)
@@ -1504,8 +1511,7 @@ struct PlayerView: View {
         switch direction {
         case .up: zap(-1)
         case .down: zap(1)
-        case .left: showQuickZap = true
-        default: revealControls()
+        default: break  // Links/Rechts öffnen im Live-TV nichts; die Leiste kommt mit OK
         }
     }
 
@@ -1961,3 +1967,11 @@ struct QuickZapPanel: View {
 private final class WeakEngineBox: @unchecked Sendable {
     weak var engine: (any ExternalPlayerEngine)?
 }
+
+
+#if os(tvOS)
+/// Unsichtbarer Vollbild-Button: kein Fokusrahmen, keine Skalierung.
+private struct PlayerSurfaceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+#endif
