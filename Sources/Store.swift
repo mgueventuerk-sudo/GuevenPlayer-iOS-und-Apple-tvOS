@@ -254,8 +254,7 @@ enum DerivedLibraryComputer {
         guard scopedAccount != nil || settings.showAllAccounts else { return [] }
         let visible = categories.filter { $0.type == type && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && context.categoryCountryVisible($0) }
         let combined = scopedAccount == nil ? CategoryMerge.merge(visible, accountCount: accountCount) : visible
-        let byName = combined.sortedByFoldedName(\.name)
-        return byName.filter(\.pinned) + byName.filter { !$0.pinned }
+        return MediaCategory.displaySorted(combined)
     }
 }
 
@@ -694,8 +693,7 @@ final class AppStore: ObservableObject {
     }
 
     private func sortCategories(_ rows: [MediaCategory]) -> [MediaCategory] {
-        let byName = rows.sortedByFoldedName(\.name)
-        return byName.filter(\.pinned) + byName.filter { !$0.pinned }
+        return MediaCategory.displaySorted(rows)
     }
 
     var continueWatching: [(key: String, progress: PlaybackProgress)] {
@@ -1077,6 +1075,7 @@ final class AppStore: ObservableObject {
                 copy.locked = old.locked
                 copy.pinned = old.pinned
                 copy.hidden = old.hidden
+                copy.order = old.order
                 return copy
             }
             // Optional: Inhalte ausgeblendeter Länder nicht übernehmen (Speicher bei mehreren 180k-Playlists).
@@ -1822,6 +1821,29 @@ final class AppStore: ObservableObject {
         }
         guard changed else { return }
         AppLog.shared.log("Daten", "Favorit-Gruppe \(pin ? "gesetzt" : "entfernt"): \(category.name)")
+        save([.categories])
+    }
+
+    /// Gruppe in der Liste um eine Stelle verschieben (nur innerhalb von Favoriten bzw. Rest).
+    func moveCategory(id: String, type: ContentType, by delta: Int) {
+        var rows = MediaCategory.displaySorted(categories.filter { $0.type == type })
+        guard let from = rows.firstIndex(where: { $0.id == id }), rows.indices.contains(from + delta),
+              rows[from + delta].pinned == rows[from].pinned else { return }
+        rows.swapAt(from, from + delta)
+        let position = Dictionary(rows.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for index in categories.indices where categories[index].type == type {
+            categories[index].order = position[categories[index].id]
+        }
+        save([.categories])
+    }
+
+    /// Eigene Reihenfolge, Favorit-Gruppen und Ausblenden einer Sparte zurücksetzen (Sperre bleibt).
+    func resetCategories(type: ContentType) {
+        for index in categories.indices where categories[index].type == type {
+            categories[index].order = nil
+            categories[index].pinned = false
+            categories[index].hidden = false
+        }
         save([.categories])
     }
 

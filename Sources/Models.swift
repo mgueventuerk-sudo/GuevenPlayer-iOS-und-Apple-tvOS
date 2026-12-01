@@ -55,8 +55,22 @@ struct MediaCategory: Identifiable, Codable, Hashable, Sendable {
     var locked: Bool = false
     var pinned: Bool = false
     var hidden: Bool = false
+    /// Eigene Reihenfolge (Pfeile in „Kategorien verwalten“); nil = alphabetisch.
+    var order: Int? = nil
     /// Nur bei „Alle Zugänge“ zusammengelegten Gruppen: die IDs der Mitglieder (nie gespeichert).
     var memberIDs: [String]? = nil
+}
+
+extension MediaCategory {
+    /// Favorit-Gruppen oben; darin und darunter erst die eigene Reihenfolge, dann alphabetisch.
+    static func displaySorted(_ rows: [MediaCategory]) -> [MediaCategory] {
+        let byName = rows.sortedByFoldedName(\.name)
+        func arranged(_ group: [MediaCategory]) -> [MediaCategory] {
+            let custom = group.filter { $0.order != nil }.sorted { ($0.order ?? 0) < ($1.order ?? 0) }
+            return custom + group.filter { $0.order == nil }
+        }
+        return arranged(byName.filter(\.pinned)) + arranged(byName.filter { !$0.pinned })
+    }
 }
 
 struct Channel: Identifiable, Codable, Hashable, Sendable {

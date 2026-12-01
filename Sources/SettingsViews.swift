@@ -719,44 +719,81 @@ struct DeviationsView: View {
 
 struct CategoryManagementView: View {
     @EnvironmentObject private var store: AppStore
+    @State private var type: ContentType = .live
+    @State private var confirmReset = false
 
     var body: some View {
-        List {
-            ForEach(ContentType.allCases) { type in
-                Section(type.title) {
-                    ForEach(rows(type)) { category in
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(category.name).font(.headline)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Toggle("Favorit-Gruppe (oben anzeigen)", isOn: binding(category, \.pinned))
-                                Toggle("Mit PIN sperren", isOn: binding(category, \.locked))
-                                Toggle("Ausblenden", isOn: binding(category, \.hidden))
-                            }
-                            .font(.tvSmall)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                Text("Mit den Pfeilen verschieben. Favoriten stehen oben, ausgeblendete verschwinden aus allen Listen. Zum Sperren zuerst in den Einstellungen eine PIN festlegen.")
+                    .font(.tvSmall).foregroundStyle(.secondary)
+                HStack(spacing: 14) {
+                    ForEach(ContentType.allCases) { option in
+                        Button { type = option } label: {
+                            Text(option.title).font(.headline).padding(.horizontal, 18)
                         }
+                        .buttonStyle(.bordered)
+                        .tint(type == option ? Brand.violet : nil)
                     }
+                    Button { confirmReset = true } label: {
+                        Label("Standard", systemImage: "arrow.counterclockwise").font(.headline).padding(.horizontal, 18)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .focusSection()
+                let list = rows
+                ForEach(Array(list.enumerated()), id: \.element.id) { position, category in
+                    row(category, isFirst: position == 0 || list[position - 1].pinned != category.pinned,
+                        isLast: position == list.count - 1 || list[position + 1].pinned != category.pinned)
                 }
             }
+            .padding(.horizontal, 24).padding(.vertical, 12)
         }
         .navigationTitle("Kategorien verwalten")
-    }
-
-    private func rows(_ type: ContentType) -> [MediaCategory] {
-        store.categories.filter { $0.type == type }.sorted { lhs, rhs in
-            if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        .confirmationDialog("\(type.title): Reihenfolge, Favoriten und Ausblenden zurücksetzen?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Zurücksetzen", role: .destructive) { store.resetCategories(type: type) }
+            Button("Abbrechen", role: .cancel) {}
         }
     }
 
-    private func binding(_ category: MediaCategory, _ keyPath: WritableKeyPath<MediaCategory, Bool>) -> Binding<Bool> {
-        Binding(
-            get: { store.categories.first(where: { $0.id == category.id })?[keyPath: keyPath] ?? false },
-            set: { value in
-                if let index = store.categories.firstIndex(where: { $0.id == category.id }) {
-                    store.categories[index][keyPath: keyPath] = value
-                    store.save()
-                }
+    private var rows: [MediaCategory] {
+        MediaCategory.displaySorted(store.categories.filter { $0.type == type })
+    }
+
+    private func row(_ category: MediaCategory, isFirst: Bool, isLast: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(category.name).font(.headline).lineLimit(1)
+                Spacer()
+                Button { store.moveCategory(id: category.id, type: type, by: -1) } label: { Image(systemName: "chevron.up") }
+                    .buttonStyle(.bordered).disabled(isFirst).accessibilityLabel("Nach oben")
+                Button { store.moveCategory(id: category.id, type: type, by: 1) } label: { Image(systemName: "chevron.down") }
+                    .buttonStyle(.bordered).disabled(isLast).accessibilityLabel("Nach unten")
             }
-        )
+            HStack(spacing: 12) {
+                Button { toggle(category, \.pinned) } label: {
+                    Label(category.pinned ? "Angeheftet" : "Anheften", systemImage: category.pinned ? "star.fill" : "star")
+                }
+                .buttonStyle(.bordered).tint(category.pinned ? Brand.violet : nil)
+                Button { toggle(category, \.hidden) } label: {
+                    Label(category.hidden ? "Ausgeblendet" : "Ausblenden", systemImage: category.hidden ? "eye.slash.fill" : "eye.slash")
+                }
+                .buttonStyle(.bordered).tint(category.hidden ? Brand.red : nil)
+                Button { toggle(category, \.locked) } label: {
+                    Label(category.locked ? "Gesperrt" : "Sperren", systemImage: category.locked ? "lock.fill" : "lock.open")
+                }
+                .buttonStyle(.bordered)
+            }
+            .font(.tvSmall)
+        }
+        .padding(18)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+        .focusSection()
+    }
+
+    private func toggle(_ category: MediaCategory, _ keyPath: WritableKeyPath<MediaCategory, Bool>) {
+        guard let index = store.categories.firstIndex(where: { $0.id == category.id }) else { return }
+        store.categories[index][keyPath: keyPath].toggle()
+        store.save()
     }
 }
