@@ -1170,3 +1170,25 @@ struct RatingRing: View {
         .accessibilityLabel("Bewertung \(score) Prozent")
     }
 }
+
+// MARK: - Liquid Glass (tvOS/iOS 26) mit Rückfall
+
+extension View {
+    /// Schwebende Bedienfläche über Video: Liquid Glass ab tvOS/iOS 26, davor das bisherige dunkle Panel.
+    /// Nur für die Navigationsebene (Player-Leiste, Schnellwahl, Banner), nie für Inhalte wie Poster oder Listen.
+    @ViewBuilder
+    func liquidGlass(cornerRadius: CGFloat = Studio.radius) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if compiler(>=6.2)
+        if #available(tvOS 26.0, iOS 26.0, *) {
+            self
+                .background(Color.black.opacity(0.28), in: shape)  // Kontrast für weißen Text über hellem Bild
+                .glassEffect(.regular, in: shape)
+        } else {
+            self.background(Color.black.opacity(0.78), in: shape)
+        }
+        #else
+        self.background(Color.black.opacity(0.78), in: shape)
+        #endif
+    }
+}

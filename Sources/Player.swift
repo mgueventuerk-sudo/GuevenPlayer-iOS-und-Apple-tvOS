@@ -1754,6 +1754,9 @@ struct PlayerView: View {
                 }
                 .foregroundStyle(.white)
             }
+            .padding(.horizontal, 36)
+            .padding(.vertical, 28)
+            .liquidGlass(cornerRadius: 40)
             .padding(.horizontal, controlEdge)
             .padding(.bottom, 44)
             .padding(.top, 90)
@@ -1815,10 +1818,12 @@ struct ZapBanner: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 48)
+        .padding(.horizontal, 40)
         .padding(.vertical, 28)
+        .liquidGlass(cornerRadius: 36)
+        .padding(.horizontal, 48)
+        .padding(.bottom, 36)
         .frame(maxWidth: .infinity)
-        .background(.linearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
     }
 }
 
@@ -1998,7 +2003,7 @@ struct QuickZapPanel: View {
             }
             .frame(width: quickWidth)
             .frame(maxHeight: .infinity)
-            .background(.black.opacity(0.9))
+            .liquidGlass(cornerRadius: 0)
         }
         .ignoresSafeArea()
         .transition(.move(edge: .trailing))

@@ -51,6 +51,27 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
     }
 
     @MainActor
+    func testQuickZapAndBanner() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launchEnvironment["UITEST_PLAYER"] = "1"
+        app.launch()
+        Thread.sleep(forTimeInterval: 4)
+        let remote = XCUIRemote.shared
+        remote.press(.menu)  // Leiste ausblenden
+        Thread.sleep(forTimeInterval: 1)
+        remote.press(.left)
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("player-quickzap")
+        remote.press(.menu)
+        Thread.sleep(forTimeInterval: 1)
+        remote.press(.down)
+        Thread.sleep(forTimeInterval: 0.3)
+        shot("player-zapbanner")
+        app.terminate()
+    }
+
+    @MainActor
     func testMovieDetailAndSettings() {
         let app = launch(tab: "Filme")
         XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 10))
