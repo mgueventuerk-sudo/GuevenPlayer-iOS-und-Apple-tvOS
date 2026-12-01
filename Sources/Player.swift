@@ -438,6 +438,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     // MARK: Quellen und Streaminfo (Android: SourceLabels, StreamInfoPanel)
 
     /// Bezeichnungen aller Quellen des laufenden Titels (Hauptquelle plus Ausweichadressen).
+    /// Bezeichnung des laufenden Abspielwegs (z. B. „Direkt“, „Lokaler HLS-Proxy“).
+    var transportLabel: String? {
+        transports.isEmpty ? nil : transports[min(transportIndex, transports.count - 1)].label
+    }
+
     var sourceLabels: [String] {
         guard let item = currentItem else { return [] }
         return ([item.streamURL] + item.fallbackStreamURLs).enumerated().map { index, raw in
@@ -593,14 +598,14 @@ final class PlaybackManager: NSObject, ObservableObject {
         guard !hasActivePlayback(for: item) else {
             presentationItem = nil
             isPreviewing = true
-            player?.isMuted = true
+            player?.isMuted = false
             if !isPlaying { resume() }
             return
         }
         presentationItem = nil
         startPlayback(item)
         isPreviewing = true
-        player?.isMuted = true
+        player?.isMuted = false
     }
 
     func presentCurrentPlayback() {
@@ -769,7 +774,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// Macht einen fertig aufgebauten AVPlayer zum Hauptplayer (Beobachter, Spuren, Start).
     private func attachEngine(_ player: AVPlayer, item: PlaybackItem) {
         guard let playerItem = player.currentItem, let asset = playerItem.asset as? AVURLAsset else { return }
-        player.isMuted = isPreviewing
+        player.isMuted = false   // Vorschau mit Ton (Wunsch: wie im Vollbild hörbar)
         self.player = player
         configureTrackOptions(asset: asset, item: item)
 
@@ -1283,7 +1288,7 @@ struct SystemPlayerSurface: UIViewControllerRepresentable {
 }
 
 enum PlayerControlFocus: Hashable {
-    case close, back15, playPause, forward15
+    case close, back15, playPause, forward15, channelList, previous, record, audio, more
 }
 
 
@@ -1365,6 +1370,19 @@ struct PlayerTransportButton: View {
     }
 }
 
+/// Textaktion in der unteren Leiste: ohne Rahmen, Fokus = helle Kapsel.
+struct PlayerActionButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .background(Capsule().fill(.white.opacity(focused ? 0.28 : 0)))
+            .scaleEffect(focused ? 1.08 : (configuration.isPressed ? 0.95 : 1))
+            .animation(.easeOut(duration: 0.15), value: focused)
+    }
+}
+
 /// Eigener Stil: kein tvOS-Standardkasten, Fokus = hell und größer.
 struct PlayerToolButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var focused
@@ -1387,6 +1405,8 @@ struct PlayerView: View {
     @State private var fillScreen = false
     @State private var showQuickZap = false
     @State private var sidePanel: PlayerSidePanelKind?
+    @State private var recordingChannel: Channel?
+    @State private var previousChannelID: String?
     @State private var lastTransportInteraction = Date.distantPast
     @State private var zapBanner: ZapBannerInfo?
     @State private var zapTask: Task<Void, Never>?
@@ -1502,7 +1522,7 @@ struct PlayerView: View {
                     .zIndex(20)
                 }
                 if let kind = sidePanel {
-                    PlayerSidePanel(kind: kind, manager: manager) { sidePanel = nil }
+                    PlayerSidePanel(kind: kind, manager: manager, fillScreen: $fillScreen, switchTo: { sidePanel = $0 }) { sidePanel = nil }
                         .zIndex(21)
                 }
             }
@@ -1535,6 +1555,13 @@ struct PlayerView: View {
             transportPlayPause()
         }
         #endif
+        .onChange(of: manager.currentItem?.id) { old, new in
+            if manager.currentItem?.isLive == true, let old, old != new { previousChannelID = old }
+        }
+        .appSheet(item: $recordingChannel) { channel in
+            RecordingScheduleView(channel: channel)
+                .environmentObject(store)
+        }
         .onDisappear { hideTask?.cancel(); zapTask?.cancel(); bannerHideTask?.cancel() }
         .alert("Wiedergabeproblem", isPresented: Binding(get: { manager.errorMessage != nil }, set: { if !$0 { manager.errorMessage = nil } })) {
             Button("Schließen") { manager.errorMessage = nil }
@@ -1624,82 +1651,207 @@ struct PlayerView: View {
             .contentShape(Circle())
     }
 
-    private func trackMenu(_ tracks: [TrackChoice], selected: String?, icon: String, label: String, offTitle: String? = nil, select: @escaping (String?) -> Void) -> some View {
-        Menu {
-            if let offTitle { Button(offTitle) { select(nil) } }
-            ForEach(tracks) { track in
-                Button { select(track.id) } label: {
-                    HStack {
-                        Text(track.title)
-                        if selected == track.id { Image(systemName: "checkmark") }
-                    }
-                }
-            }
-        } label: { toolIcon(icon) }
-        .accessibilityLabel(label)
+    private var liveChannel: Channel? {
+        guard manager.currentItem?.isLive == true, let id = manager.currentItem?.id else { return nil }
+        return store.channel(withID: id)
     }
 
-    private var toolRow: some View {
-        HStack(spacing: 14) {
-            Button { fillScreen.toggle() } label: {
-                toolIcon(fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+    private func channelNumber(_ channel: Channel) -> Int? {
+        if let index = store.zapIDs.firstIndex(of: channel.id) { return index + 1 }
+        return store.visibleChannels.firstIndex(where: { $0.id == channel.id }).map { $0 + 1 }
+    }
+
+    #if os(tvOS)
+    private var controlClockFont: Font { .system(size: 44, weight: .semibold) }
+    private var controlEpgTitleFont: Font { .system(size: 46, weight: .semibold) }
+    private var controlBodyFont: Font { .title3 }
+    private var controlActionFont: Font { .title3.weight(.semibold) }
+    private var controlCenter: CGFloat { 120 }
+    #else
+    private var controlClockFont: Font { .title3.weight(.semibold) }
+    private var controlEpgTitleFont: Font { .title2.weight(.semibold) }
+    private var controlBodyFont: Font { .footnote }
+    private var controlActionFont: Font { .footnote.weight(.semibold) }
+    private var controlCenter: CGFloat { 76 }
+    #endif
+
+    private func actionLabel(_ icon: String, _ title: String, tint: Color = .white) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(tint)
+            Text(title).lineLimit(1)
+        }
+        .font(controlActionFont)
+        .foregroundStyle(.white)
+    }
+
+    private func goPrevious() {
+        guard let id = previousChannelID, let channel = store.channel(withID: id) else { return }
+        store.markChannelWatched(channel)
+        manager.play(store.playbackItem(for: channel))
+        revealControls()
+    }
+
+    /// Obere Zeile wie auf Android: Zurück, Nummer, Name, Qualität, LIVE, rechts die Uhrzeit.
+    private var topBar: some View {
+        HStack(spacing: 18) {
+            Button { manager.stop(); dismiss() } label: { toolIcon("arrow.left") }
+                .accessibilityLabel("Schließen")
+                .buttonStyle(PlayerToolButtonStyle())
+                .focused($transportFocus, equals: .close)
+            if let channel = liveChannel, let number = channelNumber(channel) {
+                Text("\(number)").font(controlHeadline).foregroundStyle(.white.opacity(0.55))
             }
-            .accessibilityLabel(fillScreen ? "Vollbildfüllung aus" : "Vollbildfüllung ein")
-            Menu {
-                ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                    Button("\(rate, format: .number)×") { manager.setRate(Float(rate)) }
-                }
-            } label: { toolIcon("gauge.with.dots.needle.33percent") }
-            .accessibilityLabel("Wiedergabegeschwindigkeit")
-            if !manager.audioTracks.isEmpty {
-                trackMenu(manager.audioTracks, selected: manager.selectedAudioTrackID, icon: "waveform", label: "Tonspur") { id in
-                    if let id { manager.selectAudioTrack(id: id) }
-                }
-            }
-            if !manager.subtitleTracks.isEmpty {
-                trackMenu(manager.subtitleTracks, selected: manager.selectedSubtitleTrackID, icon: "captions.bubble", label: "Untertitel", offTitle: "Untertitel aus") { id in
-                    manager.selectSubtitleTrack(id: id)
+            Text(manager.currentItem?.title ?? "")
+                .font(controlHeadline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            if let badge = manager.nativeQualityBadge { BadgeRow(badges: [badge]) }
+            if manager.currentItem?.isLive == true {
+                HStack(spacing: 8) {
+                    Circle().fill(Color(red: 1, green: 0.23, blue: 0.31)).frame(width: 16, height: 16)
+                    Text("LIVE").font(controlActionFont.weight(.bold))
                 }
             }
-            Menu {
-                Button("Sleep-Timer aus") { manager.scheduleSleepTimer(minutes: nil) }
-                ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in
-                    Button("\(minutes) Minuten") { manager.scheduleSleepTimer(minutes: minutes) }
-                }
-            } label: { toolIcon(manager.sleepTimerEnd == nil ? "moon" : "moon.fill") }
-            .accessibilityLabel("Sleep-Timer")
-            Button { showQuickZap.toggle() } label: { toolIcon("bolt.fill", tint: Brand.yellow) }
-                .accessibilityLabel("Quick Zap")
-            Button { sidePanel = .sources } label: { toolIcon("list.bullet.rectangle") }
-                .accessibilityLabel("Quellen")
-            Button { sidePanel = .info } label: { toolIcon("info.circle") }
-                .accessibilityLabel("Streaminfo")
-            #if os(iOS)
-            if manager.pictureInPicturePossible {
-                Button { manager.togglePictureInPicture() } label: { toolIcon("pip.enter") }
-                    .accessibilityLabel("Bild im Bild")
+            if let end = manager.sleepTimerEnd {
+                Label(end.formatted(date: .omitted, time: .shortened), systemImage: "moon.fill")
+                    .font(.tvSmall)
+                    .foregroundStyle(.white.opacity(0.8))
             }
-            #endif
+            Spacer(minLength: 12)
+            TimelineView(.everyMinute) { context in
+                Text(context.date.formatted(date: .omitted, time: .shortened)).font(controlClockFont)
+            }
         }
         .foregroundStyle(.white)
-        .buttonStyle(PlayerToolButtonStyle())
+        .padding(.horizontal, controlEdge)
+        .padding(.top, 28)
+        .padding(.bottom, 40)
+        .background(alignment: .top) { LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom) }
+        .tvFocusSection()
+    }
+
+    /// Große Mitte: bei Live nur Pause/Play, bei Filmen mit ±15 Sekunden.
+    private var centerTransport: some View {
+        HStack(spacing: 40) {
+            if manager.currentItem?.isLive == false {
+                PlayerTransportButton(systemImage: "gobackward.15", label: "15 Sekunden zurück", size: controlTransportSmall) {
+                    manager.seek(by: -15)
+                    revealControls()
+                }
+                .focused($transportFocus, equals: .back15)
+            }
+            PlayerTransportButton(systemImage: manager.isPlaying ? "pause.fill" : "play.fill",
+                                  label: manager.isPlaying ? "Wiedergabe pausieren" : "Wiedergabe fortsetzen",
+                                  size: controlCenter) {
+                transportPlayPause()
+            }
+            .focused($transportFocus, equals: .playPause)
+            if manager.currentItem?.isLive == false {
+                PlayerTransportButton(systemImage: "goforward.15", label: "15 Sekunden vor", size: controlTransportSmall) {
+                    manager.seek(by: 15)
+                    revealControls()
+                }
+                .focused($transportFocus, equals: .forward15)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Sendung (Titel, Zeit, Fortschritt, Beschreibung, „Danach“) bzw. Film-Fortschritt.
+    @ViewBuilder
+    private var programBlock: some View {
+        let now = Date()
+        if let channel = liveChannel {
+            let programs = store.programs(for: channel)
+            let current = programs.first(where: { $0.start <= now && $0.end > now })
+            let next = programs.first(where: { $0.start > now })
+            VStack(alignment: .leading, spacing: 10) {
+                if let current {
+                    Text(current.title).font(controlEpgTitleFont).lineLimit(1)
+                    HStack(spacing: 16) {
+                        Text(current.start.formatted(date: .omitted, time: .shortened))
+                        ProgressBar(fraction: now.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1))
+                            .frame(height: 6)
+                        Text(current.end.formatted(date: .omitted, time: .shortened))
+                    }
+                    .font(controlBodyFont.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.9))
+                    if let text = current.description, !text.isEmpty {
+                        Text(text).font(controlBodyFont).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
+                    }
+                } else if let subtitle = manager.currentItem?.subtitle, !subtitle.isEmpty {
+                    Text(subtitle).font(controlEpgTitleFont).lineLimit(1)
+                }
+                if let next {
+                    Text("Danach: \(next.start.formatted(date: .omitted, time: .shortened))  \(next.title)")
+                        .font(controlBodyFont)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
+                }
+            }
+        } else if manager.currentItem?.isLive == false {
+            VStack(alignment: .leading, spacing: 10) {
+                if let subtitle = manager.currentItem?.subtitle, !subtitle.isEmpty {
+                    Text(subtitle).font(controlEpgTitleFont).lineLimit(1)
+                }
+                HStack(spacing: 16) {
+                    Text(manager.position.clockText)
+                    #if os(tvOS)
+                    ProgressBar(fraction: min(max(manager.position / max(manager.duration, 1), 0), 1)).frame(height: 6)
+                    #else
+                    Slider(value: Binding(get: { manager.position }, set: { manager.seek(to: $0) }), in: 0...max(manager.duration, 1))
+                        .tint(.white)
+                    #endif
+                    Text(manager.duration.clockText)
+                }
+                .font(controlBodyFont.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.9))
+            }
+        }
+    }
+
+    /// Untere Aktionsleiste: Senderliste · Vorheriger Sender · Aufnehmen · Ton & Untertitel · Mehr.
+    private var actionBar: some View {
+        let live = manager.currentItem?.isLive == true
+        return HStack(spacing: 0) {
+            if live {
+                Button { showQuickZap = true } label: { actionLabel("list.bullet", "Senderliste") }
+                    .accessibilityLabel("Senderliste")
+                    .focused($transportFocus, equals: .channelList)
+                    .frame(maxWidth: .infinity)
+                Button { goPrevious() } label: { actionLabel("arrow.left.arrow.right", "Vorheriger Sender") }
+                    .accessibilityLabel("Vorheriger Sender")
+                    .disabled(previousChannelID == nil)
+                    .opacity(previousChannelID == nil ? 0.45 : 1)
+                    .focused($transportFocus, equals: .previous)
+                    .frame(maxWidth: .infinity)
+                Button { recordingChannel = liveChannel } label: { actionLabel("circle.fill", "Aufnehmen", tint: Color(red: 1, green: 0.23, blue: 0.31)) }
+                    .accessibilityLabel("Aufnehmen")
+                    .disabled(liveChannel == nil)
+                    .focused($transportFocus, equals: .record)
+                    .frame(maxWidth: .infinity)
+            }
+            Button { sidePanel = .audio } label: { actionLabel("speaker.wave.2.fill", "Ton & Untertitel") }
+                .accessibilityLabel("Ton und Untertitel")
+                .focused($transportFocus, equals: .audio)
+                .frame(maxWidth: .infinity)
+            Button { sidePanel = .more } label: { actionLabel("gearshape", "Mehr") }
+                .accessibilityLabel("Mehr")
+                .focused($transportFocus, equals: .more)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(PlayerActionButtonStyle())
+        .padding(.horizontal, controlEdge)
+        .tvFocusSection()
     }
 
     private var controls: some View {
         VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Button { manager.stop(); dismiss() } label: { toolIcon("xmark") }
-                    .accessibilityLabel("Schließen")
-                    .buttonStyle(PlayerToolButtonStyle())
-                    .focused($transportFocus, equals: .close)
-            }
-            .padding(.horizontal, controlEdge)
-            .padding(.top, 28)
-            .background(alignment: .top) { LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 160) }
-            .tvFocusSection()
-            Spacer()
-            VStack(alignment: .leading, spacing: 16) {
+            topBar
+            Spacer(minLength: 0)
+            centerTransport
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 18) {
                 if let recovery = manager.recoveryMessage {
                     Text(recovery)
                         .font(.tvSmall)
@@ -1717,88 +1869,14 @@ struct PlayerView: View {
                             .foregroundStyle(.black)
                     }
                 }
-                // Titelblock
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 14) {
-                        if manager.currentItem?.isLive == true {
-                            Text("LIVE")
-                                .font(.tvSmall.weight(.heavy))
-                                .tracking(2)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Color(red: 1, green: 0.23, blue: 0.31), in: RoundedRectangle(cornerRadius: 6))
-                        }
-                        if let end = manager.sleepTimerEnd {
-                            Label("Schlaf-Timer \(end.formatted(date: .omitted, time: .shortened))", systemImage: "moon.fill")
-                                .font(.tvSmall)
-                                .foregroundStyle(.white.opacity(0.82))
-                        }
-                    }
-                    HStack(spacing: 14) {
-                        Text(manager.currentItem?.title ?? "")
-                            .font(controlHeadline)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                        // Native Qualität des laufenden Bildes (gemessen), überall gleich dargestellt.
-                        if let badge = manager.nativeQualityBadge { BadgeRow(badges: [badge]) }
-                    }
-                    if let subtitle = manager.currentItem?.subtitle, !subtitle.isEmpty {
-                        Text(subtitle).font(.title3).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
-                    }
-                }
-                // Fortschritt
-                if manager.currentItem?.isLive == false {
-                    HStack(spacing: 14) {
-                        Text(manager.position.clockText)
-                        #if os(tvOS)
-                        ProgressView(value: min(max(manager.position / max(manager.duration, 1), 0), 1))
-                            .tint(.white)
-                        #else
-                        Slider(value: Binding(get: { manager.position }, set: { manager.seek(to: $0) }), in: 0...max(manager.duration, 1))
-                            .tint(.white)
-                        #endif
-                        Text(manager.duration.clockText)
-                    }
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.9))
-                } else {
-                    Capsule().fill(.white.opacity(0.25)).frame(height: 5)
-                        .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: 140, height: 5) }
-                        .accessibilityHidden(true)
-                }
-                // Wiedergabe links, Werkzeuge rechts
-                HStack(spacing: 24) {
-                    HStack(spacing: 20) {
-                        PlayerTransportButton(systemImage: "gobackward.15", label: "15 Sekunden zurück", size: controlTransportSmall) {
-                            manager.seek(by: -15)
-                            revealControls()
-                        }
-                        .focused($transportFocus, equals: .back15)
-                        PlayerTransportButton(systemImage: manager.isPlaying ? "pause.fill" : "play.fill",
-                                              label: manager.isPlaying ? "Wiedergabe pausieren" : "Wiedergabe fortsetzen",
-                                              size: controlTransportBig) {
-                            transportPlayPause()
-                        }
-                        .focused($transportFocus, equals: .playPause)
-                        PlayerTransportButton(systemImage: "goforward.15", label: "15 Sekunden vor", size: controlTransportSmall) {
-                            manager.seek(by: 15)
-                            revealControls()
-                        }
-                        .focused($transportFocus, equals: .forward15)
-                    }
-                    Spacer(minLength: 16)
-                    toolRow
-                }
-                .foregroundStyle(.white)
+                programBlock
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, controlEdge)
+                actionBar
             }
-            .padding(.horizontal, 36)
-            .padding(.vertical, 28)
-            .liquidGlass(cornerRadius: 40)
-            .padding(.horizontal, controlEdge)
-            .padding(.bottom, 44)
-            .padding(.top, 90)
-            .background(LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .top, endPoint: .bottom))
-            .tvFocusSection()
+            .padding(.top, 70)
+            .padding(.bottom, 36)
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
         }
     }
 
@@ -1875,80 +1953,178 @@ enum SourceFailover {
     }
 }
 
-enum PlayerSidePanelKind { case sources, info }
+enum PlayerSidePanelKind { case more, sources, info, audio }
 
-/// Seitenpanel im Player: Quellenwahl und technische Streaminfo (Android: OptionPanel, StreamInfoPanel).
+/// Seitenpanel im Player wie auf Android: „Mehr“ (Engine, Bildformat, Quelle, Streaminfo …), Quellenwahl, Streaminfo, Ton & Untertitel.
 struct PlayerSidePanel: View {
     let kind: PlayerSidePanelKind
     @ObservedObject var manager: PlaybackManager
+    @Binding var fillScreen: Bool
+    let switchTo: (PlayerSidePanelKind) -> Void
     let close: () -> Void
     @Environment(\.accentPalette) private var accent
     @State private var tick = 0
 
+    private var title: String {
+        switch kind {
+        case .more: "Mehr"
+        case .sources: "Quelle"
+        case .info: "Streaminfo"
+        case .audio: "Ton & Untertitel"
+        }
+    }
+
+    private static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0]
+    private static let sleepSteps: [Int?] = [nil, 15, 30, 45, 60, 90]
+
+    private func row(_ icon: String?, _ text: String, selected: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                if let icon { Image(systemName: icon).frame(width: 34) }
+                Text(text).lineLimit(1)
+                Spacer(minLength: 8)
+                if selected { Image(systemName: "checkmark").foregroundStyle(accent.primary) }
+            }
+            .font(.title3.weight(.medium))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? Color.white.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .opacity(enabled ? 1 : 0.5)
+        }
+        .buttonStyle(PlayerPanelRowStyle())
+        .disabled(!enabled)
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text).font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.6)).padding(.horizontal, 18).padding(.top, 10)
+    }
+
+    private var sourceCount: Int { manager.sourceLabels.count }
+
+    @ViewBuilder
+    private var content: some View {
+        switch kind {
+        case .more:
+            sectionTitle("Bild & Ton")
+            row("cpu", "Player-Engine: \(manager.vlcEngine != nil ? "VLC" : "AVPlayer") · \(manager.transportLabel ?? "Standard")", enabled: false) {}
+            row("square.stack.3d.up", "Bildformat: \(fillScreen ? "Füllen" : "Anpassen (Standard)")") { fillScreen.toggle() }
+            row("clock", "Ton-Versatz (nur mit LibVLC)", enabled: false) {}
+            if manager.currentItem?.isLive == true || sourceCount > 1 {
+                let quality = manager.nativeQualityBadge.map { " · \($0)" } ?? ""
+                row("square.stack.3d.up", "Quelle \(manager.activeVariant + 1)/\(max(sourceCount, 1))\(quality)") { switchTo(.sources) }
+            }
+            sectionTitle("Wiedergabe")
+            if manager.currentItem?.isLive == false {
+                row("gauge.with.dots.needle.33percent", "Geschwindigkeit: \(manager.playbackRate.formatted())×") {
+                    let next = Self.rates.first(where: { $0 > manager.playbackRate + 0.01 }) ?? Self.rates[0]
+                    manager.setRate(next)
+                }
+            }
+            row(manager.sleepTimerEnd == nil ? "moon" : "moon.fill", "Sleep-Timer: \(sleepLabel)") {
+                manager.scheduleSleepTimer(minutes: nextSleepMinutes())
+            }
+            row("info.circle", "Streaminfo") { switchTo(.info) }
+            #if os(iOS)
+            if manager.pictureInPicturePossible {
+                row("pip.enter", "Bild im Bild") { manager.togglePictureInPicture(); close() }
+            }
+            #endif
+        case .sources:
+            let labels = manager.sourceLabels
+            if labels.count < 2 {
+                Text("Für diesen Titel gibt es nur eine Quelle.")
+                    .font(.callout).foregroundStyle(.white.opacity(0.7)).padding(18)
+            }
+            ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
+                row(nil, label, selected: manager.activeVariant == index) {
+                    manager.selectVariant(index)
+                    close()
+                }
+            }
+        case .info:
+            let _ = tick
+            ForEach(Array(manager.streamInfoLines().enumerated()), id: \.offset) { _, line in
+                HStack {
+                    Text(line.0).foregroundStyle(.white.opacity(0.6))
+                    Spacer()
+                    Text(line.1).fontWeight(.semibold)
+                }
+                .font(.callout)
+                .padding(.horizontal, 18).padding(.vertical, 8)
+            }
+        case .audio:
+            sectionTitle("Ton")
+            if manager.audioTracks.isEmpty {
+                Text("Keine alternativen Tonspuren.").font(.callout).foregroundStyle(.white.opacity(0.7)).padding(18)
+            }
+            ForEach(manager.audioTracks) { track in
+                row("waveform", track.title, selected: manager.selectedAudioTrackID == track.id) { manager.selectAudioTrack(id: track.id) }
+            }
+            sectionTitle("Untertitel")
+            row("captions.bubble", "Aus", selected: manager.selectedSubtitleTrackID == nil) { manager.selectSubtitleTrack(id: nil) }
+            ForEach(manager.subtitleTracks) { track in
+                row("captions.bubble", track.title, selected: manager.selectedSubtitleTrackID == track.id) { manager.selectSubtitleTrack(id: track.id) }
+            }
+        }
+    }
+
+    private var sleepLabel: String {
+        guard let end = manager.sleepTimerEnd else { return "Aus" }
+        return "bis \(end.formatted(date: .omitted, time: .shortened))"
+    }
+
+    private func nextSleepMinutes() -> Int? {
+        guard let end = manager.sleepTimerEnd else { return Self.sleepSteps[1] }
+        let remaining = Int(end.timeIntervalSinceNow / 60)
+        return Self.sleepSteps.compactMap { $0 }.first(where: { $0 > remaining + 1 })
+    }
+
     var body: some View {
         HStack {
             Spacer()
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label(kind == .sources ? "Quellen" : "Streaminfo", systemImage: kind == .sources ? "list.bullet.rectangle" : "info.circle")
-                        .font(.headline)
+                    Text(title).font(.largeTitle.weight(.bold))
                     Spacer()
-                    Button(action: close) { Image(systemName: "xmark") }
-                        .accessibilityLabel("Panel schließen")
-                }
-                .padding()
-                ScrollView {
-                    VStack(spacing: 8) {
-                        switch kind {
-                        case .sources:
-                            let labels = manager.sourceLabels
-                            if labels.count < 2 {
-                                Text("Für diesen Titel gibt es nur eine Quelle.")
-                                    .font(.callout).foregroundStyle(Color.dimText).padding()
-                            }
-                            ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
-                                Button {
-                                    manager.selectVariant(index)
-                                    close()
-                                } label: {
-                                    HStack {
-                                        Text(label).font(.callout.weight(.semibold)).lineLimit(1)
-                                        Spacer()
-                                        if manager.activeVariant == index { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent.primary) }
-                                    }
-                                    .padding(10)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Brand.panelLight.opacity(manager.activeVariant == index ? 0.95 : 0.58), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                }
-                                .buttonStyle(GuevenCardButtonStyle())
-                            }
-                        case .info:
-                            let _ = tick
-                            ForEach(Array(manager.streamInfoLines().enumerated()), id: \.offset) { _, line in
-                                HStack {
-                                    Text(line.0).foregroundStyle(Color.dimText)
-                                    Spacer()
-                                    Text(line.1).fontWeight(.semibold)
-                                }
-                                .font(.callout)
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                            }
-                        }
+                    Button(action: kind == .more || kind == .audio ? close : { switchTo(.more) }) {
+                        Image(systemName: kind == .more || kind == .audio ? "xmark" : "chevron.left")
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 56, height: 56)
+                            .background(.white.opacity(0.16), in: Circle())
                     }
-                    .padding([.horizontal, .bottom])
+                    .buttonStyle(PlayerToolButtonStyle())
+                    .accessibilityLabel(kind == .more || kind == .audio ? "Panel schließen" : "Zurück")
                 }
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                ScrollView { VStack(spacing: 4) { content }.padding(.bottom, 12) }
             }
-            .frame(width: 520)
-            .frame(maxHeight: .infinity)
-            .background(.black.opacity(0.88))
+            .padding(24)
+            .frame(width: 640)
+            .frame(maxHeight: 820)
+            .liquidGlass(cornerRadius: 36)
+            .padding(40)
             .foregroundStyle(.white)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 tick &+= 1
             }
         }
+    }
+}
+
+/// Zeile im Seitenpanel: Fokus = helle Fläche.
+struct PlayerPanelRowStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(focused ? 0.28 : 0)))
+            .scaleEffect(focused ? 1.02 : 1)
+            .animation(.easeOut(duration: 0.12), value: focused)
     }
 }
 

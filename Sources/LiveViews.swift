@@ -2,6 +2,11 @@ import SwiftUI
 import Combine
 import AVFoundation
 
+/// Auswahl der Live-Vorschau in eigenem Objekt: Fokuswechsel sollen nicht die ganze Senderliste neu berechnen.
+final class LivePreviewSelection: ObservableObject {
+    @Published var channelID: String?
+}
+
 enum TVLiveSpecialFilter: Hashable {
     case none, recent, often
 }
@@ -16,14 +21,14 @@ struct LiveView: View {
     @State private var showMosaic = false
     @State private var showSearch = false
     @State private var recordingChannel: Channel?
-    @State private var previewChannelID: String?
+    /// Auswahl der Vorschau liegt in eigenem Objekt: Fokuswechsel sollen nicht die ganze Senderliste neu berechnen.
+    @State private var selection = LivePreviewSelection()
     @State private var previewTask: Task<Void, Never>?
     @State private var visibleLimit = 120
     @State private var filteredChannelsState: [Channel] = []
     @State private var filtersReady = false
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
-    @FocusState private var focusedChannelID: String?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var useSplitNavigation: Bool {
@@ -195,34 +200,19 @@ struct LiveView: View {
                         .frame(width: 215)
                     }
                 }
-                ScrollView {
-                    LazyVStack(spacing: 7) {
-                        ForEach(Array(displayedChannels.enumerated()), id: \.element.id) { index, channel in
-                            Button { play(channel) } label: {
-                                TVChannelRow(channel: channel, number: index + 1)
-                            }
-                            .buttonStyle(TVRowButtonStyle())
-                            .focused($focusedChannelID, equals: channel.id)
-                            .contextMenu { channelMenu(channel) }
-                            .onAppear {
-                                if index >= displayedChannels.count - 4, visibleLimit < filteredChannels.count {
-                                    visibleLimit += 120
-                                }
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
+                TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
+                                  onFocus: { schedulePreview(channelID: $0) },
+                                  play: { play($0) },
+                                  menu: { channelMenu($0) })
+                    .equatable()
             }
             .frame(maxWidth: .infinity)
-            tvLivePreview
-                .frame(width: 540)
+            TVLivePreviewPanel(channels: filteredChannels, selection: selection, player: player, onMosaic: { showMosaic = true })
+                .frame(width: 720)
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, 0)
         .padding(.top, 12)
-        .onChange(of: focusedChannelID) { _, newValue in
-            if let newValue { schedulePreview(channelID: newValue) }
-        }
         .onDisappear {
             previewTask?.cancel()
             if player.isPreviewing { player.stop() }
@@ -306,9 +296,100 @@ struct LiveView: View {
         
     }
 
-    private var tvLivePreview: some View {
-        let channel = filteredChannels.first(where: { $0.id == previewChannelID }) ?? filteredChannels.first
-        return VStack(alignment: .leading, spacing: 16) {
+    private func schedulePreview(channelID: String) {
+        selection.channelID = channelID
+        previewTask?.cancel()
+        previewTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled, selection.channelID == channelID,
+                  let channel = store.channel(withID: channelID) else { return }
+            player.playPreview(store.playbackItem(for: channel))
+        }
+    }
+
+    /// Senderliste als eigene Ansicht: wird nur neu berechnet, wenn sich Sender oder Favoriten ändern – nicht bei Fokus-, Player- oder Store-Ticks.
+    private struct TVChannelListView<MenuContent: View>: View, Equatable {
+        let channels: [Channel]
+        let total: Int
+        @Binding var visibleLimit: Int
+        let store: AppStore
+        let onFocus: (String) -> Void
+        let play: (Channel) -> Void
+        let menu: (Channel) -> MenuContent
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.total == rhs.total && lhs.channels.count == rhs.channels.count
+                && zip(lhs.channels, rhs.channels).allSatisfy { $0.id == $1.id && $0.favorite == $1.favorite && $0.logoURL == $1.logoURL }
+        }
+
+        var body: some View {
+            ScrollView {
+                LazyVStack(spacing: 7) {
+                    ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
+                        Button { play(channel) } label: {
+                            TVChannelRow(channel: channel, number: index + 1, store: store, onFocus: onFocus)
+                        }
+                        .buttonStyle(TVRowButtonStyle())
+                        .contextMenu { menu(channel) }
+                        .onAppear {
+                            if index >= channels.count - 4, visibleLimit < total { visibleLimit += 120 }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private struct TVChannelRow: View {
+        let channel: Channel
+        let number: Int
+        /// Bewusst ohne Beobachtung: Die Zeile soll nicht bei jeder Store-Änderung neu zeichnen.
+        let store: AppStore
+        let onFocus: (String) -> Void
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            let now = store.nowNext(for: channel).now
+            HStack(spacing: 14) {
+                Text("\(number)")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(Color.dimText)
+                    .frame(width: 48, alignment: .trailing)
+                LogoImage(urlString: channel.logoURL, size: 56)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(channel.name).font(.headline.weight(.bold)).lineLimit(1)
+                        if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.tvSmall) }
+                    }
+                    if let now {
+                        Text(now.title).font(.subheadline).foregroundStyle(Color.dimText).lineLimit(1)
+                        ProgressBar(fraction: Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))
+                            .frame(height: 4)
+                    } else {
+                        Text("–").font(.subheadline).foregroundStyle(Color.dimText).lineLimit(1)
+                    }
+                }
+                Spacer()
+                BadgeRow(badges: channel.qualityBadges)
+            }
+            .onChange(of: isFocused) { _, focused in
+                if focused { onFocus(channel.id) }
+            }
+        }
+    }
+
+    /// Feste Vorschau rechts (nicht Teil der scrollenden Liste), mit Ton; Android: Vorschau + EpgDetails.
+    private struct TVLivePreviewPanel: View {
+        let channels: [Channel]
+        @ObservedObject var selection: LivePreviewSelection
+        @ObservedObject var player: PlaybackManager
+        let onMosaic: () -> Void
+        @EnvironmentObject private var store: AppStore
+
+        var body: some View {
+            let channel = channels.first(where: { $0.id == selection.channelID }) ?? channels.first
+            VStack(alignment: .leading, spacing: 16) {
             Button {
                 player.presentCurrentPlayback()
                 if let channel { store.markChannelWatched(channel) }
@@ -358,7 +439,7 @@ struct LiveView: View {
             .disabled(channel == nil || player.currentItem?.id != channel?.id)
 
             if let channel {
-                TVEpgPanel(channel: channel, onMosaic: { showMosaic = true })
+                TVEpgPanel(channel: channel, onMosaic: onMosaic)
             } else {
                 Text("Wähle einen Sender – hier erscheinen die laufende Sendung und was danach kommt.")
                     .font(.callout)
@@ -366,48 +447,6 @@ struct LiveView: View {
                     .padding(.horizontal, 8)
             }
         }
-    }
-
-    private func schedulePreview(channelID: String) {
-        previewChannelID = channelID
-        previewTask?.cancel()
-        previewTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            guard !Task.isCancelled, previewChannelID == channelID,
-                  let channel = store.channel(withID: channelID) else { return }
-            player.playPreview(store.playbackItem(for: channel))
-        }
-    }
-
-    private struct TVChannelRow: View {
-        @EnvironmentObject private var store: AppStore
-        let channel: Channel
-        let number: Int
-
-        var body: some View {
-            let now = store.nowNext(for: channel).now
-            HStack(spacing: 14) {
-                Text("\(number)")
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(Color.dimText)
-                    .frame(width: 48, alignment: .trailing)
-                LogoImage(urlString: channel.logoURL, size: 56)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(channel.name).font(.headline.weight(.bold)).lineLimit(1)
-                        if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red).font(.tvSmall) }
-                    }
-                    if let now {
-                        Text(now.title).font(.subheadline).foregroundStyle(Color.dimText).lineLimit(1)
-                        ProgressBar(fraction: Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1))
-                            .frame(height: 4)
-                    } else {
-                        Text("–").font(.subheadline).foregroundStyle(Color.dimText).lineLimit(1)
-                    }
-                }
-                Spacer()
-                BadgeRow(badges: channel.qualityBadges)
-            }
         }
     }
 
