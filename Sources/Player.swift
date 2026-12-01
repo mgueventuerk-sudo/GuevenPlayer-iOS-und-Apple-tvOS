@@ -336,7 +336,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     private func standbyTick() {
-        guard store?.settings.standbyPreload == true, let item = currentItem, item.isLive, !item.fallbackStreamURLs.isEmpty,
+        guard store?.settings.standbyPreload == true, let item = currentItem, !item.fallbackStreamURLs.isEmpty,
               !isPreviewing, vlcEngine == nil, errorMessage == nil, lastPathSatisfied else {
             if standby != nil { releaseStandby() }
             return
@@ -375,7 +375,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.standbyLoading = false }
-            guard let first = StreamPlan.candidates(for: source.url, isLive: true).first else { self.standbyFailed.insert(index); return }
+            guard let first = StreamPlan.candidates(for: source.url, isLive: item.isLive).first else { self.standbyFailed.insert(index); return }
             var headers = source.headers
             var sessionID: String?
             let url: URL
@@ -384,7 +384,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 url = u
                 if headers["User-Agent"] == nil { headers["User-Agent"] = "GuevenPlayer" }
             case .repackaged(let u):
-                guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers) else { self.standbyFailed.insert(index); return }
+                guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers, spillToDisk: self.store?.settings.preloadStorage == .disk) else { self.standbyFailed.insert(index); return }
                 sessionID = opened.id
                 url = opened.playlist
                 headers = [:]
@@ -398,7 +398,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
             let player = self.makeAVPlayer(item, url: url, headers: headers)
             player.isMuted = true
-            player.play()
+            if item.isLive { player.play() }   // Film/Serie: nur laden und puffern, Wechsel springt zur aktuellen Stelle
             var held = Standby(index: index, player: player, sessionID: sessionID)
             held.observer = player.currentItem?.observe(\.status, options: [.new]) { [weak self] playerItem, _ in
                 Task { @MainActor in self?.standbyStatusChanged(playerItem, index: index) }
@@ -425,7 +425,7 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     /// Übernimmt die bereitliegende Ersatzquelle als Hauptplayer. false = nichts bereit (kalter Start folgt).
     private func adoptStandby(index: Int, item: PlaybackItem) -> Bool {
-        guard item.isLive, let held = standby, held.ready, held.index == index else { return false }
+        guard let held = standby, held.ready, held.index == index else { return false }
         held.observer?.invalidate()
         standby = nil
         proxySessionID = held.sessionID
@@ -707,7 +707,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 // Gleicher Absender wie bei der Umpackung: Manche Anbieter lehnen AppleCoreMedia mit 401 ab.
                 if !u.isFileURL, headers["User-Agent"] == nil { headers["User-Agent"] = "GuevenPlayer" }
             case .repackaged(let u):
-                guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers) else {
+                guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers, spillToDisk: store?.settings.preloadStorage == .disk) else {
                     self?.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Lokaler Server nicht verfügbar")
                     return
                 }
@@ -758,7 +758,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .standard: multiplier = 1.0
         case .stable: multiplier = 2.0
         }
-        playerItem.preferredForwardBufferDuration = item.isLive ? max(1, liveCushion * multiplier) : 10 * multiplier
+        let vodAhead: TimeInterval = store?.settings.standbyPreload == true ? 30 : 10   // Vorladen an: Film/Serie puffert weit voraus
+        playerItem.preferredForwardBufferDuration = item.isLive ? max(1, liveCushion * multiplier) : vodAhead * multiplier
         let player = AVPlayer(playerItem: playerItem)
         player.automaticallyWaitsToMinimizeStalling = true
         player.allowsExternalPlayback = true

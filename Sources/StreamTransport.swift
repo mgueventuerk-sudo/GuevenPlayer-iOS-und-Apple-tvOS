@@ -19,6 +19,8 @@ final class LocalHLSProxy: @unchecked Sendable {
         var lastTouch = Date()
         var closed = false
         var waiting: [NWConnection] = []
+        /// Interner Speicher: Segmente liegen als Dateien in `directory` statt im Arbeitsspeicher.
+        var directory: URL?
         init(id: String, url: URL, headers: [String: String]) { self.id = id; self.url = url; self.headers = headers }
     }
 
@@ -28,6 +30,8 @@ final class LocalHLSProxy: @unchecked Sendable {
     private var sessions: [String: Session] = [:]
     private var sweeper: DispatchSourceTimer?
     private let keepSegments = 8
+    /// Auf der Platte ist Platz für ein langes Vorladen (≈ 60 s bei 2-s-Segmenten).
+    private let keepSegmentsOnDisk = 30
     private let maxReconnects = 6
     private let idleLimit: TimeInterval = 90
 
@@ -55,13 +59,18 @@ final class LocalHLSProxy: @unchecked Sendable {
     // MARK: Öffentliche API
 
     /// Legt eine Sitzung an und liefert die lokale Playlist-Adresse (nil, wenn der Server nicht startet).
-    func open(url: URL, headers: [String: String]) async -> (id: String, playlist: URL)? {
+    func open(url: URL, headers: [String: String], spillToDisk: Bool = false) async -> (id: String, playlist: URL)? {
         guard await ensureListening() != nil else { return nil }
         return await withCheckedContinuation { cont in
             queue.async {
                 guard let port = self.port else { cont.resume(returning: nil); return }
                 let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
                 let session = Session(id: id, url: url, headers: headers)
+                if spillToDisk {
+                    let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+                    let dir = base.appendingPathComponent("StreamPreload/\(id)", isDirectory: true)
+                    if (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil { session.directory = dir }
+                }
                 self.sessions[id] = session
                 self.connect(session)
                 self.startSweeper()
@@ -133,7 +142,8 @@ final class LocalHLSProxy: @unchecked Sendable {
             } else if comps[2].hasPrefix("seg"), comps[2].hasSuffix(".ts"),
                       let n = Int(comps[2].dropFirst(3).dropLast(3)),
                       let item = session.segments.first(where: { $0.seq == n }) {
-                self.respond(conn, status: 200, body: item.seg.data, type: "video/MP2T")
+                let body = session.directory.flatMap { try? Data(contentsOf: $0.appendingPathComponent("seg\(n).ts")) } ?? item.seg.data
+                self.respond(conn, status: 200, body: body, type: "video/MP2T")
             } else {
                 self.respond(conn, status: 404, body: Data())
             }
@@ -200,12 +210,20 @@ final class LocalHLSProxy: @unchecked Sendable {
         let new = s.segmenter.feed(data)
         guard !new.isEmpty else { return }
         for seg in new {
-            s.segments.append((s.nextSeq, seg))
+            var stored = seg
+            if let dir = s.directory {
+                if (try? seg.data.write(to: dir.appendingPathComponent("seg\(s.nextSeq).ts"), options: .atomic)) != nil { stored.data = Data() }
+            }
+            s.segments.append((s.nextSeq, stored))
             s.nextSeq += 1
         }
-        if s.segments.count > keepSegments {
-            let drop = s.segments.count - keepSegments
+        let limit = s.directory == nil ? keepSegments : keepSegmentsOnDisk
+        if s.segments.count > limit {
+            let drop = s.segments.count - limit
             s.discontinuitySequence += s.segments.prefix(drop).filter { $0.seg.discontinuity }.count
+            if let dir = s.directory {
+                for old in s.segments.prefix(drop) { try? FileManager.default.removeItem(at: dir.appendingPathComponent("seg\(old.seq).ts")) }
+            }
             s.segments.removeFirst(drop)
         }
         if s.segments.count >= 2, !s.waiting.isEmpty {
@@ -233,6 +251,7 @@ final class LocalHLSProxy: @unchecked Sendable {
     private func drop(_ id: String) {
         guard let s = sessions.removeValue(forKey: id) else { return }
         s.closed = true
+        if let dir = s.directory { try? FileManager.default.removeItem(at: dir) }
         s.task?.cancel()
         s.urlSession?.invalidateAndCancel()
         for conn in s.waiting { respond(conn, status: 504, body: Data()) }

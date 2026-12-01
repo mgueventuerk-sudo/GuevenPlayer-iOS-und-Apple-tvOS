@@ -206,7 +206,7 @@ Section("Wiedergabe") {
                     Text("Aus").tag("Aus")
                 }
                 Toggle("Wiedergabe-Wächter", isOn: $store.settings.playbackSupervisor)
-                Toggle("Ersatzquelle vorladen (anderer Zugang)", isOn: $store.settings.standbyPreload)
+                Toggle("Vorladen: Live, Filme, Serien (nur über zweiten Zugang)", isOn: $store.settings.standbyPreload)
                 if ExternalEngineKind.allCases.contains(where: \.isAvailable) {
                     Picker("Zusatz-Engine (MKV, AVI, Notfall)", selection: $store.settings.externalEngine) {
                         ForEach(ExternalEnginePreference.allCases.filter { !$0.order.isEmpty }) { Text($0.label).tag($0) }
@@ -273,7 +273,7 @@ Section("Oberfläche") {
                 Toggle("Effekte reduzieren", isOn: $store.settings.reducedEffects)
                 Toggle("TV-Guide ausblenden", isOn: $store.settings.hideGuide)
                 Toggle("Bilder vorladen", isOn: $store.settings.preloadImages)
-                Picker("Vorladen speichern in", selection: $store.settings.preloadStorage) {
+                Picker("Vorladen speichern in (Bilder, Live-Puffer)", selection: $store.settings.preloadStorage) {
                     ForEach(PreloadStorage.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Alle Zugänge gemeinsam anzeigen", isOn: $store.settings.showAllAccounts)
