@@ -50,8 +50,9 @@ final class RemoteAnchorView: UIView {
 
     private func startWatchdog() {
         watchdog?.invalidate()
-        watchdog = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
-            guard let self, self.active, self.window != nil else { return }
+        watchdog = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            guard self.active, self.window != nil else { return }
             if !self.isFocused { UIFocusSystem.focusSystem(for: self)?.requestFocusUpdate(to: self) }
         }
     }
@@ -60,8 +61,6 @@ final class RemoteAnchorView: UIView {
         watchdog?.invalidate()
         watchdog = nil
     }
-
-    deinit { watchdog?.invalidate() }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var unhandled = Set<UIPress>()
