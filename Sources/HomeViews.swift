@@ -68,6 +68,7 @@ struct HomeView: View {
         .task(id: "\(store.epgPrograms.count)-\(store.visibleChannels.count)") {
             // Nicht im body: Der EPG-Abgleich über alle Sender ist teuer.
             tonight = AppLog.shared.timed("Home: Heute Abend") { store.tonightPicks() }
+            await Task.yield()   // Fokus/Rendering zwischen den zwei schweren Läufen bedienen
             liveNow = AppLog.shared.timed("Home: Jetzt live") { store.liveNowChannels() }
         }
         .task(id: "\(store.progress.count)-\(store.visibleMovies.count)-\(store.visibleSeries.count)-\(store.visibleChannels.count)") {
