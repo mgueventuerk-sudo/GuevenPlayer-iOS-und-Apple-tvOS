@@ -51,6 +51,7 @@ struct GuevenPlayerApp: App {
                         if store.settings.appLock { store.unlockedUntil = nil }
                         if !store.unlockedCategoryIDs.isEmpty { store.unlockedCategoryIDs = [] }
                         store.flushSave()
+                        if playback.isPreviewing { playback.stop() }
                     }
                 }
         }

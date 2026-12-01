@@ -128,35 +128,62 @@ actor ImageCache {
         }
     }
 
+    /// Wartende je Download; fällt der letzte weg (Zelle scrollt aus dem Bild), wird der Download abgebrochen.
+    private var waiters: [String: Int] = [:]
+
+    private func awaitFlight(_ task: Task<UIImage?, Never>, _ flightKey: String) async -> UIImage? {
+        await withTaskCancellationHandler { await task.value } onCancel: { Task { await self.dropWaiter(flightKey) } }
+    }
+
+    private func dropWaiter(_ flightKey: String) {
+        let remaining = (waiters[flightKey] ?? 1) - 1
+        if remaining > 0 { waiters[flightKey] = remaining; return }
+        waiters[flightKey] = nil
+        inFlight[flightKey]?.cancel()
+        inFlight[flightKey] = nil
+    }
+
     func image(for urlString: String?, maxPixelSize: Int = 500) async -> UIImage? {
         guard let urlString, !urlString.isEmpty, let url = URL(string: urlString) else { return nil }
-        let key = urlString as NSString
+        // Schlüssel enthält die Zielgröße: Logo (180 px) und Poster (700 px) derselben URL dürfen sich nicht überschreiben.
+        let flightKey = "\(urlString)|\(maxPixelSize)"
+        let key = flightKey as NSString
         if let cached = memoryCache.object(forKey: key) { return cached }
         if useDisk, let data = try? Data(contentsOf: diskURL(urlString, maxPixelSize)), let image = UIImage(data: data) {
             memoryCache.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
             return image
         }
-        if let failedAt = failedUntil[urlString], failedAt > Date() { return nil }
-        if let task = inFlight[urlString] { return await task.value }
-        let task = Task<UIImage?, Never> {
+        if let failedAt = failedUntil[flightKey], failedAt > Date() { return nil }
+        if let task = inFlight[flightKey] {
+            waiters[flightKey, default: 0] += 1
+            return await awaitFlight(task, flightKey)
+        }
+        // Abgekoppelt: Dekodieren blockiert den Actor nicht, und Abbruch erreicht URLSession.
+        let task = Task.detached(priority: .utility) { () -> UIImage? in
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   data.count <= 12 * 1024 * 1024,
                   let image = Self.downsample(data: data, maxPixelSize: maxPixelSize) else { return nil }
             return image
         }
-        inFlight[urlString] = task
-        let result = await task.value
-        inFlight[urlString] = nil
+        inFlight[flightKey] = task
+        waiters[flightKey] = 1
+        let result = await awaitFlight(task, flightKey)
+        inFlight[flightKey] = nil
+        waiters[flightKey] = nil
         if let result {
             let cost = Int(result.size.width * result.size.height * result.scale * result.scale * 4)
             memoryCache.setObject(result, forKey: key, cost: cost)
             if useDisk, let jpeg = result.jpegData(compressionQuality: 0.85) {
                 try? jpeg.write(to: diskURL(urlString, maxPixelSize), options: .atomic)
             }
-            failedUntil[urlString] = nil
-        } else {
-            failedUntil[urlString] = Date().addingTimeInterval(300)
+            failedUntil[flightKey] = nil
+        } else if !task.isCancelled {
+            if failedUntil.count > 5_000 {
+                let now = Date()
+                failedUntil = failedUntil.filter { $0.value > now }
+            }
+            failedUntil[flightKey] = Date().addingTimeInterval(300)
         }
         return result
     }
@@ -335,6 +362,7 @@ struct PosterImage: View {
     let urlString: String?
     var aspect: CGFloat = 2/3
     var corner: CGFloat = 14
+    var maxPixelSize = 500   // gleich dem Vorladen; 220-pt-Karte = 440 px
 
     @State private var loadedImage: UIImage?
 
@@ -351,7 +379,7 @@ struct PosterImage: View {
                 }
             }
             .task(id: urlString) {
-                loadedImage = await ImageCache.shared.image(for: urlString, maxPixelSize: 700)
+                loadedImage = await ImageCache.shared.image(for: urlString, maxPixelSize: maxPixelSize)
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
@@ -820,8 +848,8 @@ struct CastRow: View {
                                     VStack(spacing: 6) {
                                         ZStack {
                                             Circle().fill(Brand.panelLight)
-                                            if let photo = member.photoURL, let url = URL(string: photo) {
-                                                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+                                            if let photo = member.photoURL, !photo.isEmpty {
+                                                PosterImage(urlString: photo, aspect: 1, corner: 0, maxPixelSize: 240)
                                             } else {
                                                 Text(String(member.name.prefix(1))).font(.title2.weight(.bold)).foregroundStyle(Color.dimText)
                                             }

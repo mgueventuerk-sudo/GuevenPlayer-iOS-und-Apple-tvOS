@@ -42,7 +42,7 @@ final class LocalHLSProxy: @unchecked Sendable {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 completionHandler(.cancel)
-                owner?.streamEnded(sessionID, failed: true)
+                owner?.streamEnded(sessionID, failed: true, retry: ![401, 403, 404, 410].contains(http.statusCode))
             } else {
                 completionHandler(.allow)
             }
@@ -234,11 +234,11 @@ final class LocalHLSProxy: @unchecked Sendable {
         }
     }
 
-    fileprivate func streamEnded(_ id: String, failed: Bool) {
+    fileprivate func streamEnded(_ id: String, failed: Bool, retry: Bool = true) {
         guard let s = sessions[id], !s.closed else { return }
         s.urlSession?.invalidateAndCancel()
         s.task = nil
-        guard s.reconnects < maxReconnects else { drop(id); return }
+        guard retry, s.reconnects < maxReconnects else { drop(id); return }
         s.reconnects += 1
         s.segmenter.restart()
         let delay = min(Double(s.reconnects), 4)

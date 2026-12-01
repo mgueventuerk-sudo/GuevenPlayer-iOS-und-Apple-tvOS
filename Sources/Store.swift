@@ -113,15 +113,17 @@ private func makeEPGStorageKey(accountID: UUID?, channelKey: String) -> String {
 }
 
 private func buildEPGIndexes(_ programs: [EpgProgram]) -> (index: [String: [EpgProgram]], normalizedKeys: [String: String]) {
-    let index = Dictionary(grouping: programs, by: { makeEPGStorageKey(accountID: $0.accountID, channelKey: $0.channelKey) }).mapValues { $0.sorted { $0.start < $1.start } }
-    let normalized = Dictionary(
-        programs.map { row in
-            let normalizedStorageKey = makeEPGStorageKey(accountID: row.accountID, channelKey: row.channelKey.normalizedMatchKey)
-            let originalStorageKey = makeEPGStorageKey(accountID: row.accountID, channelKey: row.channelKey)
-            return (normalizedStorageKey, originalStorageKey)
-        },
-        uniquingKeysWith: { first, _ in first }
-    )
+    // Pro Sender (nicht pro Programmzeile) normalisieren: bei Millionen Zeilen sonst Millionen Folding-Aufrufe.
+    let grouped = Dictionary(grouping: programs, by: { makeEPGStorageKey(accountID: $0.accountID, channelKey: $0.channelKey) })
+    var index = [String: [EpgProgram]](minimumCapacity: grouped.count)
+    var normalized = [String: String](minimumCapacity: grouped.count)
+    for (key, rows) in grouped {
+        index[key] = rows.sorted { $0.start < $1.start }
+        let first = rows[0]
+        let normalizedKey = makeEPGStorageKey(accountID: first.accountID, channelKey: first.channelKey.normalizedMatchKey)
+        if let old = normalized[normalizedKey], old <= key { continue }   // deterministisch, unabhängig von der Dictionary-Reihenfolge
+        normalized[normalizedKey] = key
+    }
     return (index, normalized)
 }
 
@@ -1622,14 +1624,26 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Sender ohne EPG laufen bei jedem Zeilenaufbau durch den Fallback-Pfad; Folding nur einmal je Schlüssel.
+    private var epgNormalizedKeyMemo: [String: String] = [:]
+
+    private func normalizedEPGKey(_ key: String) -> String {
+        if let hit = epgNormalizedKeyMemo[key] { return hit }
+        if epgNormalizedKeyMemo.count > 50_000 { epgNormalizedKeyMemo.removeAll(keepingCapacity: true) }
+        let value = key.normalizedMatchKey
+        epgNormalizedKeyMemo[key] = value
+        return value
+    }
+
     private func epgRows(for channel: Channel) -> [EpgProgram] {
         var channel = channel
         if let chosen = epgOverrides.get(channel.id) { channel.epgKey = chosen.key }
         if let rows = epgIndex[epgStorageKey(accountID: channel.accountID, channelKey: channel.epgKey)] { return rows }
         if let rows = epgIndex[epgStorageKey(accountID: nil, channelKey: channel.epgKey)] { return rows }
-        let normalizedKey = epgStorageKey(accountID: channel.accountID, channelKey: channel.epgKey.normalizedMatchKey)
+        let matchKey = normalizedEPGKey(channel.epgKey)
+        let normalizedKey = epgStorageKey(accountID: channel.accountID, channelKey: matchKey)
         if let storageKey = epgNormalizedKeys[normalizedKey], let rows = epgIndex[storageKey] { return rows }
-        let legacyNormalizedKey = epgStorageKey(accountID: nil, channelKey: channel.epgKey.normalizedMatchKey)
+        let legacyNormalizedKey = epgStorageKey(accountID: nil, channelKey: matchKey)
         if let storageKey = epgNormalizedKeys[legacyNormalizedKey], let rows = epgIndex[storageKey] { return rows }
         return []
     }
@@ -1696,7 +1710,7 @@ final class AppStore: ObservableObject {
     private func cachedNormalized(_ value: String) -> String {
         if let cached = normalizedTextCache[value] { return cached }
         let normalized = value.normalizedSearchText
-        if normalizedTextCache.count > 20_000 { normalizedTextCache.removeAll(keepingCapacity: true) }
+        if normalizedTextCache.count > 120_000 { normalizedTextCache.removeAll(keepingCapacity: true) }
         normalizedTextCache[value] = normalized
         return normalized
     }
@@ -2190,9 +2204,12 @@ final class AppStore: ObservableObject {
         if let active = settings.activePlaylistID, !keep.contains(active) { settings.activePlaylistID = accounts.first?.id }
         migrateSensitiveSettings()
         favoriteKeys = Set(payload.favorites)
+        holdCacheInvalidation = true   // sonst verwirft jede der ~55 000 Zuweisungen die abgeleiteten Listen
         for i in channels.indices { channels[i].favorite = favoriteKeys.contains(channels[i].id) }
         for i in movies.indices { movies[i].favorite = favoriteKeys.contains(movies[i].id) }
         for i in series.indices { series[i].favorite = favoriteKeys.contains(series[i].id) }
+        holdCacheInvalidation = false
+        invalidateDerivedCaches()
         progress = payload.progress
         for (key, value) in payload.passwords { KeychainStore.set(value, key: key) }
         save()
