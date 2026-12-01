@@ -1160,9 +1160,10 @@ struct RatingRing: View {
                 .stroke(tint, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.easeOut(duration: 0.8), value: shown)
-            Text("\(score)%").font(.callout.weight(.bold)).monospacedDigit()
+            Text("\(score)%").font(.footnote.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6)
         }
-        .frame(width: 64, height: 64)
+        .frame(width: 72, height: 72)
+        .fixedSize()
         .onAppear { shown = true }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Bewertung \(score) Prozent")
