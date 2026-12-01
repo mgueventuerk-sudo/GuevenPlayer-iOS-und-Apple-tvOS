@@ -1511,7 +1511,8 @@ struct PlayerView: View {
         switch direction {
         case .up: zap(-1)
         case .down: zap(1)
-        default: break  // Links/Rechts öffnen im Live-TV nichts; die Leiste kommt mit OK
+        case .left: showQuickZap = true  // Schnellwahl-Liste; die Leiste kommt mit OK
+        default: break
         }
     }
 
@@ -1897,12 +1898,21 @@ struct QuickZapPanel: View {
     @Environment(\.accentPalette) private var accent
     @Binding var isPresented: Bool
     let playChannel: (Channel) -> Void
+    @Namespace private var focusScope
+
+    /// Fenster um den laufenden Sender (statt immer die ersten 150): er steht in der Mitte und hat beim Öffnen den Fokus.
+    private var windowChannels: [Channel] {
+        let all = store.visibleChannels
+        guard let id = manager.currentItem?.id, let idx = all.firstIndex(where: { $0.id == id }) else { return Array(all.prefix(150)) }
+        let lo = max(0, idx - 75)
+        return Array(all[lo..<min(all.count, lo + 150)])
+    }
 
     #if os(tvOS)
-    private var quickWidth: CGFloat { 560 }
-    private var quickLogo: CGFloat { 56 }
+    private var quickWidth: CGFloat { 760 }
+    private var quickLogo: CGFloat { 72 }
     private var quickFont: Font { .body }
-    private var quickSubFont: Font { .caption }
+    private var quickSubFont: Font { .tvSmall }
     #else
     private var quickWidth: CGFloat { 390 }
     private var quickLogo: CGFloat { 38 }
@@ -1922,9 +1932,10 @@ struct QuickZapPanel: View {
                         .accessibilityLabel("Quick Zap schließen")
                 }
                 .padding()
+                ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 7) {
-                        ForEach(store.visibleChannels.prefix(150)) { channel in
+                    LazyVStack(spacing: 14) {
+                        ForEach(windowChannels) { channel in
                             Button {
                                 playChannel(channel)
                                 isPresented = false
@@ -1944,15 +1955,27 @@ struct QuickZapPanel: View {
                                         Image(systemName: "checkmark.circle.fill").foregroundStyle(accent.primary)
                                     }
                                 }
-                                .padding(8)
+                                .padding(14)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Brand.panelLight.opacity(manager.currentItem?.id == channel.id ? 0.95 : 0.58), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(Brand.panelLight.opacity(manager.currentItem?.id == channel.id ? 0.95 : 0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                             }
                             .buttonStyle(GuevenCardButtonStyle())
+                            .id(channel.id)
+                            #if os(tvOS)
+                            .prefersDefaultFocus(manager.currentItem?.id == channel.id, in: focusScope)
+                            #endif
                         }
                     }
-                    .padding([.horizontal, .bottom])
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 20)
                 }
+                .onAppear {
+                    if let id = manager.currentItem?.id { proxy.scrollTo(id, anchor: .center) }
+                }
+                }
+                #if os(tvOS)
+                .focusScope(focusScope)
+                #endif
             }
             .frame(width: quickWidth)
             .frame(maxHeight: .infinity)
