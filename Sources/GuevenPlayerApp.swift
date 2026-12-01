@@ -246,7 +246,7 @@ struct RootView: View {
             // Studio: Sekundärtext hell genug (≥ 4,5:1 auf #0A0C12). Nur im Inhalt – am TabView färbt es die Tab-Symbole um.
             .foregroundStyle(.primary, Color.white.opacity(0.72))
             #endif
-            .tabItem { Label(item.rawValue, systemImage: icon(item)) }
+            .tabItem { Label(item == .live ? "Live" : item.rawValue, systemImage: icon(item)) }  // kürzer: 7 Tabs müssen in die Leiste passen
             .tag(item)
             .onAppear { AppLog.shared.log("Ansicht", "erscheint: \(item.rawValue)") }
     }
