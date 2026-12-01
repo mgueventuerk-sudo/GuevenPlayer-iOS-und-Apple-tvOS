@@ -24,6 +24,15 @@
     ],
     "SessionStart": [
       {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/graphify-bootstrap.sh",
+            "timeout": 600
+          }
+        ]
+      },
+      {
         "matcher": "compact",
         "hooks": [
           {
