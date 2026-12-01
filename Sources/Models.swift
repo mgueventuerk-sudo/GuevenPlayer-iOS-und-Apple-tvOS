@@ -535,15 +535,6 @@ struct AppSettings: Codable, Hashable, Sendable {
     }
 }
 
-struct ImportReport: Hashable, Sendable {
-    var channels: Int = 0
-    var movies: Int = 0
-    var series: Int = 0
-    var episodes: Int = 0
-    var epgPrograms: Int = 0
-    var warnings: [String] = []
-}
-
 struct BackupPayload: Codable, Sendable {
     var accounts: [PlaylistAccount]
     var settings: AppSettings

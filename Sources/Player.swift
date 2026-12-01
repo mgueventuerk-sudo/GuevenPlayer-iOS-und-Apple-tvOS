@@ -657,11 +657,6 @@ final class PlaybackManager: NSObject, ObservableObject {
         start(item)
     }
 
-    func queueNext(_ item: PlaybackItem?) {
-        nextItem = item
-        autoAdvanceFired = false
-    }
-
     private func start(_ item: PlaybackItem) {
         guard let source = store?.playbackURL(for: item.streamURL, accountID: item.accountID) else {
             let reason = store?.playbackURLFailureReason(for: item.streamURL, accountID: item.accountID) ?? "Stream-Adresse konnte nicht aufgelöst werden"
@@ -1622,19 +1617,13 @@ struct PlayerView: View {
 
     #if os(tvOS)
     private var controlIconFont: Font { .title3 }
-    private var controlTitleFont: Font { .title3.weight(.semibold) }
-    private var controlPad: CGFloat { 16 }
     private var controlTransportSmall: CGFloat { 72 }
-    private var controlTransportBig: CGFloat { 88 }
     private var controlTool: CGFloat { 72 }
     private var controlEdge: CGFloat { 80 }
     private var controlHeadline: Font { .system(size: 56, weight: .bold) }
     #else
     private var controlIconFont: Font { .title3 }
-    private var controlTitleFont: Font { .headline }
-    private var controlPad: CGFloat { 12 }
     private var controlTransportSmall: CGFloat { 52 }
-    private var controlTransportBig: CGFloat { 64 }
     private var controlTool: CGFloat { 44 }
     private var controlEdge: CGFloat { 20 }
     private var controlHeadline: Font { .system(size: 30, weight: .bold) }

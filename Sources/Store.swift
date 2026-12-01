@@ -581,12 +581,6 @@ final class AppStore: ObservableObject {
         return !category.locked || unlockedCategoryIDs.contains(categoryID)
     }
 
-    private func isCountryVisible(name: String, categoryID: String) -> Bool {
-        guard !settings.hiddenCountries.isEmpty else { return true }
-        let country = categoryName(for: categoryID).countryHint ?? name.countryHint
-        return !settings.hiddenCountries.contains(country ?? CountryFilter.other)
-    }
-
     private func isCategoryCountryVisible(_ category: MediaCategory) -> Bool {
         guard !settings.hiddenCountries.isEmpty else { return true }
         return !settings.hiddenCountries.contains(category.name.countryHint ?? CountryFilter.other)
@@ -690,10 +684,6 @@ final class AppStore: ObservableObject {
         }
         seriesCategoriesCache = result
         return result
-    }
-
-    private func sortCategories(_ rows: [MediaCategory]) -> [MediaCategory] {
-        return MediaCategory.displaySorted(rows)
     }
 
     var continueWatching: [(key: String, progress: PlaybackProgress)] {
@@ -1316,18 +1306,6 @@ final class AppStore: ObservableObject {
     func importEPGFromActiveXtream() async throws {
         guard let account = activeAccount else { return }
         try await importEPG(account: account)
-    }
-
-    func importEPGForVisibleAccounts() async throws {
-        if settings.showAllAccounts {
-            var firstError: Error?
-            for account in accounts where account.type == .xtream {
-                do { try await importEPG(account: account) } catch { firstError = firstError ?? error }
-            }
-            if let firstError { throw firstError }
-        } else {
-            try await importEPGFromActiveXtream()
-        }
     }
 
     func enrichMovie(_ movie: Movie) async {
@@ -2080,12 +2058,6 @@ final class AppStore: ObservableObject {
                 box.resume(nil)
             }
         }
-    }
-
-    /// Sicherste Zuordnung zuerst (Port von ChannelEventMatcher): Sendername der Quelle (85), EPG ±45 min mit beiden Teams (80).
-    /// Im Zweifel keine Zuordnung – ein falscher Sender ist schlimmer als keiner.
-    func matchingChannels(for event: SportEvent) -> [Channel] {
-        scoredChannels(for: event).map(\.channel)
     }
 
     /// Kanäle mit Herkunft der Zuordnung, sicherste zuerst; Funde unter der Anzeigegrenze fehlen.

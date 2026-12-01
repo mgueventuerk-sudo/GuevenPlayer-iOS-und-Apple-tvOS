@@ -72,10 +72,6 @@ extension EnvironmentValues {
     }
 }
 
-struct CachedImage: Sendable {
-    let image: UIImage
-}
-
 actor ImageCache {
     static let shared = ImageCache()
     private let memoryCache = NSCache<NSString, UIImage>()
@@ -192,9 +188,6 @@ extension Font {
         .custom("InterDisplay-\(weight)", size: size, relativeTo: textStyle)
     }
 
-    static func guevenText(_ size: CGFloat, weight: String = "SemiBold", relativeTo textStyle: Font.TextStyle = .body) -> Font {
-        .custom("Inter-\(weight)", size: size, relativeTo: textStyle)
-    }
 }
 
 /// Studio-Designsystem: feste Flächen, klare Rundung, ein Akzent (Gelb). Gemeinsame Werte für alle Ansichten.
@@ -336,24 +329,6 @@ extension View {
         self.swipeActions(edge: .leading, content: actions)
         #endif
     }
-}
-
-struct GlassPanel: ViewModifier {
-    @Environment(\.guevenReduceEffects) private var reduceEffects
-    var padding: CGFloat = 12
-    func body(content: Content) -> some View {
-        content
-            .padding(padding)
-            .background(
-                RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
-                    .fill(LinearGradient(colors: [.white.opacity(0.13), .white.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(RoundedRectangle(cornerRadius: Studio.radius, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 1))
-            )
-    }
-}
-
-extension View {
-    func glassPanel(padding: CGFloat = 12) -> some View { modifier(GlassPanel(padding: padding)) }
 }
 
 struct PosterImage: View {

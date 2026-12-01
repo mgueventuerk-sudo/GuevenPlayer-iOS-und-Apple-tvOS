@@ -540,24 +540,6 @@ final class XtreamService: @unchecked Sendable {
         return result.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
     }
 
-    func shortEPG(account: PlaylistAccount, password: String, streamID: String, limit: Int = 12) async throws -> [EpgProgram] {
-        let data = try await request(playerAPI(account: account, password: password, action: "get_short_epg", extra: ["stream_id": streamID, "limit": String(limit)]), allowInsecureHTTP: account.allowInsecureHTTP)
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-        let rows = (object["epg_listings"] as? [[String: Any]]) ?? []
-        return rows.compactMap { row in
-            let title = decodeBase64IfNeeded(stringValue(row["title"]))
-            let description = decodeBase64IfNeeded(stringValue(row["description"]))
-            let start = dateValue(row["start"]) ?? dateValue(row["start_timestamp"])
-            let end = dateValue(row["end"]) ?? dateValue(row["stop_timestamp"])
-            guard let start, let end else { return nil }
-            return EpgProgram(id: "\(streamID)-\(start.timeIntervalSince1970)", channelKey: streamID, title: title, description: description, start: start, end: end)
-        }
-    }
-
-    func downloadXMLTV(account: PlaylistAccount, password: String) async throws -> Data {
-        try await request(xmltvURL(account: account, password: password), allowInsecureHTTP: account.allowInsecureHTTP)
-    }
-
     func vodInfo(account: PlaylistAccount, password: String, movie: Movie) async throws -> Movie {
         let data = try await request(playerAPI(account: account, password: password, action: "get_vod_info", extra: ["vod_id": movie.remoteID]), allowInsecureHTTP: account.allowInsecureHTTP)
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return movie }
