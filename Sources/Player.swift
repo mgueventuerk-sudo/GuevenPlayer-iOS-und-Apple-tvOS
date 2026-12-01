@@ -1459,7 +1459,7 @@ struct PlayerView: View {
                     .zIndex(9)
                 }
                 if showQuickZap {
-                    QuickZapPanel(isPresented: $showQuickZap) { channel in
+                    QuickZapPanel(manager: manager, isPresented: $showQuickZap) { channel in
                         manager.play(store.playbackItem(for: channel))
                     }
                     .zIndex(20)
@@ -1917,7 +1917,8 @@ struct PlayerSidePanel: View {
 
 struct QuickZapPanel: View {
     @EnvironmentObject private var store: AppStore
-    @EnvironmentObject private var manager: PlaybackManager
+    /// Explizit übergeben: Der Player wird in einer eigenen Präsentation gezeigt, dort fehlt `PlaybackManager` in der Umgebung.
+    @ObservedObject var manager: PlaybackManager
     @Environment(\.accentPalette) private var accent
     @Binding var isPresented: Bool
     let playChannel: (Channel) -> Void
