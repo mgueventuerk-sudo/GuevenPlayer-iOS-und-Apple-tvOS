@@ -1538,6 +1538,30 @@ final class AppStore: ObservableObject {
         save([.settings])
     }
 
+    /// Passwort aus dem Schlüsselbund; fehlt es, übernimmt der Zugang es von einem Doppelgänger (gleicher Server + Benutzer).
+    func storedPassword(for account: PlaylistAccount) -> String? {
+        if let own = KeychainStore.get(account.credentialKey), !own.isEmpty { return own }
+        for other in accounts where other.id != account.id && other.type == account.type
+            && other.username == account.username && other.serverURL == account.serverURL {
+            if let shared = KeychainStore.get(other.credentialKey), !shared.isEmpty {
+                KeychainStore.set(shared, key: account.credentialKey)
+                AppLog.shared.log("Schlüsselbund", "Passwort von gleichem Zugang übernommen")
+                return shared
+            }
+        }
+        return nil
+    }
+
+    /// Neues Passwort für einen bestehenden Zugang (Xtream wird vorher beim Server geprüft).
+    func updatePassword(_ password: String, for account: PlaylistAccount) async throws {
+        guard !password.isEmpty else { throw AppError.invalidInput("Passwort fehlt") }
+        if account.type == .xtream { _ = try await xtream.verify(account: account, password: password) }
+        guard KeychainStore.set(password, key: account.credentialKey) == errSecSuccess else {
+            throw AppError.network("Zugangsdaten konnten nicht sicher in der Keychain gespeichert werden")
+        }
+        showNotice("Passwort für „\(account.name)“ gespeichert.", kind: .success)
+    }
+
     func playbackURL(for streamURL: String, accountID: UUID) -> (url: URL, headers: [String: String])? {
         if streamURL.hasPrefix("/") {
             return (URL(fileURLWithPath: streamURL), [:])
@@ -1546,7 +1570,7 @@ final class AppStore: ObservableObject {
         let accountID = Self.owningAccountID(of: streamURL) ?? accountID
         if streamURL.hasPrefix("xt://") {
             guard let account = accounts.first(where: { $0.id == accountID }),
-                  let password = KeychainStore.get(account.credentialKey),
+                  let password = storedPassword(for: account),
                   let resolved = xtreamResolve(account: account, password: password, placeholder: streamURL),
                   let url = URL(string: resolved),
                   !url.isInsecureHTTP || account.allowInsecureHTTP else { return nil }
@@ -1573,8 +1597,8 @@ final class AppStore: ObservableObject {
         guard let account = accounts.first(where: { $0.id == accountID }) else {
             return "Der Zugang dieses Senders existiert nicht mehr. Aktualisiere die Liste."
         }
-        if streamURL.hasPrefix("xt://"), (KeychainStore.get(account.credentialKey) ?? "").isEmpty {
-            return "Das Passwort für „\(account.name)“ fehlt. Zugang bearbeiten und Passwort neu eingeben."
+        if streamURL.hasPrefix("xt://"), (storedPassword(for: account) ?? "").isEmpty {
+            return "Das Passwort für „\(account.name)“ ist nicht im Schlüsselbund. Einstellungen → Zugänge → ⋯ → „Passwort neu eingeben“."
         }
         let revealed = revealCredentials(in: streamURL, username: account.username, password: KeychainStore.get(account.credentialKey) ?? "")
         if let url = URL(string: revealed), url.isInsecureHTTP, !account.allowInsecureHTTP {

@@ -313,6 +313,8 @@ struct AccountManagementView: View {
     @State private var showSetup = false
     @State private var accountToDelete: PlaylistAccount?
     @State private var accountActionTarget: PlaylistAccount?
+    @State private var passwordTarget: PlaylistAccount?
+    @State private var newPassword = ""
 
     var body: some View {
         List {
@@ -377,11 +379,31 @@ struct AccountManagementView: View {
                         catch { store.lastError = "Der Zugang konnte nicht geladen werden (\(error.localizedDescription)). Prüfe Adresse und Zugangsdaten und versuche es erneut." }
                     }
                 }
+                Button("Passwort neu eingeben") {
+                    newPassword = ""
+                    passwordTarget = accountActionTarget
+                }
                 Button("Zugang löschen", role: .destructive) {
                     accountToDelete = accountActionTarget
                 }
                 Button("Abbrechen", role: .cancel) {}
             }
+        }
+        .alert("Passwort neu eingeben", isPresented: Binding(get: { passwordTarget != nil }, set: { if !$0 { passwordTarget = nil } })) {
+            SecureField("Passwort", text: $newPassword)
+            Button("Speichern") {
+                if let target = passwordTarget {
+                    let value = newPassword
+                    Task {
+                        do { try await store.updatePassword(value, for: target) }
+                        catch { store.lastError = "Passwort nicht gespeichert (\(error.localizedDescription)). Prüfe die Eingabe." }
+                    }
+                }
+                newPassword = ""
+            }
+            Button("Abbrechen", role: .cancel) { newPassword = "" }
+        } message: {
+            Text("Zugang „\(passwordTarget?.name ?? "")“. Das Passwort wird beim Anbieter geprüft und im Schlüsselbund gespeichert.")
         }
         .confirmationDialog("Zugang „\(accountToDelete?.name ?? "")“ löschen?", isPresented: Binding(get: { accountToDelete != nil }, set: { if !$0 { accountToDelete = nil } }), titleVisibility: .visible) {
             Button("Zugang löschen", role: .destructive) {

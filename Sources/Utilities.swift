@@ -12,7 +12,9 @@ enum KeychainStore {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: key
         ]
-        SecItemDelete(query as CFDictionary)
+        // Erst aktualisieren (atomar): Delete+Add ließ parallele Leser kurz ein „fehlendes“ Passwort sehen.
+        let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if updated == errSecSuccess { return updated }
         var attributes = query
         attributes[kSecValueData as String] = data
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -27,8 +29,16 @@ enum KeychainStore {
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            // Vorübergehend gesperrt/unerreichbar (z. B. kurz nach dem Start): einmal kurz warten und wiederholen.
+            Thread.sleep(forTimeInterval: 0.15)
+            status = SecItemCopyMatching(query as CFDictionary, &result)
+            if status != errSecSuccess {
+                AppLog.shared.log("Schlüsselbund", "Lesen fehlgeschlagen (OSStatus \(status)) für \(key.hasPrefix("account.") ? "Zugang" : key)")
+            }
+        }
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
