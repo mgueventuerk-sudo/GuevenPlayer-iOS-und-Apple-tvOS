@@ -294,7 +294,7 @@ final class PlaybackPresentationTests: XCTestCase {
         XCTAssertTrue(playback.isPreviewing)
         XCTAssertNil(playback.presentationItem)
         XCTAssertEqual(playback.currentItem, item)
-        XCTAssertTrue(playback.player?.isMuted == true)
+        XCTAssertTrue(playback.player?.isMuted == false)   // Vorschau mit Ton (Nutzerwunsch)
         playback.stop()
     }
 
