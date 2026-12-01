@@ -332,7 +332,7 @@ struct MovieDetailView: View {
                     HStack(spacing: 14) {
                         if let year = currentMovie.year { Text(year) }
                         if let duration = mediaDurationText(seconds: currentMovie.durationSec) { Text(duration) }
-                        if let rating = currentMovie.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                        if let rating = currentMovie.rating, rating > 0 { RatingRing(rating: rating) }
                         BadgeRow(badges: currentMovie.badges)
                     }
                     .font(.subheadline)
@@ -766,7 +766,7 @@ struct SeriesDetailView: View {
             HStack(spacing: 14) {
                 if let year = currentSeries.year { Text(year) }
                 if !seasons.isEmpty { Text("\(seasons.count) Staffel\(seasons.count == 1 ? "" : "n")") }
-                if let rating = currentSeries.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow) }
+                if let rating = currentSeries.rating, rating > 0 { RatingRing(rating: rating) }
                 BadgeRow(badges: series.badges)
             }
             .font(.subheadline).foregroundStyle(Color.dimText)

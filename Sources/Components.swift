@@ -1135,3 +1135,36 @@ extension Color {
         #endif
     }
 }
+
+/// Bewertungsring (Idee: MovieSwiftUI `PopularityBadge`, Apache-2.0; hier eigene Umsetzung): Farbe nach Wertung, Bogen füllt sich beim Erscheinen.
+struct RatingRing: View {
+    /// Wertung auf der Skala 0–10.
+    let rating: Double
+    @State private var shown = false
+
+    private var score: Int { Int((min(max(rating, 0), 10) * 10).rounded()) }
+    private var tint: Color {
+        switch score {
+        case ..<40: .red
+        case ..<60: .orange
+        case ..<75: .yellow
+        default: .green
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.18), lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: shown ? CGFloat(score) / 100 : 0)
+                .stroke(tint, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.easeOut(duration: 0.8), value: shown)
+            Text("\(score)%").font(.callout.weight(.bold)).monospacedDigit()
+        }
+        .frame(width: 64, height: 64)
+        .onAppear { shown = true }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Bewertung \(score) Prozent")
+    }
+}
