@@ -707,7 +707,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 // Gleicher Absender wie bei der Umpackung: Manche Anbieter lehnen AppleCoreMedia mit 401 ab.
                 if !u.isFileURL, headers["User-Agent"] == nil { headers["User-Agent"] = "GuevenPlayer" }
             case .repackaged(let u):
-                guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers, spillToDisk: store?.settings.preloadStorage == .disk) else {
+                guard let opened = await LocalHLSProxy.shared.open(url: u, headers: headers, spillToDisk: self.store?.settings.preloadStorage == .disk) else {
                     self?.advanceTransport(item, headers: sourceHeaders, generation: generation, reason: "Lokaler Server nicht verfügbar")
                     return
                 }
