@@ -457,6 +457,17 @@ final class PlaybackManager: NSObject, ObservableObject {
         reload(item, variant: index)
     }
 
+    /// Native Qualität des laufenden Bildes: gemessene Auflösung, sonst die der gewählten Quelle laut Name.
+    var nativeQualityBadge: String? {
+        if let size = player?.currentItem?.presentationSize, let measured = NameCleaning.resolution(width: size.width, height: size.height) {
+            return measured
+        }
+        guard let item = currentItem else { return nil }
+        let names = item.sourceNames
+        let raw = variantIndex < names.count ? names[variantIndex] : item.title
+        return MediaTitle.parse(raw).resolution
+    }
+
     /// Technische Daten des laufenden Streams als Anzeigezeilen.
     func streamInfoLines() -> [(String, String)] {
         var lines: [(String, String)] = []
@@ -1686,10 +1697,14 @@ struct PlayerView: View {
                                 .foregroundStyle(.white.opacity(0.82))
                         }
                     }
-                    Text(manager.currentItem?.title ?? "")
-                        .font(controlHeadline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                    HStack(spacing: 14) {
+                        Text(manager.currentItem?.title ?? "")
+                            .font(controlHeadline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        // Native Qualität des laufenden Bildes (gemessen), überall gleich dargestellt.
+                        if let badge = manager.nativeQualityBadge { BadgeRow(badges: [badge]) }
+                    }
                     if let subtitle = manager.currentItem?.subtitle, !subtitle.isEmpty {
                         Text(subtitle).font(.title3).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                     }
@@ -1784,7 +1799,10 @@ struct ZapBanner: View {
                 .frame(minWidth: 120)
             LogoImage(urlString: info.channel.logoURL, size: 96)
             VStack(alignment: .leading, spacing: 6) {
-                Text(info.channel.name).font(.title.weight(.bold)).lineLimit(1)
+                HStack(spacing: 14) {
+                    Text(info.channel.name).font(.title.weight(.bold)).lineLimit(1)
+                    BadgeRow(badges: info.channel.qualityBadges)
+                }
                 if let now = epg.now {
                     Text("Jetzt: \(now.title)").font(.title3).lineLimit(1)
                     ProgressView(value: min(max(Date().timeIntervalSince(now.start) / max(now.end.timeIntervalSince(now.start), 1), 0), 1))
@@ -1946,6 +1964,7 @@ struct QuickZapPanel: View {
                                         Text(channel.name)
                                             .font(quickFont.weight(.semibold))
                                             .lineLimit(1)
+                                        BadgeRow(badges: channel.qualityBadges)
                                         if let now = store.nowNext(for: channel).now {
                                             Text(now.title).font(quickSubFont).foregroundStyle(Color.dimText).lineLimit(1)
                                         }

@@ -631,6 +631,16 @@ enum NameCleaning {
         return Result(name: info.title, original: info.title == trimmed ? nil : raw, resolution: info.resolution)
     }
 
+    /// Echte Auflösung des laufenden Bildes → native Qualität (Breite zählt mit, damit Kino-Formate nicht abgewertet werden).
+    static func resolution(width: CGFloat, height: CGFloat) -> String? {
+        guard width > 0, height > 0 else { return nil }
+        if height >= 4000 || width >= 7600 { return "8K" }
+        if height >= 2000 || width >= 3800 { return "4K" }
+        if height >= 1000 || width >= 1900 { return "FHD" }
+        if height >= 700 || width >= 1270 { return "HD" }
+        return "SD"
+    }
+
     /// Alte Speicherstände: Kürzel wie "UHD"/"HEVC" auf eine Auflösung abbilden.
     static func resolution(fromStored badge: String?) -> String? {
         switch badge?.uppercased() {

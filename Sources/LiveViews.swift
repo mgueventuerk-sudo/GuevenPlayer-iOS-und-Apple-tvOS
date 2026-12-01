@@ -332,9 +332,12 @@ struct LiveView: View {
                     LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .center, endPoint: .bottom)
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(channel?.name ?? "Sender auswählen")
-                                .font(.headline.weight(.semibold))
-                                .lineLimit(1)
+                            HStack(spacing: 10) {
+                                Text(channel?.name ?? "Sender auswählen")
+                                    .font(.headline.weight(.semibold))
+                                    .lineLimit(1)
+                                if let channel { BadgeRow(badges: channel.qualityBadges) }
+                            }
                             Text(player.isPreviewing ? "Vorschau läuft · Auswahl für Vollbild" : "Vorschau wird vorbereitet…")
                                 .font(.tvSmall)
                                 .foregroundStyle(Color.dimText)
@@ -896,7 +899,10 @@ struct GuideView: View {
             HStack(spacing: 8) {
                 Text("\(number)").font(.tvSmall.monospacedDigit()).foregroundStyle(Color.dimText).frame(width: 30, alignment: .trailing)
                 LogoImage(urlString: row.channel.logoURL, size: 40)
-                Text(row.channel.name).font(.callout.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.channel.name).font(.callout.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+                    BadgeRow(badges: row.channel.qualityBadges)
+                }
             }
             .frame(width: channelWidth, height: rowHeight, alignment: .leading)
             ZStack(alignment: .topLeading) {
@@ -1109,7 +1115,10 @@ struct MosaicChannelTile: View {
                 .allowsHitTesting(false)
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(channel.name).font(.tvSmall.weight(.bold)).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Text(channel.name).font(.tvSmall.weight(.bold)).lineLimit(1)
+                        BadgeRow(badges: channel.qualityBadges)
+                    }
                     if let now = store.nowNext(for: channel).now {
                         Text(now.title).font(.tvTiny).foregroundStyle(Color.dimText).lineLimit(1)
                     }
