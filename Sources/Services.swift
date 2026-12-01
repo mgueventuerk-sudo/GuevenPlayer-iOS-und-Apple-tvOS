@@ -212,6 +212,14 @@ struct M3UImportBuilder {
         self.password = password
     }
 
+    private var usedIDs = Set<String>()
+    /// Gleiche URL + gleicher Name ergäben dieselbe ID (Lazy-Listen: doppelte Zellen/Fokus-Sprünge): Suffix macht sie eindeutig.
+    private mutating func uniqueID(_ base: String) -> String {
+        var id = base, n = 1
+        while !usedIDs.insert(id).inserted { n += 1; id = "\(base)#\(n)" }
+        return id
+    }
+
     mutating func add(_ entry: M3uEntry) {
         let storedEntryURL = maskCredentials(in: entry.url, username: username, password: password)
         let kind = M3uClassifier.classify(entry: entry, extension: M3uClassifier.fileExtension(entry.url))
@@ -219,7 +227,7 @@ struct M3UImportBuilder {
         case .live:
             let cleanedName = NameCleaning.clean(entry.name)
             channels.append(Channel(
-                id: "\(accountID.uuidString):L:\(stableHash(entry.url, entry.name))",
+                id: uniqueID("\(accountID.uuidString):L:\(stableHash(entry.url, entry.name))"),
                 accountID: accountID,
                 name: cleanedName.name,
                 originalName: entry.name,
@@ -238,7 +246,7 @@ struct M3UImportBuilder {
         case .movie:
             let cleanedName = NameCleaning.clean(entry.name)
             movies.append(Movie(
-                id: "\(accountID.uuidString):M:\(stableHash(entry.url))",
+                id: uniqueID("\(accountID.uuidString):M:\(stableHash(entry.url))"),
                 accountID: accountID,
                 name: cleanedName.name,
                 posterURL: entry.logo,
@@ -278,7 +286,7 @@ struct M3UImportBuilder {
                 ))
             }
             episodeRows.append(Episode(
-                id: "\(accountID.uuidString):E:\(stableHash(entry.url))",
+                id: uniqueID("\(accountID.uuidString):E:\(stableHash(entry.url))"),
                 accountID: accountID,
                 seriesID: seriesID,
                 season: info.season,

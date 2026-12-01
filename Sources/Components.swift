@@ -82,15 +82,64 @@ actor ImageCache {
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
     private var failedUntil: [String: Date] = [:]
 
+    private var useDisk = false
+    private let diskLimit = 300 * 1024 * 1024
+    private let diskDirectory: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent("ImagePreload", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
     private init() {
         memoryCache.countLimit = 600
         memoryCache.totalCostLimit = 80 * 1024 * 1024
+    }
+
+    /// Vorladen im Arbeitsspeicher (nur NSCache) oder zusätzlich im internen Speicher (überlebt App-Neustart).
+    func configure(_ storage: PreloadStorage) {
+        useDisk = storage == .disk
+        if useDisk { trimDisk() } else { clearDisk() }
+    }
+
+    nonisolated static func diskKey(_ urlString: String, _ pixels: Int) -> String {
+        var hash: UInt64 = 14695981039346656037
+        for byte in "\(urlString)|\(pixels)".utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }
+        return String(hash, radix: 16)
+    }
+
+    private func diskURL(_ urlString: String, _ pixels: Int) -> URL {
+        diskDirectory.appendingPathComponent(Self.diskKey(urlString, pixels) + ".jpg")
+    }
+
+    private func clearDisk() {
+        for file in (try? FileManager.default.contentsOfDirectory(at: diskDirectory, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// Älteste Dateien zuerst entfernen, bis das Limit unterschritten ist.
+    private func trimDisk() {
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        let files = ((try? FileManager.default.contentsOfDirectory(at: diskDirectory, includingPropertiesForKeys: keys)) ?? []).compactMap { url -> (URL, Date, Int)? in
+            guard let v = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
+            return (url, v.contentModificationDate ?? .distantPast, v.fileSize ?? 0)
+        }.sorted { $0.1 < $1.1 }
+        var total = files.reduce(0) { $0 + $1.2 }
+        for file in files where total > diskLimit {
+            try? FileManager.default.removeItem(at: file.0)
+            total -= file.2
+        }
     }
 
     func image(for urlString: String?, maxPixelSize: Int = 500) async -> UIImage? {
         guard let urlString, !urlString.isEmpty, let url = URL(string: urlString) else { return nil }
         let key = urlString as NSString
         if let cached = memoryCache.object(forKey: key) { return cached }
+        if useDisk, let data = try? Data(contentsOf: diskURL(urlString, maxPixelSize)), let image = UIImage(data: data) {
+            memoryCache.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
+            return image
+        }
         if let failedAt = failedUntil[urlString], failedAt > Date() { return nil }
         if let task = inFlight[urlString] { return await task.value }
         let task = Task<UIImage?, Never> {
@@ -106,6 +155,9 @@ actor ImageCache {
         if let result {
             let cost = Int(result.size.width * result.size.height * result.scale * result.scale * 4)
             memoryCache.setObject(result, forKey: key, cost: cost)
+            if useDisk, let jpeg = result.jpegData(compressionQuality: 0.85) {
+                try? jpeg.write(to: diskURL(urlString, maxPixelSize), options: .atomic)
+            }
             failedUntil[urlString] = nil
         } else {
             failedUntil[urlString] = Date().addingTimeInterval(300)

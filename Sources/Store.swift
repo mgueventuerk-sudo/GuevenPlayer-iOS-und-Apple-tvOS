@@ -271,6 +271,10 @@ final class AppStore: ObservableObject {
     @Published var settings = AppSettings() {
         didSet {
             logSettingsChange(oldValue, settings)
+            if oldValue.preloadStorage != settings.preloadStorage {
+                let storage = settings.preloadStorage
+                Task { await ImageCache.shared.configure(storage) }
+            }
             // Nur Felder, aus denen die gefilterten Listen entstehen (sonst rechnet z. B. jedes "zuletzt funktionierte URL" alles neu).
             guard oldValue.hiddenCountries != settings.hiddenCountries
                 || oldValue.showAllAccounts != settings.showAllAccounts

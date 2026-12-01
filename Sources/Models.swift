@@ -351,6 +351,12 @@ enum ThemeMode: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum PreloadStorage: String, Codable, CaseIterable, Identifiable, Sendable {
+    case memory, disk
+    var id: String { rawValue }
+    var label: String { self == .memory ? "Arbeitsspeicher" : "Interner Speicher" }
+}
+
 enum AccentChoice: String, Codable, CaseIterable, Identifiable, Sendable {
     case brand
     case blue
@@ -403,6 +409,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var largeText: Bool = false
     var reducedEffects: Bool = false
     var preloadImages: Bool = true
+    var preloadStorage: PreloadStorage = .memory
     var mobileQuality: String = "Aus"
     var recentSearches: [String] = []
     var hiddenCountries: [String] = []
@@ -416,7 +423,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var httpWarningAccepted: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
     }
 
     init() {}
@@ -454,6 +461,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         largeText = try container.decodeIfPresent(Bool.self, forKey: .largeText) ?? false
         reducedEffects = try container.decodeIfPresent(Bool.self, forKey: .reducedEffects) ?? false
         preloadImages = try container.decodeIfPresent(Bool.self, forKey: .preloadImages) ?? true
+        preloadStorage = try container.decodeIfPresent(PreloadStorage.self, forKey: .preloadStorage) ?? .memory
         mobileQuality = try container.decodeIfPresent(String.self, forKey: .mobileQuality) ?? "Aus"
         recentSearches = try container.decodeIfPresent([String].self, forKey: .recentSearches) ?? []
         hiddenCountries = try container.decodeIfPresent([String].self, forKey: .hiddenCountries) ?? []
@@ -497,6 +505,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(largeText, forKey: .largeText)
         try container.encode(reducedEffects, forKey: .reducedEffects)
         try container.encode(preloadImages, forKey: .preloadImages)
+        try container.encode(preloadStorage, forKey: .preloadStorage)
         try container.encode(mobileQuality, forKey: .mobileQuality)
         try container.encode(recentSearches, forKey: .recentSearches)
         try container.encode(hiddenCountries, forKey: .hiddenCountries)

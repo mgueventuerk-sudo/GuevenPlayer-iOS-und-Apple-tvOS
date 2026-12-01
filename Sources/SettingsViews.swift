@@ -273,6 +273,9 @@ Section("Oberfläche") {
                 Toggle("Effekte reduzieren", isOn: $store.settings.reducedEffects)
                 Toggle("TV-Guide ausblenden", isOn: $store.settings.hideGuide)
                 Toggle("Bilder vorladen", isOn: $store.settings.preloadImages)
+                Picker("Vorladen speichern in", selection: $store.settings.preloadStorage) {
+                    ForEach(PreloadStorage.allCases) { Text($0.label).tag($0) }
+                }
                 Toggle("Alle Zugänge gemeinsam anzeigen", isOn: $store.settings.showAllAccounts)
             }
             case .system:

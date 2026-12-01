@@ -824,6 +824,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = nil
             recoveryMessage = nil
             failoverPlayedOnce = true
+            applyDisplayCriteria(for: item)
             if failoverRemember, var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
@@ -1013,16 +1014,28 @@ final class PlaybackManager: NSObject, ObservableObject {
         isPlaying ? pause() : resume()
     }
 
+    private var pendingSeek: TimeInterval?
+    private var seekTask: Task<Void, Never>?
+
+    /// Mehrfachklicks addieren sich auf das Ziel und lösen nur EINEN Seek aus (300 ms Ruhe), statt einen Seek-Sturm.
     func seek(by seconds: TimeInterval) {
-        if let vlcEngine { vlcEngine.seek(to: max(0, position + seconds)); return }
-        guard let player else { return }
-        let target = max(0, position + seconds)
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        guard vlcEngine != nil || player != nil else { return }
+        let target = max(0, (pendingSeek ?? position) + seconds)
+        pendingSeek = target
+        position = target
+        seekTask?.cancel()
+        seekTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled, let self, let t = self.pendingSeek else { return }
+            self.pendingSeek = nil
+            self.seek(to: t)
+        }
     }
 
     func seek(to seconds: TimeInterval) {
         if let vlcEngine { vlcEngine.seek(to: seconds); return }
-        player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        let tolerance = CMTime(seconds: 1, preferredTimescale: 600)
+        player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: tolerance, toleranceAfter: tolerance)
     }
 
     func setRate(_ rate: Float) {
@@ -1127,13 +1140,37 @@ final class PlaybackManager: NSObject, ObservableObject {
         }
     }
 
+    /// Bildrate/HDR des Displays an den Stream anpassen (eigener AVPlayerLayer macht das nicht von selbst).
+    private func applyDisplayCriteria(for item: AVPlayerItem) {
+        #if os(tvOS)
+        guard let criteria = item.asset.preferredDisplayCriteria else { return }
+        Self.displayManager?.preferredDisplayCriteria = criteria
+        #endif
+    }
+
+    private func resetDisplayCriteria() {
+        #if os(tvOS)
+        Self.displayManager?.preferredDisplayCriteria = nil
+        #endif
+    }
+
+    #if os(tvOS)
+    private static var displayManager: AVDisplayManager? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first?.avDisplayManager
+    }
+    #endif
+
     private func tearDownPlayer() {
         if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         statusObserver = nil
         itemObserver = nil
+        seekTask?.cancel()
+        pendingSeek = nil
         player?.pause()
+        player?.replaceCurrentItem(with: nil)   // Decoder + Netz-Session sofort frei (schnelleres Zappen)
         player = nil
+        resetDisplayCriteria()
         vlcEngine?.stop()
         vlcEngine = nil
     }
