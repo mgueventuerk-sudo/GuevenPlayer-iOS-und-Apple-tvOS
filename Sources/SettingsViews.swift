@@ -221,6 +221,7 @@ Section("Länder & Kategorien") {
                 NavigationLink("Länderfilter") { CountryFilterView() }
                 NavigationLink("Favoriten ordnen") { FavoriteOrderView() }
                 NavigationLink("Favoriten reparieren") { FavoriteRepairView() }
+                Toggle("Intelligente Gruppen (Land · Rubrik)", isOn: $store.settings.smartGroups)
                 NavigationLink("Kategorien verwalten") { CategoryManagementView() }
             }
 

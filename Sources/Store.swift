@@ -1060,6 +1060,7 @@ final class AppStore: ObservableObject {
         let oldCategories = categories, oldChannels = channels, oldMovies = movies, oldSeries = series, oldEpisodes = episodes
         let favorites = favoriteKeys
         let hidden = settings.dropHiddenCountriesOnImport ? Set(settings.hiddenCountries) : []
+        let smartGroups = settings.smartGroups
         let accountExisted = accounts.contains { $0.id == accountID }
         let mergeStart = Date()
         AppLog.shared.log("Import", "Zusammenführen startet: \(newChannels.count) Sender, \(newMovies.count) Filme, \(newSeries.count) Serien, \(newEpisodes.count) Folgen")
@@ -1069,6 +1070,12 @@ final class AppStore: ObservableObject {
             let oldFavoriteSeries = Set(oldSeries.lazy.filter(\.favorite).map(\.id))
             // Sperre/Fixierung/Ausblenden gehören dem Nutzer und müssen eine Aktualisierung überleben.
             let oldFlags = Dictionary(oldCategories.filter { $0.accountID == accountID }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            // Sammelgruppen („DE“, „EU“) in „Land · Rubrik“ aufteilen, bevor Nutzer-Markierungen übernommen werden.
+            var newCategories = newCategories, newChannels = newChannels
+            if smartGroups {
+                let moved = SmartGroups.apply(accountID: accountID, categories: &newCategories, channels: &newChannels).movedChannels
+                if moved > 0 { AppLog.shared.log("Import", "Intelligente Gruppen: \(moved) Sender in Land/Rubrik einsortiert") }
+            }
             let carried = newCategories.map { category -> MediaCategory in
                 guard let old = oldFlags[category.id] else { return category }
                 var copy = category
@@ -1079,7 +1086,7 @@ final class AppStore: ObservableObject {
                 return copy
             }
             // Optional: Inhalte ausgeblendeter Länder nicht übernehmen (Speicher bei mehreren 180k-Playlists).
-            var newChannels = newChannels, newMovies = newMovies, newSeries = newSeries, newEpisodes = newEpisodes
+            var newMovies = newMovies, newSeries = newSeries, newEpisodes = newEpisodes
             var keptCategories = carried
             if !hidden.isEmpty {
                 let names = Dictionary(keptCategories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })

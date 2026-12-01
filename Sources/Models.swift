@@ -424,6 +424,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var reducedEffects: Bool = false
     var preloadImages: Bool = true
     var preloadStorage: PreloadStorage = .memory
+    var smartGroups: Bool = true
     var mobileQuality: String = "Aus"
     var recentSearches: [String] = []
     var hiddenCountries: [String] = []
@@ -437,7 +438,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var httpWarningAccepted: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
     }
 
     init() {}
@@ -476,6 +477,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         reducedEffects = try container.decodeIfPresent(Bool.self, forKey: .reducedEffects) ?? false
         preloadImages = try container.decodeIfPresent(Bool.self, forKey: .preloadImages) ?? true
         preloadStorage = try container.decodeIfPresent(PreloadStorage.self, forKey: .preloadStorage) ?? .memory
+        smartGroups = try container.decodeIfPresent(Bool.self, forKey: .smartGroups) ?? true
         mobileQuality = try container.decodeIfPresent(String.self, forKey: .mobileQuality) ?? "Aus"
         recentSearches = try container.decodeIfPresent([String].self, forKey: .recentSearches) ?? []
         hiddenCountries = try container.decodeIfPresent([String].self, forKey: .hiddenCountries) ?? []
@@ -520,6 +522,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(reducedEffects, forKey: .reducedEffects)
         try container.encode(preloadImages, forKey: .preloadImages)
         try container.encode(preloadStorage, forKey: .preloadStorage)
+        try container.encode(smartGroups, forKey: .smartGroups)
         try container.encode(mobileQuality, forKey: .mobileQuality)
         try container.encode(recentSearches, forKey: .recentSearches)
         try container.encode(hiddenCountries, forKey: .hiddenCountries)
