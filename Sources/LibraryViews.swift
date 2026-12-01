@@ -167,15 +167,16 @@ struct MoviesView: View {
         let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
+            let worker = Task.detached(priority: .userInitiated) {
                 var rows = rowsInput
                 if favorites { rows = rows.filter(\.favorite) }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
-                    rows = rows.filter { $0.name.normalizedSearchText.contains(query) }
+                    rows = rows.filter { !Task.isCancelled && $0.name.normalizedSearchText.contains(query) }
                 }
                 return rows.sortedByFoldedName(\.name)
-            }.value
+            }
+            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
             filteredState = result
         }
@@ -616,15 +617,16 @@ struct SeriesView: View {
         let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
+            let worker = Task.detached(priority: .userInitiated) {
                 var rows = rowsInput
                 if favorites { rows = rows.filter(\.favorite) }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
-                    rows = rows.filter { $0.name.normalizedSearchText.contains(query) }
+                    rows = rows.filter { !Task.isCancelled && $0.name.normalizedSearchText.contains(query) }
                 }
                 return rows.sortedByFoldedName(\.name)
-            }.value
+            }
+            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
             filteredState = result
         }

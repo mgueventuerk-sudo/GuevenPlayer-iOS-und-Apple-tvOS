@@ -23,6 +23,7 @@ struct LiveView: View {
     @State private var recordingChannel: Channel?
     /// Auswahl der Vorschau liegt in eigenem Objekt: Fokuswechsel sollen nicht die ganze Senderliste neu berechnen.
     @State private var selection = LivePreviewSelection()
+    @State private var searchDebounce: Task<Void, Never>?
     #if os(tvOS)
     @State private var sidebarExpanded = true
     @Namespace private var liveScope
@@ -151,7 +152,7 @@ struct LiveView: View {
         #else
         .searchable(text: $searchText, prompt: "Sender suchen")
         .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
-        .onChange(of: searchText) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
+        .onChange(of: searchText) { _, _ in visibleLimit = 120; scheduleSearchRefresh() }
         .onChange(of: showFavoritesOnly) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
         .onChange(of: specialFilter) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
         #endif
@@ -241,7 +242,7 @@ struct LiveView: View {
         }
         .onChange(of: searchText) { _, _ in
             visibleLimit = 120
-            refreshFilteredChannels()
+            scheduleSearchRefresh()
         }
         .onChange(of: showFavoritesOnly) { _, _ in
             visibleLimit = 120
@@ -563,6 +564,16 @@ struct LiveView: View {
         filteredChannelsState
     }
 
+    /// Tippen: erst nach 250 ms Pause filtern, damit nicht jeder Buchstabe einen vollen Durchlauf startet.
+    private func scheduleSearchRefresh() {
+        searchDebounce?.cancel()
+        searchDebounce = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            refreshFilteredChannels()
+        }
+    }
+
     private func refreshFilteredChannels() {
         filterTask?.cancel()
         let rowsInput = store.visibleChannels
@@ -573,7 +584,7 @@ struct LiveView: View {
         let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
+            let worker = Task.detached(priority: .userInitiated) {
                 var rows = rowsInput
                 switch special {
                 case .recent:
@@ -585,10 +596,11 @@ struct LiveView: View {
                 }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
-                    rows = rows.filter { $0.name.normalizedSearchText.contains(query) || (categoryNames[$0.categoryID] ?? "").normalizedSearchText.contains(query) }
+                    rows = rows.filter { !Task.isCancelled && ($0.name.normalizedSearchText.contains(query) || (categoryNames[$0.categoryID] ?? "").normalizedSearchText.contains(query)) }
                 }
                 return rows
-            }.value
+            }
+            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
             filteredChannelsState = result
             filtersReady = true
