@@ -1924,9 +1924,8 @@ struct QuickZapPanel: View {
     @Namespace private var focusScope
 
     /// Fenster um den laufenden Sender (statt immer die ersten 150): er steht in der Mitte und hat beim Öffnen den Fokus.
-    private var windowChannels: [Channel] {
-        let all = store.visibleChannels
-        guard let id = manager.currentItem?.id, let idx = all.firstIndex(where: { $0.id == id }) else { return Array(all.prefix(150)) }
+    private static func window(_ all: [Channel], around currentID: String?) -> [Channel] {
+        guard let id = currentID, let idx = all.firstIndex(where: { $0.id == id }) else { return Array(all.prefix(150)) }
         let lo = max(0, idx - 75)
         return Array(all[lo..<min(all.count, lo + 150)])
     }
@@ -1944,6 +1943,13 @@ struct QuickZapPanel: View {
     #endif
 
     var body: some View {
+        // Alles Umgebungsabhängige HIER auslesen: In den Lazy-Closures von ScrollView/LazyVStack ist `@EnvironmentObject`
+        // nicht garantiert verfügbar (SIGTRAP „No ObservableObject of type … found“ beim Öffnen der Schnellwahl).
+        let store = self.store
+        let manager = self.manager
+        let accent = self.accent
+        let currentID = manager.currentItem?.id
+        let windowChannels = Self.window(store.visibleChannels, around: currentID)
         HStack {
             Spacer()
             VStack(alignment: .leading, spacing: 0) {
@@ -1975,18 +1981,18 @@ struct QuickZapPanel: View {
                                         }
                                     }
                                     Spacer()
-                                    if manager.currentItem?.id == channel.id {
+                                    if currentID == channel.id {
                                         Image(systemName: "checkmark.circle.fill").foregroundStyle(accent.primary)
                                     }
                                 }
                                 .padding(14)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Brand.panelLight.opacity(manager.currentItem?.id == channel.id ? 0.95 : 0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .background(Brand.panelLight.opacity(currentID == channel.id ? 0.95 : 0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                             }
                             .buttonStyle(GuevenCardButtonStyle())
                             .id(channel.id)
                             #if os(tvOS)
-                            .prefersDefaultFocus(manager.currentItem?.id == channel.id, in: focusScope)
+                            .prefersDefaultFocus(currentID == channel.id, in: focusScope)
                             #endif
                         }
                     }
@@ -1994,7 +2000,7 @@ struct QuickZapPanel: View {
                     .padding(.vertical, 20)
                 }
                 .onAppear {
-                    if let id = manager.currentItem?.id { proxy.scrollTo(id, anchor: .center) }
+                    if let id = currentID { proxy.scrollTo(id, anchor: .center) }
                 }
                 }
                 #if os(tvOS)
