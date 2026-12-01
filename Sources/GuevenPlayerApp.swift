@@ -189,6 +189,7 @@ struct RootView: View {
                 #if os(tvOS)
                 // Auch wenn der Fokus in der Tab-Leiste liegt (dort greifen die Handler der Inhalte nicht).
                 .onExitCommand(perform: rootBackAction)
+                .logSafeAreaOnce()
                 #endif
                 #if os(tvOS)
                 .toggleStyle(GuevenToggleStyle())

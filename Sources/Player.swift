@@ -1399,6 +1399,8 @@ struct PlayerView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var fillScreen = false
     @State private var showQuickZap = false
+    @State private var lastRemoteKey: RemoteKey?
+    @State private var lastRemoteAt = Date.distantPast
     @State private var sidePanel: PlayerSidePanelKind?
     @State private var recordingChannel: Channel?
     @State private var previousChannelID: String?
@@ -1456,14 +1458,10 @@ struct PlayerView: View {
                         .allowsHitTesting(false)
                 }
                 #if os(tvOS)
-                // OK (Select) auf der Fernbedienung öffnet die Player-Leiste; echter Button statt Tap-Geste, damit Select sicher ankommt.
-                Button { revealControls() } label: {
-                    Color.clear.contentShape(Rectangle())
-                }
-                .buttonStyle(PlayerSurfaceButtonStyle())
-                .allowsHitTesting(!controlsVisible)
-                .focusable(!controlsVisible && !showQuickZap && sidePanel == nil)
-                .onMoveCommand { direction in handleMove(direction) }
+                // OK/Pfeile kommen als UIPress direkt aus UIKit (unabhängig vom SwiftUI-Fokus); der Wächter holt den Fokus zurück.
+                RemoteAnchor(active: !controlsVisible && !showQuickZap && sidePanel == nil) { remoteKey($0) }
+                    .allowsHitTesting(false)
+                    .ignoresSafeArea()
                 #else
                 Color.clear
                     .contentShape(Rectangle())
@@ -1525,7 +1523,7 @@ struct PlayerView: View {
         #if os(iOS)
         .statusBarHidden(true)
         #endif
-        .onReceive(manager.progress.objectWillChange) { progressTick &+= 1 }
+        .onReceive(manager.progress.objectWillChange) { if controlsVisible { progressTick &+= 1 } }
         .onAppear {
             revealControls()
             #if os(tvOS)
@@ -1549,6 +1547,25 @@ struct PlayerView: View {
         .onPlayPauseCommand {
             transportPlayPause()
         }
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: remoteKey(.left)
+            case .right: remoteKey(.right)
+            case .up: remoteKey(.up)
+            case .down: remoteKey(.down)
+            @unknown default: break
+            }
+        }
+        // Fokus-Rückgabe: nach Schließen von Senderliste/Seitenpanel zurück auf den auslösenden Knopf, nie ins Leere.
+        .onChange(of: controlsVisible) { _, visible in
+            if visible { Task { @MainActor in transportFocus = .playPause } }
+        }
+        .onChange(of: showQuickZap) { _, open in
+            if !open, controlsVisible { Task { @MainActor in transportFocus = .channelList } }
+        }
+        .onChange(of: sidePanel == nil) { _, closed in
+            if closed, controlsVisible { Task { @MainActor in transportFocus = .more } }
+        }
         #endif
         .onChange(of: manager.currentItem?.id) { old, new in
             if manager.currentItem?.isLive == true, let old, old != new { previousChannelID = old }
@@ -1568,6 +1585,22 @@ struct PlayerView: View {
         }
     }
 
+
+    /// UIKit-Press und SwiftUI-Move können dieselbe Taste doppelt melden; innerhalb von 150 ms zählt sie einmal.
+    private func remoteKey(_ key: RemoteKey) {
+        let now = Date()
+        if key == lastRemoteKey, now.timeIntervalSince(lastRemoteAt) < 0.15 { return }
+        lastRemoteKey = key
+        lastRemoteAt = now
+        guard !controlsVisible, !showQuickZap, sidePanel == nil else { return }
+        switch key {
+        case .select: revealControls()
+        case .left: handleMove(.left)
+        case .right: handleMove(.right)
+        case .up: handleMove(.up)
+        case .down: handleMove(.down)
+        }
+    }
 
     private func handleMove(_ direction: MoveCommandDirection) {
         guard manager.currentItem?.isLive == true else {
@@ -2154,7 +2187,6 @@ struct QuickZapPanel: View {
         let currentID = manager.currentItem?.id
         let windowChannels = Self.window(store.visibleChannels, around: currentID)
         HStack {
-            Spacer()
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Label("Quick Zap", systemImage: "bolt.fill")
@@ -2213,9 +2245,10 @@ struct QuickZapPanel: View {
             .frame(width: quickWidth)
             .frame(maxHeight: .infinity)
             .liquidGlass(cornerRadius: 0)
+            Spacer()
         }
         .ignoresSafeArea()
-        .transition(.move(edge: .trailing))
+        .transition(.move(edge: .leading))
     }
 }
 

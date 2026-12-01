@@ -255,7 +255,7 @@ struct GuevenCardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         #if os(tvOS)
         configuration.label
-            .scaleEffect((isFocused ? 1.04 : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
+            .scaleEffect((isFocused ? TV.Focus.cardScale : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
             .overlay {
                 RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
                     .stroke(Color.white, lineWidth: isFocused ? 4 : 0)
@@ -637,7 +637,7 @@ struct TVPreviewButtonStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
                     .stroke(isFocused ? Color.white : Color.clear, lineWidth: 4)
             }
-            .scaleEffect(isFocused ? 1.025 : 1)
+            .scaleEffect(isFocused ? TV.Focus.cardScale : 1)
             .shadow(color: .black.opacity(isFocused ? 0.45 : 0.22), radius: isFocused ? 22 : 10, y: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)
     }
@@ -681,6 +681,7 @@ struct TVRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accentPalette) private var accent
     var selected = false
+    var onFocus: (() -> Void)?
 
     /// Studio: feste Flächen; Fokus = gelbe Zeile mit dunkler Schrift, Auswahl = hellere Fläche mit gelber Leiste links.
     func makeBody(configuration: Configuration) -> some View {
@@ -698,8 +699,11 @@ struct TVRowButtonStyle: ButtonStyle {
                 }
             }
             .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
-            .scaleEffect(isFocused ? 1.02 : (configuration.isPressed ? 0.98 : 1.0))
+            .scaleEffect(isFocused ? TV.Focus.rowScale : (configuration.isPressed ? 0.98 : 1.0))
             .animation(.easeOut(duration: 0.12), value: isFocused)
+            .onChange(of: isFocused) { _, focused in
+                if focused { onFocus?() }
+            }
     }
 }
 #endif
@@ -1139,14 +1143,14 @@ struct ListEmptyView: View {
 extension Font {
     static var tvSmall: Font {
         #if os(tvOS)
-        .system(size: 27)
+        .system(size: 29)
         #else
         .caption
         #endif
     }
     static var tvTiny: Font {
         #if os(tvOS)
-        .system(size: 24)
+        .system(size: 28)
         #else
         .caption2
         #endif
@@ -1188,7 +1192,7 @@ struct RatingRing: View {
                 .padding(3)
                 .rotationEffect(.degrees(-90))
                 .animation(.easeOut(duration: 0.8), value: shown)
-            Text("\(score)%").font(.system(size: 22, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 12)
+            Text("\(score)%").font(.system(size: 28, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 12)
         }
         .frame(width: 92, height: 92)
         .fixedSize()
