@@ -1154,15 +1154,16 @@ struct RatingRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.18), lineWidth: 5)
+            Circle().stroke(Color.white.opacity(0.18), lineWidth: 6).padding(3)
             Circle()
                 .trim(from: 0, to: shown ? CGFloat(score) / 100 : 0)
-                .stroke(tint, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .stroke(tint, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .padding(3)
                 .rotationEffect(.degrees(-90))
                 .animation(.easeOut(duration: 0.8), value: shown)
-            Text("\(score)%").font(.footnote.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6)
+            Text("\(score)%").font(.system(size: 22, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 12)
         }
-        .frame(width: 72, height: 72)
+        .frame(width: 92, height: 92)
         .fixedSize()
         .onAppear { shown = true }
         .accessibilityElement(children: .ignore)
