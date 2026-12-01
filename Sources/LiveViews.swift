@@ -23,6 +23,12 @@ struct LiveView: View {
     @State private var recordingChannel: Channel?
     /// Auswahl der Vorschau liegt in eigenem Objekt: Fokuswechsel sollen nicht die ganze Senderliste neu berechnen.
     @State private var selection = LivePreviewSelection()
+    #if os(tvOS)
+    @State private var sidebarExpanded = true
+    @Namespace private var liveScope
+    @Environment(\.resetFocus) private var resetFocus
+    @Environment(\.rootBack) private var rootBack
+    #endif
     @State private var previewTask: Task<Void, Never>?
     @State private var visibleLimit = 120
     @State private var filteredChannelsState: [Channel] = []
@@ -172,7 +178,10 @@ struct LiveView: View {
     private var tvLiveLayout: some View {
         HStack(alignment: .top, spacing: 28) {
             tvLiveSidebar
-                .frame(width: 400)
+                .frame(width: sidebarExpanded ? 400 : 110)
+                .focusScope(liveScope)
+                .tvFocusSection()
+                .animation(.easeOut(duration: 0.2), value: sidebarExpanded)
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("\(filteredChannels.count) Sender")
@@ -201,14 +210,23 @@ struct LiveView: View {
                     }
                 }
                 TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
-                                  onFocus: { schedulePreview(channelID: $0) },
+                                  onFocus: { sidebarExpanded = false; schedulePreview(channelID: $0) },
                                   play: { play($0) },
                                   menu: { channelMenu($0) })
                     .equatable()
+                    .tvFocusSection()
             }
             .frame(maxWidth: .infinity)
+            // Menü: Liste → Kategorien (Sidebar klappt auf) → erst dann verlässt der Root-Handler den Bereich.
+            .onExitCommand {
+                if sidebarExpanded { rootBack?() } else {
+                    sidebarExpanded = true
+                    resetFocus(in: liveScope)
+                }
+            }
             TVLivePreviewPanel(channels: filteredChannels, selection: selection, player: player, onMosaic: { showMosaic = true })
                 .frame(width: 720)
+                .tvFocusSection()
         }
         .padding(.leading, 12)
         .padding(.trailing, 0)
@@ -248,7 +266,8 @@ struct LiveView: View {
                 } label: {
                     Label("Alle Sender", systemImage: "list.bullet")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none))
+                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none, onFocus: { sidebarExpanded = true }))
+                .prefersDefaultFocus(selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none, in: liveScope)
                 Button {
                     showFavoritesOnly = true
                     selectedCategoryID = nil
@@ -256,7 +275,8 @@ struct LiveView: View {
                 } label: {
                     Label("Favoriten", systemImage: "heart.fill")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none))
+                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none, onFocus: { sidebarExpanded = true }))
+                .prefersDefaultFocus(showFavoritesOnly && specialFilter == .none, in: liveScope)
                 Button {
                     specialFilter = .recent
                     showFavoritesOnly = false
@@ -264,7 +284,8 @@ struct LiveView: View {
                 } label: {
                     Label("Zuletzt gesehen", systemImage: "clock")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent))
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent, onFocus: { sidebarExpanded = true }))
+                .prefersDefaultFocus(specialFilter == .recent, in: liveScope)
                 Button {
                     specialFilter = .often
                     showFavoritesOnly = false
@@ -272,7 +293,8 @@ struct LiveView: View {
                 } label: {
                     Label("Oft gesehen", systemImage: "chart.bar")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often))
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often, onFocus: { sidebarExpanded = true }))
+                .prefersDefaultFocus(specialFilter == .often, in: liveScope)
                 ForEach(store.liveCategories) { category in
                     Button {
                         selectedCategoryID = category.id
@@ -286,12 +308,14 @@ struct LiveView: View {
                             Spacer()
                         }
                     }
-                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id))
+                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id, onFocus: { sidebarExpanded = true }))
+                .prefersDefaultFocus(selectedCategoryID == category.id, in: liveScope)
                     .contextMenu { groupFavoriteButton(category) }
                 }
             }
             .padding(8)
             .font(.body.weight(.semibold))
+            .labelStyle(SidebarLabelStyle(expanded: sidebarExpanded))
         }
         
     }
@@ -316,6 +340,9 @@ struct LiveView: View {
         let onFocus: (String) -> Void
         let play: (Channel) -> Void
         let menu: (Channel) -> MenuContent
+        @Namespace private var listScope
+        /// Letzter fokussierter Sender; Referenz statt State, damit Fokuswechsel die Liste nicht neu zeichnen.
+        @State private var memory = FocusMemory()
 
         nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.total == rhs.total && lhs.channels.count == rhs.channels.count
@@ -327,9 +354,10 @@ struct LiveView: View {
                 LazyVStack(spacing: 7) {
                     ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
                         Button { play(channel) } label: {
-                            TVChannelRow(channel: channel, number: index + 1, store: store, onFocus: onFocus)
+                            TVChannelRow(channel: channel, number: index + 1, store: store, onFocus: { memory.id = $0; onFocus($0) })
                         }
                         .buttonStyle(TVRowButtonStyle())
+                        .prefersDefaultFocus(channel.id == memory.id, in: listScope)
                         .contextMenu { menu(channel) }
                         .onAppear {
                             if index >= channels.count - 4, visibleLimit < total { visibleLimit += 120 }
@@ -337,6 +365,20 @@ struct LiveView: View {
                     }
                 }
                 .padding(.vertical, 2)
+            }
+            .focusScope(listScope)
+        }
+    }
+
+    private final class FocusMemory { var id: String? }
+
+    private struct SidebarLabelStyle: LabelStyle {
+        let expanded: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            if expanded {
+                HStack(spacing: 12) { configuration.icon; configuration.title }
+            } else {
+                configuration.icon.frame(maxWidth: .infinity)
             }
         }
     }
@@ -371,7 +413,6 @@ struct LiveView: View {
                     }
                 }
                 Spacer()
-                BadgeRow(badges: channel.qualityBadges)
             }
             .onChange(of: isFocused) { _, focused in
                 if focused { onFocus(channel.id) }
@@ -770,7 +811,7 @@ struct GuideView: View {
     #endif
 
     private let windowHours: Double = 3
-    private let hourWidth: CGFloat = 500
+    private let hourWidth: CGFloat = 440
     private let rowHeight: CGFloat = 84
     private let channelWidth: CGFloat = 260
 
@@ -876,7 +917,7 @@ struct GuideView: View {
             }
             .tvFocusSection()
         }
-        .frame(minHeight: 96, alignment: .top)
+        .frame(height: 170, alignment: .top)
     }
 
     private func shiftButton(_ title: String, _ icon: String, label: String, _ action: @escaping () -> Void) -> some View {
@@ -952,11 +993,13 @@ struct GuideView: View {
                 ForEach(row.programs) { program in
                     programBlock(row.channel, program)
                 }
-                if windowStart <= Date(), Date() < windowEnd {
-                    Rectangle().fill(Color.red).frame(width: 2, height: rowHeight)
-                        .offset(x: xOffset(Date()))
-                        .allowsHitTesting(false)
+                TimelineView(.everyMinute) { context in
+                    if windowStart <= context.date, context.date < windowEnd {
+                        Rectangle().fill(Brand.yellow).frame(width: 3, height: rowHeight)
+                            .offset(x: xOffset(context.date))
+                    }
                 }
+                .allowsHitTesting(false)
             }
             .frame(width: timelineWidth, height: rowHeight)
         }
@@ -977,7 +1020,7 @@ struct GuideView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(program.title).font(.callout.weight(.semibold)).lineLimit(1)
                 Text("\(program.start.formatted(date: .omitted, time: .shortened))–\(program.end.formatted(date: .omitted, time: .shortened))")
-                    .font(.tvTiny).opacity(0.75)
+                    .font(.tvTiny).opacity(0.9)
             }
             .foregroundStyle(program.isLive ? Color.white : Color.primary)
             .padding(.horizontal, 10)
