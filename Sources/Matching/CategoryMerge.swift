@@ -28,6 +28,7 @@ enum CategoryMerge {
             merged.id = prefix + key
             merged.name = c.label
             merged.pinned = members.contains(where: \.pinned)
+            merged.order = members.compactMap(\.order).min()
             merged.memberIDs = members.map(\.id)
             result.append(merged)
         }
