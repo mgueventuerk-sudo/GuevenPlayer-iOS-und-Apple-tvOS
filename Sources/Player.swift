@@ -824,7 +824,6 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = nil
             recoveryMessage = nil
             failoverPlayedOnce = true
-            applyDisplayCriteria(for: item)
             if failoverRemember, var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
@@ -860,6 +859,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = nil
             recoveryMessage = nil
             failoverPlayedOnce = true
+            applyDisplayCriteria(for: item)
             if failoverRemember, var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
@@ -1143,8 +1143,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// Bildrate/HDR des Displays an den Stream anpassen (eigener AVPlayerLayer macht das nicht von selbst).
     private func applyDisplayCriteria(for item: AVPlayerItem) {
         #if os(tvOS)
-        guard let criteria = item.asset.preferredDisplayCriteria else { return }
-        Self.displayManager?.preferredDisplayCriteria = criteria
+        Self.displayManager?.preferredDisplayCriteria = item.asset.preferredDisplayCriteria
         #endif
     }
 
