@@ -317,7 +317,7 @@ struct LiveView: View {
         let play: (Channel) -> Void
         let menu: (Channel) -> MenuContent
 
-        static func == (lhs: Self, rhs: Self) -> Bool {
+        nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.total == rhs.total && lhs.channels.count == rhs.channels.count
                 && zip(lhs.channels, rhs.channels).allSatisfy { $0.id == $1.id && $0.favorite == $1.favorite && $0.logoURL == $1.logoURL }
         }
