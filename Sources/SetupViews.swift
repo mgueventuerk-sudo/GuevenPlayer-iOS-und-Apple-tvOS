@@ -116,6 +116,7 @@ struct SetupView: View {
                     }
                 }
             }
+        .glassForm()
             .onChange(of: serverURL) { _, _ in errorMessage = nil }
             .onChange(of: m3uURL) { _, _ in errorMessage = nil }
             .onChange(of: type) { _, _ in errorMessage = nil }
@@ -476,6 +477,7 @@ struct AccountDetailView: View {
                 }
             }
         }
+        .glassForm()
         .navigationTitle(account.name)
         #if os(tvOS)
         .navigationBarHidden(true)

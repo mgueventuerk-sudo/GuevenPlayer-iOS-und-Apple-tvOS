@@ -1510,3 +1510,20 @@ extension View {
         #endif
     }
 }
+
+
+extension View {
+    /// Einstellungs- und Eingabeformulare: auf tvOS Glas-Zeilen statt System-Plättchen.
+    func glassForm() -> some View {
+        #if os(tvOS)
+        scrollContentBackground(.hidden)
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
+                    .fill(Brand.panel)
+                    .overlay(RoundedRectangle(cornerRadius: Studio.radius, style: .continuous).strokeBorder(GlassStyle.stroke, lineWidth: 1))
+            )
+        #else
+        self
+        #endif
+    }
+}

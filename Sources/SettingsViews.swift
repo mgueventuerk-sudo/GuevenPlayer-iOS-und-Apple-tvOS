@@ -324,6 +324,7 @@ Section("App") {
 
             }
         }
+        .glassForm()
     }
 
     private func runFavoriteCheck() {
@@ -379,6 +380,7 @@ struct PINSetupView: View {
                     .font(.tvSmall)
                     .foregroundStyle(.secondary)
             }
+        .glassForm()
             .navigationTitle("PIN einrichten")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
@@ -414,6 +416,7 @@ struct BackupExportView: View {
                     .font(.tvSmall).foregroundStyle(.secondary)
                 if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText) }
             }
+        .glassForm()
             .navigationTitle("Sicherung erstellen")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
@@ -452,6 +455,7 @@ struct BackupImportView: View {
                 if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText) }
                 if success { Text("Sicherung wiederhergestellt").foregroundStyle(.green) }
             }
+        .glassForm()
             .navigationTitle("Sicherung wiederherstellen")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
             .fileImporter(isPresented: $showPicker, allowedContentTypes: [.data]) { result in
