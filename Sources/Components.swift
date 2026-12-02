@@ -1161,7 +1161,7 @@ struct ListStatusBar: View {
     var body: some View {
         let hidden = store.settings.hiddenCountries.count
         HStack(spacing: 18) {
-            Text(shown == total ? "\(total.formatted()) Einträge" : "\(shown.formatted()) in dieser Gruppe · \(total.formatted()) gesamt")
+            Text(shown == total ? (total == 1 ? "1 Eintrag" : "\(total.formatted()) Einträge") : "\(shown.formatted()) in dieser Gruppe · \(total.formatted()) gesamt")
                 .font(.tvSmall.weight(.semibold))
                 .foregroundStyle(Color.dimText)
             Text("Sortiert A–Z")
