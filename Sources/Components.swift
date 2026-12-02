@@ -364,6 +364,8 @@ struct PosterImage: View {
     var aspect: CGFloat = 2/3
     var corner: CGFloat = 14
     var maxPixelSize = 500   // gleich dem Vorladen; 220-pt-Karte = 440 px
+    /// Ohne Cover steht der Titel auf der Fläche, damit keine Kachel leer wirkt.
+    var title: String? = nil
 
     @State private var loadedImage: UIImage?
 
@@ -389,9 +391,19 @@ struct PosterImage: View {
     private var placeholder: some View {
         ZStack {
             LinearGradient(colors: [Brand.panelLight, Brand.panel], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: "film")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary.opacity(0.45))
+            VStack(spacing: 10) {
+                Image(systemName: "film")
+                    .font(title == nil ? .largeTitle : .title2)
+                    .foregroundStyle(.secondary.opacity(0.45))
+                if let title {
+                    Text(title)
+                        .font(.callout.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(4)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 12)
+                }
+            }
         }
     }
 }
@@ -1149,7 +1161,7 @@ struct ListStatusBar: View {
     var body: some View {
         let hidden = store.settings.hiddenCountries.count
         HStack(spacing: 18) {
-            Text(shown == total ? "\(total.formatted()) Einträge" : "\(shown.formatted()) von \(total.formatted())")
+            Text(shown == total ? "\(total.formatted()) Einträge" : "\(shown.formatted()) in dieser Gruppe · \(total.formatted()) gesamt")
                 .font(.tvSmall.weight(.semibold))
                 .foregroundStyle(Color.dimText)
             Text("Sortiert A–Z")
@@ -1162,6 +1174,7 @@ struct ListStatusBar: View {
             if hidden > 0 {
                 Button("\(hidden) \(hidden == 1 ? "Land" : "Länder") ausgeblendet · Ändern") { showCountries = true }
                     .font(.tvSmall)
+                    .foregroundStyle(Color.dimText)
             }
             Spacer(minLength: 0)
         }

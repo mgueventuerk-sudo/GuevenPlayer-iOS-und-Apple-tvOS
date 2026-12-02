@@ -44,6 +44,8 @@ struct MoviesView: View {
                     HStack(alignment: .top, spacing: 24) {
                         TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
                             .frame(width: 360)
+                            .padding(.top, 110)
+                            .clipped()
                         movieGrid
                     }
                     .padding(.horizontal, 28)
@@ -106,9 +108,11 @@ struct MoviesView: View {
                     TextField("Filme suchen", text: $searchText)
                         .compatibleRoundedTextField()
                         .focused($searchFieldFocused)
-                        .padding(.horizontal, 28)
+                        .frame(width: 520)
+                        .padding(.leading, 28)
                         .padding(.top, 8)
                     QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
+                    Spacer(minLength: 0)
                 }
             } else {
                 Button {
@@ -209,12 +213,24 @@ struct TVLibrarySidebar: View {
                     selectedID = nil
                 } label: { Label("Favoriten", systemImage: "heart.fill") }
                 .buttonStyle(TVRowButtonStyle(selected: favoritesOnly, onFocus: { favoritesOnly = true; selectedID = nil }))
-                ForEach(categories) { category in
+                ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
+                    let group = category.name.countryHint
+                    if index == 0 || group != categories[index - 1].name.countryHint {
+                        Text(group.map { CountryDetector.info($0).label } ?? "Weitere")
+                            .font(.callout.weight(.bold))
+                            .foregroundStyle(Color.dimText)
+                            .padding(.top, 14).padding(.leading, 8)
+                    }
                     Button {
                         selectedID = category.id
                         favoritesOnly = false
                     } label: {
-                        Label(category.name, systemImage: category.locked ? "lock" : "folder")
+                        HStack(spacing: 8) {
+                            Text(category.name).lineLimit(2).font(.callout.weight(.semibold))
+                            Spacer(minLength: 0)
+                            if category.locked { Image(systemName: "lock.fill").font(.callout) }
+                        }
+                        .frame(minHeight: 46)
                     }
                     .buttonStyle(TVRowButtonStyle(selected: selectedID == category.id, onFocus: category.locked ? nil : { selectedID = category.id; favoritesOnly = false }))
                 }
@@ -234,24 +250,28 @@ struct MovieCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             ZStack(alignment: .bottomLeading) {
-                PosterImage(urlString: movie.posterURL)
+                PosterImage(urlString: movie.posterURL, title: movie.name)
                 if let progress = store.progress[PlaybackProgress.movieKey(movie.id)], progress.fraction > 0 {
                     ProgressBar(fraction: progress.fraction).padding(5)
                 }
             }
-            Text(movie.name)
-                .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if let year = movie.year { Text(year).foregroundStyle(Color.dimText) }
-                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
+            VStack(alignment: .leading, spacing: 7) {
+                Text(movie.name)
+                    .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                    .lineLimit(2, reservesSpace: true)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    if let year = movie.year { Text(year).foregroundStyle(Color.dimText) }
+                    if let rating = movie.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
+                    if movie.year == nil && (movie.rating ?? 0) <= 0 { Text(" ") }
+                }
+                .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+                .lineLimit(1)
+                BadgeRow(badges: movie.badges)
+                    .frame(minHeight: 28, alignment: .leading)
             }
-            .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
-            .lineLimit(1)
-            BadgeRow(badges: movie.badges)
+            .padding(.horizontal, 8)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
@@ -504,6 +524,8 @@ struct SeriesView: View {
                 HStack(alignment: .top, spacing: 24) {
                     TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
                         .frame(width: 360)
+                        .padding(.top, 110)
+                        .clipped()
                     seriesGrid
                 }
                 .padding(.horizontal, 42)
@@ -565,9 +587,11 @@ struct SeriesView: View {
                     TextField("Serien suchen", text: $searchText)
                         .compatibleRoundedTextField()
                         .focused($searchFieldFocused)
-                        .padding(.horizontal, 28)
+                        .frame(width: 520)
+                        .padding(.leading, 28)
                         .padding(.top, 8)
                     QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
+                    Spacer(minLength: 0)
                 }
             } else {
                 Button {
@@ -652,20 +676,24 @@ struct SeriesCard: View {
     let series: Series
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            PosterImage(urlString: series.posterURL)
-            Text(series.name)
-                .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if let year = series.year { Text(year).foregroundStyle(Color.dimText) }
-                if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
+            PosterImage(urlString: series.posterURL, title: series.name)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(series.name)
+                    .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                    .lineLimit(2, reservesSpace: true)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    if let year = series.year { Text(year).foregroundStyle(Color.dimText) }
+                    if let rating = series.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
+                    if series.year == nil && (series.rating ?? 0) <= 0 { Text(" ") }
+                }
+                .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+                .lineLimit(1)
+                BadgeRow(badges: series.badges)
+                    .frame(minHeight: 28, alignment: .leading)
             }
-            .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
-            .lineLimit(1)
-            BadgeRow(badges: series.badges)
+            .padding(.horizontal, 8)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
