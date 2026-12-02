@@ -32,7 +32,7 @@ final class GuevenPlayerTVFlows: XCTestCase {
         for (k, v) in env { app.launchEnvironment[k] = v }
         app.launch()
         _ = app.wait(for: .runningForeground, timeout: 15)
-        Thread.sleep(forTimeInterval: env["UITEST_PLAYER"] == "1" ? 8 : 2.5)
+        Thread.sleep(forTimeInterval: env["UITEST_PLAYER"] == "1" ? 3 : 2.5)
         var states = Set<String>()
         var findings: [String] = []
         var trail: [String] = []
@@ -105,11 +105,11 @@ final class GuevenPlayerTVFlows: XCTestCase {
         flow("Mehr-Zeilen", tab: "Mehr", "d k m r k m r k m d r r k m")
         // Player mit langem Titel und laufendem Mock-Stream
         let player = ["UITEST_PLAYER": "1", "UITEST_PLAYER_CHANNEL": "st-live-1"]
-        flow("Player-Controls", env: player, "k r r r r d d u u")
-        flow("Player-QuickZap", env: player, "l d d d d u u k")
-        flow("Player-Zapping", env: player, "u u u d d d")
-        flow("Player-Panels", env: player, "k d d d k l r u u k")
-        flow("Player-lang-2", env: ["UITEST_PLAYER": "1", "UITEST_PLAYER_CHANNEL": "st-live-2"], "k r r d d m l d d m")
+        flow("Player-Controls", env: player, "r r r r l d u d u m k r r")
+        flow("Player-QuickZap", env: player, "m l d d d d u u k")
+        flow("Player-Zapping", env: player, "m u u u d d d")
+        flow("Player-Panels", env: player, "r d d k l r u u k")
+        flow("Player-lang-2", env: ["UITEST_PLAYER": "1", "UITEST_PLAYER_CHANNEL": "st-live-2"], "r r d d k l d d m")
 
         let text = report.joined(separator: "\n") + "\nGESAMT: \(failures) Layout-Befunde, \(crashes) Abstürze"
         try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
