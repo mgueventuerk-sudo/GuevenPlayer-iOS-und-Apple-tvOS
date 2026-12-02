@@ -1073,7 +1073,12 @@ struct SeriesDetailView: View {
     private func continueLabel(_ episode: Episode) -> String {
         let saved = store.progress[PlaybackProgress.episodeKey(episode.id)]
         if let saved, !saved.watched, saved.position > 30 { return "Weiterschauen · \(episode.code) bei \(saved.position.clockText)" }
-        return nextEpisode == nil ? "Abspielen · \(episode.code)" : "Weiterschauen · \(episode.code)"
+        // „Weiterschauen“ nur, wenn die Serie schon angefangen wurde; sonst ist es der erste Start.
+        let started = episodes.contains { e in
+            guard let p = store.progress[PlaybackProgress.episodeKey(e.id)] else { return false }
+            return p.watched || p.fraction > 0.03
+        }
+        return started ? "Weiterschauen · \(episode.code)" : "Abspielen · \(episode.code)"
     }
 
     private var nextEpisode: Episode? {
