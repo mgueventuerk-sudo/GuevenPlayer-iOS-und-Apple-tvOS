@@ -469,6 +469,7 @@ final class AppStore: ObservableObject {
             seedDemoData()
             if ProcessInfo.processInfo.arguments.contains("-demoDataLarge") { seedLargeDemoData() }
             if ProcessInfo.processInfo.arguments.contains("-demoDataStress") { seedStressDemoData() }
+            if let base = ProcessInfo.processInfo.environment["UITEST_MOCK_BASE"] { seedMockStreams(base: base) }
             isLibraryLoaded = true
         } else if StoredLibrarySnapshot.persistedLibraryByteSize() < 2_000_000 {
             load()
@@ -521,6 +522,15 @@ final class AppStore: ObservableObject {
             EpgProgram(id: "demo-epg-2", channelKey: "demo", title: "Demo-Magazin", description: "Nächste Sendung", start: now.addingTimeInterval(2700), end: now.addingTimeInterval(6300))
         ]
         progress[PlaybackProgress.movieKey("demo-movie-1")] = PlaybackProgress(contentKey: PlaybackProgress.movieKey("demo-movie-1"), position: 2, duration: 10, watched: false, updatedAt: now)
+    }
+
+    /// Nur für den Stream-Simulationstest (`UITEST_MOCK_BASE`): Sender, die auf einen lokalen Mock-Server (scripts/mock_stream_server.py) zeigen.
+    private func seedMockStreams(base: String) {
+        guard let account = accounts.first else { return }
+        let items: [(String, String)] = [("mock-ok", "ok"), ("mock-404", "404"), ("mock-empty", "empty"), ("mock-garbage", "garbage"), ("mock-slow", "slow"), ("mock-flap", "flap")]
+        for (index, item) in items.enumerated() {
+            channels.insert(Channel(id: item.0, accountID: account.id, name: "Mock \(item.1)", originalName: "Mock \(item.1)", logoURL: nil, streamURL: "\(base)/\(item.1).m3u8", categoryID: "live.news", epgKey: "", listPosition: -10 + index), at: index)
+        }
     }
 
     /// Nur für den Layout-Audit (`-demoDataStress`): lange, mehrsprachige Namen, viele Gruppen, lange EPG-Titel.
