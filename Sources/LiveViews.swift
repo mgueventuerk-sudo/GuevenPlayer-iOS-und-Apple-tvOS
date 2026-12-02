@@ -179,10 +179,13 @@ struct LiveView: View {
                         .foregroundStyle(Color.dimText)
                     Spacer()
                     if showSearch {
-                        TextField("Sender suchen", text: $searchText)
-                            .compatibleRoundedTextField()
-                            .focused($searchFieldFocused)
-                            .frame(width: 310)
+                        HStack(spacing: 8) {
+                            TextField("Sender suchen", text: $searchText)
+                                .compatibleRoundedTextField()
+                                .focused($searchFieldFocused)
+                            QRFieldButton(title: "Suchbegriff", text: $searchText)
+                        }
+                        .frame(width: 360)
                     } else {
                         Button {
                             showSearch = true

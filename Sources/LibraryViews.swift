@@ -102,11 +102,14 @@ struct MoviesView: View {
         .safeAreaInset(edge: .top) {
           VStack(spacing: 0) {
             if showSearch {
-                TextField("Filme suchen", text: $searchText)
-                    .compatibleRoundedTextField()
-                    .focused($searchFieldFocused)
-                    .padding(.horizontal, 28)
-                    .padding(.top, 8)
+                HStack {
+                    TextField("Filme suchen", text: $searchText)
+                        .compatibleRoundedTextField()
+                        .focused($searchFieldFocused)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 8)
+                    QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
+                }
             } else {
                 Button {
                     showSearch = true
@@ -558,11 +561,14 @@ struct SeriesView: View {
         .safeAreaInset(edge: .top) {
           VStack(spacing: 0) {
             if showSearch {
-                TextField("Serien suchen", text: $searchText)
-                    .compatibleRoundedTextField()
-                    .focused($searchFieldFocused)
-                    .padding(.horizontal, 28)
-                    .padding(.top, 8)
+                HStack {
+                    TextField("Serien suchen", text: $searchText)
+                        .compatibleRoundedTextField()
+                        .focused($searchFieldFocused)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 8)
+                    QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
+                }
             } else {
                 Button {
                     showSearch = true
