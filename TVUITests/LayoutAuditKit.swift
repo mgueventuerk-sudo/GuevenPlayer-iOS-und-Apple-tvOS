@@ -38,6 +38,12 @@ enum LayoutAuditKit {
                 let a = texts[i], b = texts[j]
                 // Suchleiste liegt bewusst mit Material-Hintergrund über scrollendem Inhalt (verdeckt, kein sichtbarer Konflikt).
                 if a.label.hasSuffix("suchen") || b.label.hasSuffix("suchen") { continue }
+                // Dasselbe Element zweimal im Baum (gleicher Text, nahezu gleicher Rahmen): kein Layoutfehler.
+                if a.label == b.label, abs(a.frame.minX - b.frame.minX) < 8, abs(a.frame.minY - b.frame.minY) < 8,
+                   abs(a.frame.width - b.frame.width) < 8, abs(a.frame.height - b.frame.height) < 8 { continue }
+                // Toast (Meldung) liegt bewusst kurz über dem Inhalt am unteren Rand.
+                let toast = ["Meldung schließen", "Zum Beenden nochmals Zurück drücken"]
+                if toast.contains(where: { a.label.hasPrefix($0) || b.label.hasPrefix($0) }) { continue }
                 let inter = a.frame.intersection(b.frame)
                 if inter.isNull || inter.isEmpty { continue }
                 let smaller = min(a.frame.width * a.frame.height, b.frame.width * b.frame.height)
