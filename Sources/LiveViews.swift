@@ -130,13 +130,8 @@ struct LiveView: View {
                     }
                 } label: {
                     Label("Sender suchen", systemImage: "magnifyingglass")
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Brand.yellow, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(GlassPillButtonStyle())
                 .padding(.horizontal, 80)
                 .padding(.top, 8)
             }

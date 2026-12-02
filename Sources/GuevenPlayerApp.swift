@@ -412,7 +412,7 @@ struct TVTabBar: View {
     let icon: (RootView.AppTab) -> String
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 8) {
             ForEach(tabs) { item in
                 Button { selection = item } label: {
                     Label(item.rawValue, systemImage: icon(item))
@@ -421,15 +421,16 @@ struct TVTabBar: View {
                         .fixedSize()
                         .frame(minHeight: 34)
                 }
-                .buttonStyle(TVRowButtonStyle(selected: selection == item, onFocus: { if selection != item { selection = item } }))
+                .buttonStyle(GlassPillButtonStyle(prominent: selection == item, compact: true, onFocus: { if selection != item { selection = item } }))
                 .prefersDefaultFocus(selection == item, in: focusScope)
             }
         }
-        .padding(.horizontal, 60)
+        .padding(8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(GlassStyle.stroke, lineWidth: 1))
         .padding(.top, 8)
         .frame(height: Self.height, alignment: .center)
         .frame(maxWidth: .infinity)
-        .background(Color.black.opacity(0.35))
         .tvFocusSection()
     }
 }

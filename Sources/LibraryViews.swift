@@ -483,9 +483,7 @@ struct MovieDetailView: View {
                         Label(resumeLabel ?? "Abspielen", systemImage: "play.fill")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
-                    .foregroundStyle(.black)
+                    .detailPrimaryButton(tint: PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
                     .focused($focus, equals: .play)
                     #if os(tvOS)
                     .prefersDefaultFocus(in: defaultFocus)
@@ -494,7 +492,7 @@ struct MovieDetailView: View {
                         Button { play(fromStart: true) } label: { Label("Von vorn", systemImage: "arrow.counterclockwise") }
                             .focused($focus, equals: .restart)
                             #if os(tvOS)
-                            .buttonStyle(TVRowButtonStyle())
+                            .buttonStyle(GlassPillButtonStyle())
                             #else
                             .buttonStyle(.bordered)
                             #endif
@@ -504,7 +502,7 @@ struct MovieDetailView: View {
                         Label(currentMovie.favorite ? "Favorit entfernen" : "Favorit", systemImage: currentMovie.favorite ? "heart.slash" : "heart")
                     }
                     .focused($focus, equals: .favorite)
-                    .buttonStyle(TVRowButtonStyle())
+                    .buttonStyle(GlassIconButtonStyle())
                     #else
                     Button(currentMovie.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(movie: currentMovie) }
                         .buttonStyle(.bordered)
@@ -513,7 +511,7 @@ struct MovieDetailView: View {
                     Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
                         .focused($focus, equals: .rematch)
                         #if os(tvOS)
-                        .buttonStyle(TVRowButtonStyle())
+                        .buttonStyle(GlassPillButtonStyle())
                         #else
                         .buttonStyle(.bordered)
                         #endif
@@ -933,9 +931,7 @@ struct SeriesDetailView: View {
                             Label(continueLabel(first), systemImage: "play.fill")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
-                        .foregroundStyle(.black)
+                        .detailPrimaryButton(tint: PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
                         .focused($focus, equals: .play)
                         #if os(tvOS)
                         .prefersDefaultFocus(in: defaultFocus)
@@ -946,7 +942,7 @@ struct SeriesDetailView: View {
                         Label(currentSeries.favorite ? "Favorit entfernen" : "Favorit", systemImage: currentSeries.favorite ? "heart.slash" : "heart")
                     }
                     .focused($focus, equals: .favorite)
-                    .buttonStyle(TVRowButtonStyle())
+                    .buttonStyle(GlassIconButtonStyle())
                     #else
                     Button(currentSeries.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(series: currentSeries) }
                         .buttonStyle(.bordered)
@@ -955,7 +951,7 @@ struct SeriesDetailView: View {
                     Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
                         .focused($focus, equals: .rematch)
                         #if os(tvOS)
-                        .buttonStyle(TVRowButtonStyle())
+                        .buttonStyle(GlassPillButtonStyle())
                         #else
                         .buttonStyle(.bordered)
                         #endif
@@ -1044,7 +1040,7 @@ struct SeriesDetailView: View {
                     ForEach(seasons, id: \.self) { season in
                         Button("Staffel \(season)") { selectedSeason = season }
                             #if os(tvOS)
-                            .buttonStyle(TVRowButtonStyle(selected: (selectedSeason ?? seasons.first) == season))
+                            .buttonStyle(GlassPillButtonStyle(selected: (selectedSeason ?? seasons.first) == season))
                             .fixedSize()
                             #else
                             .buttonStyle(.bordered)
@@ -1060,12 +1056,11 @@ struct SeriesDetailView: View {
     private var episodeList: some View {
         let selected = selectedSeason ?? seasons.first ?? 1
         let rows = episodes.filter { $0.season == selected }
-        return LazyVStack(spacing: 12) {
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: PlatformLayout.posterWidth > 150 ? 360 : 240), spacing: 24, alignment: .top)], spacing: 24) {
             ForEach(rows) { episode in
                 EpisodeRow(episode: episode) { play(episode) }
             }
         }
-        .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1300 : .infinity, alignment: .leading)
         .padding(.horizontal)
     }
 
@@ -1120,29 +1115,29 @@ struct EpisodeRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .bottomLeading) {
-                    PosterImage(urlString: episode.imageURL, aspect: 16/9).frame(width: PlatformLayout.posterWidth > 150 ? 200 : 140)
+                    PosterImage(urlString: episode.imageURL, aspect: 16/9, corner: 18, title: episode.title)
                     if let progress, progress.fraction > 0 {
-                        ProgressBar(fraction: progress.fraction).frame(height: 4).padding(6)
+                        ProgressBar(fraction: progress.fraction).frame(height: 4).padding(8)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if progress?.watched == true {
+                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
+                            .padding(8).accessibilityLabel("Gesehen")
                     }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(episode.code).font(.tvSmall.weight(.semibold)).foregroundStyle(accent.primary)
                     Text(episode.title).font(.headline).lineLimit(1)
-                    if let plot = episode.plot, !plot.isEmpty {
-                        Text(plot).font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(2)
-                    }
+                    Text(episode.plot ?? " ").font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(2)
                 }
-                Spacer()
-                if progress?.watched == true {
-                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.green).accessibilityLabel("Gesehen")
-                } else {
-                    Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(accent.primary)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
             }
-            .padding(8)
-            .background(Brand.panel, in: RoundedRectangle(cornerRadius: 14))
+            .padding(10)
+            .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
         }
         .buttonStyle(GuevenCardButtonStyle())
     }

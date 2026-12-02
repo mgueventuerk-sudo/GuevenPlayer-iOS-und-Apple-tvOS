@@ -718,6 +718,70 @@ struct GuevenToggleStyle: ToggleStyle {
     }
 }
 
+/// Gemeinsame Glas-Werte (tvOS 26-Optik): gleiche Fläche, Kontur und Fokusfarbe in der ganzen App.
+enum GlassStyle {
+    static let fill = Color.white.opacity(0.10)
+    static let stroke = Color.white.opacity(0.16)
+    static let ink = Color(red: 0.07, green: 0.07, blue: 0.09)
+}
+
+/// Runder Glas-Knopf (Pille). `prominent` = weiße Hauptaktion bzw. gewählter Tab; Fokus = weiß, leicht größer.
+/// `onFocus`: Fokus (kurz verweilt) löst die Aktion ohne Klick aus (Tab-Leiste).
+struct GlassPillButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+    var prominent = false
+    var selected = false
+    var compact = false
+    var onFocus: (() -> Void)? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        let solid = prominent || isFocused
+        configuration.label
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, compact ? 24 : 30)
+            .padding(.vertical, compact ? 10 : 15)
+            .foregroundStyle(solid ? GlassStyle.ink : .white)
+            .background {
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(solid ? Color.white : (selected ? Color.white.opacity(0.24) : GlassStyle.fill))
+                }
+            }
+            .overlay(Capsule().strokeBorder(GlassStyle.stroke, lineWidth: solid ? 0 : 1))
+            .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: isFocused ? 18 : 0, y: 8)
+            .scaleEffect((isFocused ? 1.07 : 1) * (configuration.isPressed ? 0.97 : 1))
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .task(id: isFocused) {
+                guard isFocused, let onFocus else { return }
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if !Task.isCancelled { onFocus() }
+            }
+    }
+}
+
+/// Runder Glas-Knopf nur mit Symbol (z. B. Favorit).
+struct GlassIconButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.iconOnly)
+            .font(.title3.weight(.semibold))
+            .frame(width: 60, height: 60)
+            .foregroundStyle(isFocused ? GlassStyle.ink : .white)
+            .background {
+                ZStack {
+                    Circle().fill(.ultraThinMaterial)
+                    Circle().fill(isFocused ? Color.white : GlassStyle.fill)
+                }
+            }
+            .overlay(Circle().strokeBorder(GlassStyle.stroke, lineWidth: isFocused ? 0 : 1))
+            .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: isFocused ? 18 : 0, y: 8)
+            .scaleEffect((isFocused ? 1.1 : 1) * (configuration.isPressed ? 0.97 : 1))
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+    }
+}
+
 struct TVRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accentPalette) private var accent
@@ -733,8 +797,9 @@ struct TVRowButtonStyle: ButtonStyle {
             .minimumScaleFactor(0.85)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(isFocused ? AnyShapeStyle(accent.primary) : AnyShapeStyle(selected ? Brand.panelLight : Brand.panel),
+            .background(isFocused ? AnyShapeStyle(Color.white) : AnyShapeStyle(selected ? Brand.panelLight : Brand.panel),
                         in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Studio.radius, style: .continuous).strokeBorder(GlassStyle.stroke, lineWidth: isFocused ? 0 : 1))
             .overlay(alignment: .leading) {
                 if selected && !isFocused {
                     RoundedRectangle(cornerRadius: 2).fill(accent.primary).frame(width: 5).padding(.vertical, 10)
@@ -960,7 +1025,7 @@ struct TrailerButton: View {
             if let streamURL {
                 Button { showPlayer = true } label: { Label("Trailer", systemImage: "play.rectangle") }
                     #if os(tvOS)
-                    .buttonStyle(TVRowButtonStyle())
+                    .buttonStyle(GlassPillButtonStyle())
                     #else
                     .buttonStyle(.bordered)
                     #endif
@@ -1414,5 +1479,26 @@ struct ExpandableText: View {
                 #endif
             }
         }
+    }
+}
+
+
+extension View {
+    /// Hauptaktion der Detailseiten: tvOS weiße Glas-Pille, iOS wie bisher.
+    func detailPrimaryButton(tint: Color) -> some View {
+        #if os(tvOS)
+        buttonStyle(GlassPillButtonStyle(prominent: true))
+        #else
+        buttonStyle(.borderedProminent).tint(tint).foregroundStyle(.black)
+        #endif
+    }
+
+    /// Weitere Aktionen der Detailseiten: tvOS Glas-Pille, iOS bordered.
+    func detailSecondaryButton() -> some View {
+        #if os(tvOS)
+        buttonStyle(GlassPillButtonStyle())
+        #else
+        buttonStyle(.bordered)
+        #endif
     }
 }
