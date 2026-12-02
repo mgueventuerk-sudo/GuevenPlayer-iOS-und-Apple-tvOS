@@ -117,11 +117,15 @@ struct RootView: View {
         #endif
     }
 
-    /// Zurück auf einer Wurzelansicht: erst nach „Start“, dort erst warnen, dann beenden (nil = System beendet die App).
+    /// Zurück: erst IMMER eine Ebene zurück (gepushte Seiten, egal ob markiert), dann nach „Start“, dort erst warnen, dann beenden
+    /// (nil = System beendet die App – nur auf „Start“ nach der Warnung).
     private var rootBackAction: (() -> Void)? {
-        if navDepth.count > 0 || navDepth.covered.contains(selection.rawValue) { return nil }
-        if selection == .home && exitArmed { return nil }
+        let nested = navDepth.count > 0 || navDepth.covered.contains(selection.rawValue)
+        if !nested && selection == .home && exitArmed { return nil }
         return {
+            #if os(tvOS)
+            if SystemBack.popTopmost() { return }
+            #endif
             if selection != .home {
                 selection = .home
                 return

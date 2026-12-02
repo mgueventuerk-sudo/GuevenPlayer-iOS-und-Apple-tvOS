@@ -1050,6 +1050,30 @@ private struct CoverProbe: UIViewControllerRepresentable {
 }
 #endif
 
+#if os(tvOS)
+/// Entfernt die oberste gepushte Ansicht der sichtbaren Hierarchie – unabhängig davon, ob die Seite markiert ist.
+enum SystemBack {
+    @MainActor static func popTopmost() -> Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let root = scenes.compactMap({ $0.keyWindow }).first?.rootViewController else { return false }
+        var best: UINavigationController?
+        func visit(_ vc: UIViewController) {
+            if let nav = vc as? UINavigationController, nav.viewControllers.count > 1 { best = nav }
+            if let presented = vc.presentedViewController { visit(presented) }
+            if let tabs = vc as? UITabBarController {
+                if let selected = tabs.selectedViewController { visit(selected) }
+                return
+            }
+            vc.children.forEach(visit)
+        }
+        visit(root)
+        guard let nav = best else { return false }
+        nav.popViewController(animated: true)
+        return true
+    }
+}
+#endif
+
 private struct DetailBackModifier: ViewModifier {
     @EnvironmentObject private var depth: NavDepth
     func body(content: Content) -> some View {
