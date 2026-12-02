@@ -411,6 +411,8 @@ struct TVTabBar: View {
     @Binding var selection: RootView.AppTab
     let focusScope: Namespace.ID
     let icon: (RootView.AppTab) -> String
+    /// Fokus-Wechsel schaltet Tabs erst, nachdem der Fokus einmal auf dem gewählten Tab lag (sonst springt der Starttab-Fokus weg).
+    @State private var focusSwitchArmed = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -422,7 +424,7 @@ struct TVTabBar: View {
                         .fixedSize()
                         .frame(minHeight: 34)
                 }
-                .buttonStyle(GlassPillButtonStyle(prominent: selection == item, compact: true, onFocus: { if selection != item { selection = item } }))
+                .buttonStyle(GlassPillButtonStyle(prominent: selection == item, compact: true, onFocus: { if selection == item { focusSwitchArmed = true } else if focusSwitchArmed { selection = item } }))
                 .prefersDefaultFocus(selection == item, in: focusScope)
             }
         }
