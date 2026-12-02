@@ -207,12 +207,17 @@ struct LiveView: View {
                         .frame(width: 215)
                     }
                 }
-                TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
-                                  onFocus: { schedulePreview(channelID: $0) },
-                                  play: { play($0) },
-                                  menu: { channelMenu($0) })
-                    .equatable()
-                    .tvFocusSection()
+                if filtersReady && filteredChannels.isEmpty {
+                    liveEmptyState
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
+                                      onFocus: { schedulePreview(channelID: $0) },
+                                      play: { play($0) },
+                                      menu: { channelMenu($0) })
+                        .equatable()
+                        .tvFocusSection()
+                }
             }
             .frame(maxWidth: .infinity)
             // Menü: Liste → Kategorien; ein zweites Menü verlässt über den Root-Handler den Bereich.
@@ -243,9 +248,6 @@ struct LiveView: View {
         .onChange(of: specialFilter) { _, _ in
             visibleLimit = 120
             refreshFilteredChannels()
-        }
-        .overlay {
-            if filtersReady && filteredChannels.isEmpty { liveEmptyState }
         }
     }
 

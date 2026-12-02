@@ -236,7 +236,9 @@ struct MovieCard: View {
             Text(movie.name)
                 .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(2)
+                .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
                 if let year = movie.year { Text(year).foregroundStyle(Color.dimText) }
                 if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
@@ -245,6 +247,7 @@ struct MovieCard: View {
             .lineLimit(1)
             BadgeRow(badges: movie.badges)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
@@ -641,7 +644,9 @@ struct SeriesCard: View {
             Text(series.name)
                 .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(2)
+                .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
                 if let year = series.year { Text(year).foregroundStyle(Color.dimText) }
                 if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
@@ -650,6 +655,7 @@ struct SeriesCard: View {
             .lineLimit(1)
             BadgeRow(badges: series.badges)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
