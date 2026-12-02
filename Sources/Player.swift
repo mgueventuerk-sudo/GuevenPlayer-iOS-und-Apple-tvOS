@@ -1286,11 +1286,6 @@ enum PlayerControlFocus: Hashable {
     case close, back15, playPause, forward15, channelList, previous, record, audio, more, surface
 }
 
-/// Unsichtbare Fläche: nimmt den Fokus, solange die Steuerleiste versteckt ist, damit OK/Pfeile immer ankommen.
-struct PlayerSurfaceButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
-}
-
 
 #if os(tvOS)
 final class TVTransportControl: UIButton {
