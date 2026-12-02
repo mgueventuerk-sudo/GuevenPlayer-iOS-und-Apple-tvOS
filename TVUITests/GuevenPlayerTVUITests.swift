@@ -96,9 +96,15 @@ final class GuevenPlayerTVUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Demo Film"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
         let remote = XCUIRemote.shared
+        // Layout kennt Weiterschauen-Reihe, Sidebar und A–Z-Leiste: Fokus gezielt auf eine Film-Karte bringen statt blind zu zählen.
+        let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Demo Film'"))
         remote.press(.down)
-        remote.press(.right)
-        remote.press(.down)
+        let path: [XCUIRemote.Button] = [.right, .down, .left, .down, .right, .up, .left, .up]
+        for step in path {
+            if cards.allElementsBoundByIndex.contains(where: { $0.hasFocus }) { break }
+            remote.press(step)
+            Thread.sleep(forTimeInterval: 0.4)
+        }
         remote.press(.select)
         Thread.sleep(forTimeInterval: 2)
         XCTAssertTrue(app.buttons["Abspielen"].exists, "Detail wurde nicht geöffnet (Fokus-Pfad im Test)")

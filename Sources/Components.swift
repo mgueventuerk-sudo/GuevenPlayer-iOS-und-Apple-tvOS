@@ -364,6 +364,8 @@ struct PosterImage: View {
     var aspect: CGFloat = 2/3
     var corner: CGFloat = 14
     var maxPixelSize = 500   // gleich dem Vorladen; 220-pt-Karte = 440 px
+    /// Ohne Cover steht der Titel auf der Fläche, damit keine Kachel leer wirkt.
+    var title: String? = nil
 
     @State private var loadedImage: UIImage?
 
@@ -389,9 +391,19 @@ struct PosterImage: View {
     private var placeholder: some View {
         ZStack {
             LinearGradient(colors: [Brand.panelLight, Brand.panel], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: "film")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary.opacity(0.45))
+            VStack(spacing: 10) {
+                Image(systemName: "film")
+                    .font(title == nil ? .largeTitle : .title2)
+                    .foregroundStyle(.secondary.opacity(0.45))
+                if let title {
+                    Text(title)
+                        .font(.callout.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(4)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 12)
+                }
+            }
         }
     }
 }
@@ -1149,7 +1161,7 @@ struct ListStatusBar: View {
     var body: some View {
         let hidden = store.settings.hiddenCountries.count
         HStack(spacing: 18) {
-            Text(shown == total ? "\(total.formatted()) Einträge" : "\(shown.formatted()) von \(total.formatted())")
+            Text(shown == total ? (total == 1 ? "1 Eintrag" : "\(total.formatted()) Einträge") : "\(shown.formatted()) in dieser Gruppe · \(total.formatted()) gesamt")
                 .font(.tvSmall.weight(.semibold))
                 .foregroundStyle(Color.dimText)
             Text("Sortiert A–Z")
@@ -1162,6 +1174,7 @@ struct ListStatusBar: View {
             if hidden > 0 {
                 Button("\(hidden) \(hidden == 1 ? "Land" : "Länder") ausgeblendet · Ändern") { showCountries = true }
                     .font(.tvSmall)
+                    .foregroundStyle(Color.dimText)
             }
             Spacer(minLength: 0)
         }
@@ -1277,5 +1290,101 @@ extension View {
         #else
         self.background(Color.black.opacity(0.78), in: shape)
         #endif
+    }
+}
+
+
+/// A–Z-Hilfen für lange, alphabetisch sortierte Listen.
+enum AZ {
+    static func letter(of name: String) -> String {
+        guard let first = name.folding(options: .diacriticInsensitive, locale: nil).uppercased().first(where: { !$0.isWhitespace && $0 != "\"" && $0 != "'" }),
+              first.isLetter, first.isASCII else { return "#" }
+        return String(first)
+    }
+    /// Vorkommende Anfangsbuchstaben in Reihenfolge der (bereits sortierten) Namen.
+    static func letters(_ names: [String]) -> [String] {
+        var seen = Set<String>(); var out: [String] = []
+        for name in names {
+            let l = letter(of: name)
+            if seen.insert(l).inserted { out.append(l) }
+        }
+        return out
+    }
+}
+
+#if os(tvOS)
+/// Schmale Sprungleiste am rechten Rand (A–Z, #): OK springt zum ersten Eintrag mit diesem Buchstaben.
+struct AZJumpBar: View {
+    let letters: [String]
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 4) {
+                ForEach(letters, id: \.self) { letter in
+                    Button { onSelect(letter) } label: {
+                        Text(letter).font(.system(size: 22, weight: .bold)).frame(width: 34, height: 28)
+                    }
+                    .buttonStyle(TVRowButtonStyle())
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .frame(width: 64)
+        .tvFocusSection()
+    }
+}
+#endif
+
+
+/// Pulsierende graue Fläche als Platzhalter, solange Inhalte laden (ohne Bewegung bei „Bewegung reduzieren“).
+struct SkeletonBlock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var cornerRadius: CGFloat = 14
+    @State private var bright = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(Color.white.opacity(bright ? 0.12 : 0.06))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bright = true }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Karten-Platzhalter in der Form der späteren Poster-Karten (Filme, Serien).
+struct SkeletonPosterGrid: View {
+    var count = 12
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: PlatformLayout.posterWidth, maximum: PlatformLayout.posterWidth + 60), spacing: 36, alignment: .top)], spacing: 44) {
+            ForEach(0..<count, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    SkeletonBlock().aspectRatio(2.0 / 3.0, contentMode: .fit)
+                    SkeletonBlock(cornerRadius: 6).frame(height: 22)
+                    SkeletonBlock(cornerRadius: 6).frame(width: 90, height: 18)
+                }
+            }
+        }
+        .padding()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Wird geladen")
+    }
+}
+
+/// Zeilen-Platzhalter (Senderliste, Folgen).
+struct SkeletonRows: View {
+    var count = 8
+    var rowHeight: CGFloat = 80
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ForEach(0..<count, id: \.self) { _ in SkeletonBlock().frame(height: rowHeight) }
+        }
+        .padding(.horizontal, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Wird geladen")
     }
 }

@@ -108,6 +108,8 @@ struct RootView: View {
     /// Nach dem ersten Zurück auf „Start“: kurz scharf, ein zweites Zurück beendet die App (system-Standard).
     @State private var exitArmed = false
     @StateObject private var navDepth = NavDepth()
+    @Namespace private var tabFocusScope
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var network = NetworkMonitor()
 
     private static func initialSelection() -> AppTab {
@@ -178,7 +180,7 @@ struct RootView: View {
             } else if store.isLocked {
                 PinGate()
             } else {
-                TabView(selection: $selection) {
+                tabContainer {
                     tab(.home) { NavigationStack { HomeView().rootBack("Start") } }
                     tab(.live) { LiveView() }
                     if !store.settings.hideGuide {
@@ -260,6 +262,41 @@ struct RootView: View {
             .tag(item)
             .onAppear { AppLog.shared.log("Ansicht", "erscheint: \(item.rawValue)") }
     }
+
+    /// iOS: System-TabView. tvOS: eigene schmale Leiste oben (die System-Leiste ist nicht anpassbar und schnitt „Mehr“ ab).
+    /// Start-Fokus wie beim System-TabView: auf dem gewählten Tab der Leiste (Tests und Bedienung gehen davon aus).
+    @ViewBuilder
+    private func tabContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        #if os(tvOS)
+        VStack(spacing: 0) {
+            TVTabBar(tabs: AppTab.allCases.filter { $0 != .guide || !store.settings.hideGuide }, selection: $selection, focusScope: tabFocusScope, icon: icon)
+            tvTabContent
+                .id(selection)
+                .transition(.opacity)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selection)
+        .focusScope(tabFocusScope)
+        #else
+        TabView(selection: $selection) { content() }
+        #endif
+    }
+
+    #if os(tvOS)
+    @ViewBuilder
+    private var tvTabContent: some View {
+        switch selection {
+        case .home: tab(.home) { NavigationStack { HomeView().rootBack("Start") } }
+        case .live: tab(.live) { LiveView() }
+        case .guide:
+            if store.settings.hideGuide { tab(.home) { NavigationStack { HomeView().rootBack("Start") } } }
+            else { tab(.guide) { NavigationStack { GuideView().rootBack("Guide") } } }
+        case .movies: tab(.movies) { MoviesView() }
+        case .series: tab(.series) { NavigationStack { SeriesView().rootBack("Serien") } }
+        case .search: tab(.search) { NavigationStack { SearchView().rootBack("Suche") } }
+        case .more: tab(.more) { NavigationStack { MoreView().rootBack("Mehr") } }
+        }
+    }
+    #endif
 
     private func icon(_ tab: AppTab) -> String {
         switch tab {
@@ -360,6 +397,40 @@ private struct TVMoreCardButtonStyle: ButtonStyle {
             .scaleEffect(isFocused ? 1.04 : 1)
             .shadow(color: isFocused ? .black.opacity(0.34) : .clear, radius: 18, y: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)
+    }
+}
+#endif
+
+
+#if os(tvOS)
+/// Schmale, volle Breite nutzende Tab-Leiste (tvOS): Fokus = gelb, gewählter Tab = hellere Fläche mit Akzentleiste.
+struct TVTabBar: View {
+    static let height: CGFloat = 96
+    let tabs: [RootView.AppTab]
+    @Binding var selection: RootView.AppTab
+    let focusScope: Namespace.ID
+    let icon: (RootView.AppTab) -> String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(tabs) { item in
+                Button { selection = item } label: {
+                    Label(item.rawValue, systemImage: icon(item))
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(minHeight: 34)
+                }
+                .buttonStyle(TVRowButtonStyle(selected: selection == item))
+                .prefersDefaultFocus(selection == item, in: focusScope)
+            }
+        }
+        .padding(.horizontal, 60)
+        .padding(.top, 8)
+        .frame(height: Self.height, alignment: .center)
+        .frame(maxWidth: .infinity)
+        .background(Color.black.opacity(0.35))
+        .tvFocusSection()
     }
 }
 #endif

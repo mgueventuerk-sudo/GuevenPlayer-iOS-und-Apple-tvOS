@@ -10,6 +10,14 @@ struct MoviesView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSearch = false
     @State private var selectedMovie: Movie?
+    @State private var letters: [String] = []
+    @State private var filterDone = false
+    @State private var counts: [String: Int] = [:]
+    @State private var continueItems: [Movie] = []
+    @State private var continueFractions: [String: Double] = [:]
+    @State private var jumpTarget: String?
+    @FocusState private var focusedID: String?
+    @State private var lastOpenedID: String?
     @State private var visibleLimit = 120
     @State private var filteredState: [Movie] = []
     @State private var filterTask: Task<Void, Never>?
@@ -42,7 +50,7 @@ struct MoviesView: View {
                 NavigationStack {
                     #if os(tvOS)
                     HStack(alignment: .top, spacing: 24) {
-                        TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
+                        TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
                             .frame(width: 360)
                         movieGrid
                     }
@@ -58,7 +66,7 @@ struct MoviesView: View {
             }
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
-        .onAppear { refreshFiltered() }
+        .onAppear { refreshFiltered(); refreshCounts(); refreshContinue() }
         .onReceive(
             Publishers.MergeMany([
                 store.$movies.map { _ in () }.eraseToAnyPublisher(),
@@ -69,19 +77,25 @@ struct MoviesView: View {
             ])
             .dropFirst()
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
-        ) { _ in refreshFiltered() }
+        ) { _ in refreshFiltered(); refreshCounts(); refreshContinue() }
     }
 
     private var movieGrid: some View {
         ScrollView {
+            ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 20) {
+            movieContinueRow
             LazyVGrid(columns: columns, spacing: PlatformLayout.posterWidth > 150 ? 44 : 16) {
                 ForEach(Array(displayedMovies.enumerated()), id: \.element.id) { index, movie in
                     #if os(tvOS)
-                    Button { selectedMovie = movie } label: { MovieCard(movie: movie) }
+                    Button { lastOpenedID = movie.id; selectedMovie = movie } label: { MovieCard(movie: movie) }
                         .buttonStyle(GuevenCardButtonStyle())
                         .contentShape(Rectangle())
+                        .focused($focusedID, equals: movie.id)
+                        .id(movie.id)
                         .onAppear {
                             if index >= displayedMovies.count - 12, visibleLimit < filtered.count { visibleLimit += 120 }
+                            prefetchAhead(from: index)
                         }
                     #else
                     NavigationLink { MovieDetailView(movie: movie).detailBack() } label: { MovieCard(movie: movie) }
@@ -90,12 +104,34 @@ struct MoviesView: View {
                 }
             }
             .padding()
+            #if os(tvOS)
+            .padding(.trailing, 56)
+            #endif
+            }
+            .onChange(of: jumpTarget) { _, id in
+                guard let id else { return }
+                proxy.scrollTo(id, anchor: .top)
+            }
+            }
         }
+        #if os(tvOS)
+        .overlay(alignment: .trailing) {
+            if letters.count > 1 { AZJumpBar(letters: letters) { jump(to: $0) } }
+        }
+        #endif
         .task(id: filtered.prefix(24).map(\.id)) {
             guard store.settings.preloadImages else { return }
             await ImageCache.shared.prefetch(filtered.prefix(24).compactMap(\.posterURL), maxPixelSize: 500)
         }
         #if os(tvOS)
+        .onChange(of: selectedMovie) { _, new in
+            guard new == nil, let id = lastOpenedID else { return }
+            refreshContinue()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                focusedID = id
+            }
+        }
         .navigationDestination(item: $selectedMovie) { movie in MovieDetailView(movie: movie).detailBack() }
         #endif
         #if os(tvOS)
@@ -106,9 +142,11 @@ struct MoviesView: View {
                     TextField("Filme suchen", text: $searchText)
                         .compatibleRoundedTextField()
                         .focused($searchFieldFocused)
-                        .padding(.horizontal, 28)
+                        .frame(width: 520)
+                        .padding(.leading, 28)
                         .padding(.top, 8)
                     QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
+                    Spacer(minLength: 0)
                 }
             } else {
                 Button {
@@ -137,7 +175,8 @@ struct MoviesView: View {
         .tvHideNavigationBar()
         .safeAreaInset(edge: .top) { ListStatusBar(shown: filtered.count, total: store.visibleMovies.count) }
         .overlay {
-            if filtered.isEmpty { ListEmptyView(icon: "film", title: "Keine Filme", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
+            if filtered.isEmpty && !filterDone { ScrollView { SkeletonPosterGrid() } }
+            else if filtered.isEmpty { ListEmptyView(icon: "film", title: "Keine Filme", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
         }
         .onChange(of: selectedCategoryID) { _, _ in
             visibleLimit = 120
@@ -151,6 +190,72 @@ struct MoviesView: View {
             visibleLimit = 120
             refreshFiltered()
         }
+    }
+
+    @ViewBuilder private var movieContinueRow: some View {
+        if searchText.isEmpty, selectedCategoryID == nil, !favoritesOnly, !continueItems.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Weiterschauen").font(.title3.weight(.bold)).padding(.leading, 8)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 28) {
+                        ForEach(continueItems) { m in
+                            Button { lastOpenedID = m.id; selectedMovie = m } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    PosterImage(urlString: m.posterURL, title: m.name)
+                                    ProgressBar(fraction: continueFractions[m.id] ?? 0)
+                                }
+                                .frame(width: PlatformLayout.posterWidth)
+                            }
+                            .buttonStyle(GuevenCardButtonStyle())
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 20)
+                }
+            }
+        }
+    }
+
+    private func refreshContinue() {
+        var result: [Movie] = []
+        var fractions: [String: Double] = [:]
+        for entry in store.continueWatching.prefix(40) where entry.key.hasPrefix("movie:") {
+            if let m = store.movies.first(where: { PlaybackProgress.movieKey($0.id) == entry.key }) {
+                result.append(m); fractions[m.id] = entry.progress.fraction
+            }
+            if result.count == 12 { break }
+        }
+        continueItems = result
+        continueFractions = fractions
+    }
+
+    private func refreshCounts() {
+        let rows = store.visibleMovies
+        Task { @MainActor in
+            counts = await Task.detached(priority: .utility) {
+                var map: [String: Int] = [:]
+                for row in rows { map[row.categoryID, default: 0] += 1 }
+                return map
+            }.value
+        }
+    }
+
+    private func jump(to letter: String) {
+        guard let idx = filtered.firstIndex(where: { AZ.letter(of: $0.name) == letter }) else { return }
+        visibleLimit = max(visibleLimit, idx + 60)
+        let id = filtered[idx].id
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            jumpTarget = nil
+            jumpTarget = id
+        }
+    }
+
+    /// Cover der nächsten ~3 Reihen vorladen, damit beim Scrollen keine Platzhalter aufblitzen.
+    private func prefetchAhead(from index: Int) {
+        guard store.settings.preloadImages, index % 12 == 0 else { return }
+        let urls = filtered.dropFirst(index + 12).prefix(36).compactMap(\.posterURL)
+        guard !urls.isEmpty else { return }
+        Task { await ImageCache.shared.prefetch(Array(urls), maxPixelSize: 500) }
     }
 
     private var selectedCategoryName: String {
@@ -178,13 +283,16 @@ struct MoviesView: View {
                 if favorites { rows = rows.filter(\.favorite) }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
-                    rows = rows.filter { !Task.isCancelled && $0.name.normalizedSearchText.contains(query) }
+                    rows = Perf.measure("Suche") { rows.filter { !Task.isCancelled && NameIndex.key($0.name).contains(query) } }
                 }
-                return rows.sortedByFoldedName(\.name)
+                let sorted = rows.sortedByFoldedName(\.name)
+                return (sorted, AZ.letters(sorted.map(\.name)))
             }
-            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            let (result, letterList) = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
             filteredState = result
+            letters = letterList
+            filterDone = true
         }
     }
 }
@@ -195,6 +303,8 @@ struct TVLibrarySidebar: View {
     let categories: [MediaCategory]
     @Binding var selectedID: String?
     @Binding var favoritesOnly: Bool
+    /// Einträge je Kategorie (leer = keine Zähler).
+    var counts: [String: Int] = [:]
 
     var body: some View {
         ScrollView {
@@ -209,12 +319,25 @@ struct TVLibrarySidebar: View {
                     selectedID = nil
                 } label: { Label("Favoriten", systemImage: "heart.fill") }
                 .buttonStyle(TVRowButtonStyle(selected: favoritesOnly, onFocus: { favoritesOnly = true; selectedID = nil }))
-                ForEach(categories) { category in
+                ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
+                    let group = category.name.countryHint
+                    if index == 0 || group != categories[index - 1].name.countryHint {
+                        Text(group.map { CountryDetector.info($0).label } ?? "Weitere")
+                            .font(.callout.weight(.bold))
+                            .foregroundStyle(Color.dimText)
+                            .padding(.top, 14).padding(.leading, 8)
+                    }
                     Button {
                         selectedID = category.id
                         favoritesOnly = false
                     } label: {
-                        Label(category.name, systemImage: category.locked ? "lock" : "folder")
+                        HStack(spacing: 8) {
+                            Text(category.name).lineLimit(2).font(.callout.weight(.semibold))
+                            Spacer(minLength: 0)
+                            if category.locked { Image(systemName: "lock.fill").font(.callout) }
+                            else if let n = counts[category.id] { Text(n.formatted()).font(.callout).opacity(0.6) }
+                        }
+                        .frame(minHeight: 46)
                     }
                     .buttonStyle(TVRowButtonStyle(selected: selectedID == category.id, onFocus: category.locked ? nil : { selectedID = category.id; favoritesOnly = false }))
                 }
@@ -234,24 +357,28 @@ struct MovieCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             ZStack(alignment: .bottomLeading) {
-                PosterImage(urlString: movie.posterURL)
+                PosterImage(urlString: movie.posterURL, title: movie.name)
                 if let progress = store.progress[PlaybackProgress.movieKey(movie.id)], progress.fraction > 0 {
                     ProgressBar(fraction: progress.fraction).padding(5)
                 }
             }
-            Text(movie.name)
-                .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if let year = movie.year { Text(year).foregroundStyle(Color.dimText) }
-                if let rating = movie.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
+            VStack(alignment: .leading, spacing: 7) {
+                Text(movie.name)
+                    .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                    .lineLimit(2, reservesSpace: true)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    if let year = movie.year { Text(year).foregroundStyle(Color.dimText) }
+                    if let rating = movie.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
+                    if movie.year == nil && (movie.rating ?? 0) <= 0 { Text(" ") }
+                }
+                .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+                .lineLimit(1)
+                BadgeRow(badges: movie.badges)
+                    .frame(minHeight: 28, alignment: .leading)
             }
-            .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
-            .lineLimit(1)
-            BadgeRow(badges: movie.badges)
+            .padding(.horizontal, 8)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
@@ -472,6 +599,14 @@ struct SeriesView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSearch = false
     @State private var selectedSeries: Series?
+    @State private var letters: [String] = []
+    @State private var filterDone = false
+    @State private var counts: [String: Int] = [:]
+    @State private var continueItems: [Series] = []
+    @State private var continueFractions: [String: Double] = [:]
+    @State private var jumpTarget: String?
+    @FocusState private var focusedID: String?
+    @State private var lastOpenedID: String?
     @State private var visibleLimit = 120
     @State private var filteredState: [Series] = []
     @State private var filterTask: Task<Void, Never>?
@@ -502,7 +637,7 @@ struct SeriesView: View {
             } else {
                 #if os(tvOS)
                 HStack(alignment: .top, spacing: 24) {
-                    TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
+                    TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
                         .frame(width: 360)
                     seriesGrid
                 }
@@ -516,7 +651,7 @@ struct SeriesView: View {
             }
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
-        .onAppear { refreshFiltered() }
+        .onAppear { refreshFiltered(); refreshCounts(); refreshContinue() }
         .onReceive(
             Publishers.MergeMany([
                 store.$series.map { _ in () }.eraseToAnyPublisher(),
@@ -527,20 +662,26 @@ struct SeriesView: View {
             ])
             .dropFirst()
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
-        ) { _ in refreshFiltered() }
+        ) { _ in refreshFiltered(); refreshCounts(); refreshContinue() }
 
     }
 
     private var seriesGrid: some View {
         ScrollView {
+            ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 20) {
+            seriesContinueRow
             LazyVGrid(columns: columns, spacing: PlatformLayout.posterWidth > 150 ? 44 : 16) {
                 ForEach(Array(displayedSeries.enumerated()), id: \.element.id) { index, show in
                     #if os(tvOS)
-                    Button { selectedSeries = show } label: { SeriesCard(series: show) }
+                    Button { lastOpenedID = show.id; selectedSeries = show } label: { SeriesCard(series: show) }
                         .buttonStyle(GuevenCardButtonStyle())
                         .contentShape(Rectangle())
+                        .focused($focusedID, equals: show.id)
+                        .id(show.id)
                         .onAppear {
                             if index >= displayedSeries.count - 12, visibleLimit < filtered.count { visibleLimit += 120 }
+                            prefetchAhead(from: index)
                         }
                     #else
                     NavigationLink { SeriesDetailView(series: show) } label: { SeriesCard(series: show) }
@@ -549,12 +690,34 @@ struct SeriesView: View {
                 }
             }
             .padding()
+            #if os(tvOS)
+            .padding(.trailing, 56)
+            #endif
+            }
+            .onChange(of: jumpTarget) { _, id in
+                guard let id else { return }
+                proxy.scrollTo(id, anchor: .top)
+            }
+            }
         }
+        #if os(tvOS)
+        .overlay(alignment: .trailing) {
+            if letters.count > 1 { AZJumpBar(letters: letters) { jump(to: $0) } }
+        }
+        #endif
         .task(id: filtered.prefix(24).map(\.id)) {
             guard store.settings.preloadImages else { return }
             await ImageCache.shared.prefetch(filtered.prefix(24).compactMap(\.posterURL), maxPixelSize: 500)
         }
         #if os(tvOS)
+        .onChange(of: selectedSeries) { _, new in
+            guard new == nil, let id = lastOpenedID else { return }
+            refreshContinue()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                focusedID = id
+            }
+        }
         .navigationDestination(item: $selectedSeries) { series in SeriesDetailView(series: series).detailBack() }
         #endif
         #if os(tvOS)
@@ -565,9 +728,11 @@ struct SeriesView: View {
                     TextField("Serien suchen", text: $searchText)
                         .compatibleRoundedTextField()
                         .focused($searchFieldFocused)
-                        .padding(.horizontal, 28)
+                        .frame(width: 520)
+                        .padding(.leading, 28)
                         .padding(.top, 8)
                     QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
+                    Spacer(minLength: 0)
                 }
             } else {
                 Button {
@@ -596,7 +761,8 @@ struct SeriesView: View {
         .tvHideNavigationBar()
         .safeAreaInset(edge: .top) { ListStatusBar(shown: filtered.count, total: store.visibleSeries.count) }
         .overlay {
-            if filtered.isEmpty { ListEmptyView(icon: "tv.inset.filled", title: "Keine Serien", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
+            if filtered.isEmpty && !filterDone { ScrollView { SkeletonPosterGrid() } }
+            else if filtered.isEmpty { ListEmptyView(icon: "tv.inset.filled", title: "Keine Serien", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
         }
         .onChange(of: selectedCategoryID) { _, _ in
             visibleLimit = 120
@@ -610,6 +776,73 @@ struct SeriesView: View {
             visibleLimit = 120
             refreshFiltered()
         }
+    }
+
+    @ViewBuilder private var seriesContinueRow: some View {
+        if searchText.isEmpty, selectedCategoryID == nil, !favoritesOnly, !continueItems.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Weiterschauen").font(.title3.weight(.bold)).padding(.leading, 8)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 28) {
+                        ForEach(continueItems) { m in
+                            Button { lastOpenedID = m.id; selectedSeries = m } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    PosterImage(urlString: m.posterURL, title: m.name)
+                                    ProgressBar(fraction: continueFractions[m.id] ?? 0)
+                                }
+                                .frame(width: PlatformLayout.posterWidth)
+                            }
+                            .buttonStyle(GuevenCardButtonStyle())
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 20)
+                }
+            }
+        }
+    }
+
+    private func refreshContinue() {
+        var result: [Series] = []
+        var fractions: [String: Double] = [:]
+        for entry in store.continueWatching.prefix(40) where entry.key.hasPrefix("episode:") {
+            guard let ep = store.episodes.first(where: { PlaybackProgress.episodeKey($0.id) == entry.key }),
+                  let show = store.series.first(where: { $0.id == ep.seriesID && $0.accountID == ep.accountID }),
+                  !result.contains(where: { $0.id == show.id }) else { continue }
+            result.append(show); fractions[show.id] = entry.progress.fraction
+            if result.count == 12 { break }
+        }
+        continueItems = result
+        continueFractions = fractions
+    }
+
+    private func refreshCounts() {
+        let rows = store.visibleSeries
+        Task { @MainActor in
+            counts = await Task.detached(priority: .utility) {
+                var map: [String: Int] = [:]
+                for row in rows { map[row.categoryID, default: 0] += 1 }
+                return map
+            }.value
+        }
+    }
+
+    private func jump(to letter: String) {
+        guard let idx = filtered.firstIndex(where: { AZ.letter(of: $0.name) == letter }) else { return }
+        visibleLimit = max(visibleLimit, idx + 60)
+        let id = filtered[idx].id
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            jumpTarget = nil
+            jumpTarget = id
+        }
+    }
+
+    /// Cover der nächsten ~3 Reihen vorladen, damit beim Scrollen keine Platzhalter aufblitzen.
+    private func prefetchAhead(from index: Int) {
+        guard store.settings.preloadImages, index % 12 == 0 else { return }
+        let urls = filtered.dropFirst(index + 12).prefix(36).compactMap(\.posterURL)
+        guard !urls.isEmpty else { return }
+        Task { await ImageCache.shared.prefetch(Array(urls), maxPixelSize: 500) }
     }
 
     private var selectedCategoryName: String {
@@ -637,13 +870,16 @@ struct SeriesView: View {
                 if favorites { rows = rows.filter(\.favorite) }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
-                    rows = rows.filter { !Task.isCancelled && $0.name.normalizedSearchText.contains(query) }
+                    rows = Perf.measure("Suche") { rows.filter { !Task.isCancelled && NameIndex.key($0.name).contains(query) } }
                 }
-                return rows.sortedByFoldedName(\.name)
+                let sorted = rows.sortedByFoldedName(\.name)
+                return (sorted, AZ.letters(sorted.map(\.name)))
             }
-            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            let (result, letterList) = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
             filteredState = result
+            letters = letterList
+            filterDone = true
         }
     }
 }
@@ -652,20 +888,24 @@ struct SeriesCard: View {
     let series: Series
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            PosterImage(urlString: series.posterURL)
-            Text(series.name)
-                .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if let year = series.year { Text(year).foregroundStyle(Color.dimText) }
-                if let rating = series.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
+            PosterImage(urlString: series.posterURL, title: series.name)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(series.name)
+                    .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                    .lineLimit(2, reservesSpace: true)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    if let year = series.year { Text(year).foregroundStyle(Color.dimText) }
+                    if let rating = series.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
+                    if series.year == nil && (series.rating ?? 0) <= 0 { Text(" ") }
+                }
+                .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+                .lineLimit(1)
+                BadgeRow(badges: series.badges)
+                    .frame(minHeight: 28, alignment: .leading)
             }
-            .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
-            .lineLimit(1)
-            BadgeRow(badges: series.badges)
+            .padding(.horizontal, 8)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
@@ -730,7 +970,7 @@ struct SeriesDetailView: View {
                 }
                 .padding(.horizontal)
                 if isLoading {
-                    HStack { ProgressView(); Text("Folgen werden geladen…") }.padding(.horizontal)
+                    SkeletonRows(count: 4, rowHeight: 64).accessibilityLabel("Folgen werden geladen")
                 }
                 if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText).padding(.horizontal) }
                 seasonPicker
