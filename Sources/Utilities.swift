@@ -639,7 +639,35 @@ enum NameCleaning {
     static func clean(_ raw: String) -> Result {
         let info = MediaTitle.parse(raw)
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Result(name: info.title, original: info.title == trimmed ? nil : raw, resolution: info.resolution)
+        let name = scrub(info.title)
+        return Result(name: name, original: name == trimmed ? nil : raw, resolution: info.resolution)
+    }
+
+    // Anzeigename: Qualität (HD/FHD/4K/8K …) und Länderkürzel (TR/DE/AR/EU …) gehören nicht in den Namen.
+    // Sie dienen nur der Einordnung (Rohname bleibt in `originalName`) und erscheinen als Abzeichen/Gruppe.
+    private static let leadingCode = NSRegularExpression.make("^[\\s►▶»›★☆✦•·|\\[\\(]*(TR|TUR|DE|GE|GER|AT|CH|AR|ARA|EU|EUR|EUROPA|UK|FR|ES|NL|PL|IT|US|EN)[\\s\\]\\)]*[:|►▶»›/•·\\-–—]+\\s*", ignoreCase: true)
+    private static let leadingSpaceCode = NSRegularExpression.make("^(EU|EUR|TUR)\\s+(?=\\p{L})")
+    private static let qualityAnyCase = NSRegularExpression.make("(?<![\\p{L}\\d])(FULL\\s*HD|FHD|UHD|HD|4K|8K|HEVC|H\\.?26[45]|HDR10?\\+?|2160p|1080[pi]|720p|576p|480p|50FPS|60FPS)\\+?(?![\\p{L}\\d])", ignoreCase: true)
+    private static let qualityUpper = NSRegularExpression.make("(?<![\\p{L}\\d])(SD|RAW|HQ|LQ|VIP|BACKUP)(?![\\p{L}\\d])")
+    private static let trailingCode = NSRegularExpression.make("\\s+(TR|DE|AT|CH|AR|EU|UK)\\s*$")
+    private static let emptyBrackets = NSRegularExpression.make("\\(\\s*\\)|\\[\\s*\\]|\\|\\s*\\|")
+    private static let multiSpace = NSRegularExpression.make("\\s{2,}")
+    private static let edgeJunk = NSRegularExpression.make("^[\\s|:•·►▶»›★☆✦/\\-–—_+]+|[\\s|:•·►▶»›★☆✦/\\-–—_+]+$")
+
+    /// Entfernt Qualitäts- und Länderzusätze aus einem bereits grob bereinigten Titel; leeres Ergebnis -> unverändert.
+    static func scrub(_ title: String) -> String {
+        var s = title
+        s = leadingCode.replace(in: s, with: "")
+        s = leadingSpaceCode.replace(in: s, with: "")
+        s = qualityAnyCase.replace(in: s, with: " ")
+        s = qualityUpper.replace(in: s, with: " ")
+        s = emptyBrackets.replace(in: s, with: " ")
+        s = multiSpace.replace(in: s, with: " ")
+        s = edgeJunk.replace(in: s, with: "")
+        s = trailingCode.replace(in: s, with: "")
+        s = edgeJunk.replace(in: s, with: "")
+        s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? title : s
     }
 
     /// Echte Auflösung des laufenden Bildes → native Qualität (Breite zählt mit, damit Kino-Formate nicht abgewertet werden).

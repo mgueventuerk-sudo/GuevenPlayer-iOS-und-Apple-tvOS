@@ -928,7 +928,7 @@ final class AppStore: ObservableObject {
 
     /// Einmalig: bereits gespeicherte Rohnamen ("TRT 1 FHD", "DE: Avatar 4K") bereinigen und die native Qualität setzen.
     func migrateCleanNamesIfNeeded() async {
-        let flag = "namesCleaned.v1"
+        let flag = "namesCleaned.v2"
         guard !UserDefaults.standard.bool(forKey: flag), isLibraryLoaded else { return }
         let oldChannels = channels, oldMovies = movies, oldSeries = series
         let result = await Task.detached(priority: .utility) { () -> ([Channel], [Movie], [Series]) in
