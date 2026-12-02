@@ -131,7 +131,7 @@ jobs:
           UDID=$(xcrun simctl list devices available | grep "Apple TV" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
             -sdk appletvsimulator -destination "id=$UDID" \
-            -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVUITests -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVBackNavigation -resultBundlePath UI.xcresult \
+            -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVUITests -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVBackNavigation -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVPlayerOK -resultBundlePath UI.xcresult \
             test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "Test Case|error:|failed|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
       - uses: actions/upload-artifact@v4
         if: always()

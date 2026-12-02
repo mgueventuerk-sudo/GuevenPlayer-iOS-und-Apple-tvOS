@@ -1283,7 +1283,12 @@ struct SystemPlayerSurface: UIViewControllerRepresentable {
 }
 
 enum PlayerControlFocus: Hashable {
-    case close, back15, playPause, forward15, channelList, previous, record, audio, more
+    case close, back15, playPause, forward15, channelList, previous, record, audio, more, surface
+}
+
+/// Unsichtbare Fläche: nimmt den Fokus, solange die Steuerleiste versteckt ist, damit OK/Pfeile immer ankommen.
+struct PlayerSurfaceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 
@@ -1462,6 +1467,13 @@ struct PlayerView: View {
                 RemoteAnchor(active: !controlsVisible && !showQuickZap && sidePanel == nil) { remoteKey($0) }
                     .allowsHitTesting(false)
                     .ignoresSafeArea()
+                if !controlsVisible && !showQuickZap && sidePanel == nil {
+                    // Rückfall, falls der UIKit-Anker den Fokus nicht bekommt: OK blendet die Leiste ein, Pfeile laufen über onMoveCommand.
+                    Button { revealControls() } label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity) }
+                        .buttonStyle(PlayerSurfaceButtonStyle())
+                        .focused($transportFocus, equals: .surface)
+                        .ignoresSafeArea()
+                }
                 #else
                 Color.clear
                     .contentShape(Rectangle())
@@ -1558,13 +1570,13 @@ struct PlayerView: View {
         }
         // Fokus-Rückgabe: nach Schließen von Senderliste/Seitenpanel zurück auf den auslösenden Knopf, nie ins Leere.
         .onChange(of: controlsVisible) { _, visible in
-            if visible { Task { @MainActor in transportFocus = .playPause } }
+            Task { @MainActor in transportFocus = visible ? .playPause : .surface }
         }
         .onChange(of: showQuickZap) { _, open in
-            if !open, controlsVisible { Task { @MainActor in transportFocus = .channelList } }
+            if !open { Task { @MainActor in transportFocus = controlsVisible ? .channelList : .surface } }
         }
         .onChange(of: sidePanel == nil) { _, closed in
-            if closed, controlsVisible { Task { @MainActor in transportFocus = .more } }
+            if closed { Task { @MainActor in transportFocus = controlsVisible ? .more : .surface } }
         }
         #endif
         .onChange(of: manager.currentItem?.id) { old, new in

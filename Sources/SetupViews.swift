@@ -46,39 +46,57 @@ struct SetupView: View {
                 } header: { Text("Zugang") }
 
                 Section("Name") {
-                    TextField("z. B. Familie, Wohnzimmer oder Anbieter", text: $name)
+                    HStack {
+                        TextField("z. B. Familie, Wohnzimmer oder Anbieter", text: $name)
+                        QRFieldButton(title: "Name", secret: false, text: $name)
+                    }
                 }
 
                 if type == .xtream {
                     Section {
-                        TextField("Server-Adresse", text: $serverURL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        schemeHint(for: serverURL)
-                        TextField("Benutzername", text: $username)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        if showPassword {
-                            TextField("Passwort", text: $password)
+                        HStack {
+                            TextField("Server-Adresse", text: $serverURL)
+                                .keyboardType(.URL)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                        } else {
-                            SecureField("Passwort", text: $password)
+                            QRFieldButton(title: "Server-Adresse", secret: false, text: $serverURL)
+                        }
+                        schemeHint(for: serverURL)
+                        HStack {
+                            TextField("Benutzername", text: $username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            QRFieldButton(title: "Benutzername", secret: false, text: $username)
+                        }
+                        HStack {
+                            if showPassword {
+                                TextField("Passwort", text: $password)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                            } else {
+                                SecureField("Passwort", text: $password)
+                            }
+                            QRFieldButton(title: "Passwort", secret: true, text: $password)
                         }
                         Toggle("Passwort anzeigen", isOn: $showPassword)
                     } header: { Text("Xtream Codes") } footer: { Text(verbatim: "Beispiel für die Server-Adresse: http://server:8080") }
                 } else {
                     Section("M3U") {
-                        TextField("M3U-Adresse", text: $m3uURL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        HStack {
+                            TextField("M3U-Adresse", text: $m3uURL)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            QRFieldButton(title: "M3U-Adresse", secret: false, text: $m3uURL)
+                        }
                         schemeHint(for: m3uURL)
-                        TextField("Eigene EPG-Adresse (optional)", text: $epgURL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        HStack {
+                            TextField("Eigene EPG-Adresse (optional)", text: $epgURL)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            QRFieldButton(title: "EPG-Adresse", secret: false, text: $epgURL)
+                        }
                     }
                 }
 
@@ -442,9 +460,12 @@ struct AccountDetailView: View {
                 Toggle("HTTP erlauben", isOn: boolBinding(\.allowInsecureHTTP))
             }
             Section("EPG") {
-                TextField("Eigene XMLTV-Adresse", text: stringBinding(\.customEpgURL))
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
+                HStack {
+                    TextField("Eigene XMLTV-Adresse", text: stringBinding(\.customEpgURL))
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                    QRFieldButton(title: "XMLTV-Adresse", secret: false, text: stringBinding(\.customEpgURL))
+                }
                 Button("EPG jetzt laden") {
                     Task {
                         do {
