@@ -27,9 +27,14 @@ final class GuevenPlayerTVLayoutAudit: XCTestCase {
         var leaves: [Leaf] = []
         collect(snap, into: &leaves)
         var findings: [String] = []
+        // Overscan-Rand: sichtbare Elemente dürfen nicht in die 60-pt-Seitenränder ragen (Scroll-Inhalt außerhalb des Bilds ignoriert).
+        let margin: CGFloat = 60
         for l in leaves where !l.label.isEmpty {
-            if l.frame.minX < screen.minX - 1 || l.frame.minY < screen.minY - 1 || l.frame.maxX > screen.maxX + 1 || l.frame.maxY > screen.maxY + 1 {
-                findings.append("AUSSERHALB  \"\(l.label.prefix(40))\" \(l.frame.integral)")
+            let visibleX = l.frame.maxX > screen.minX && l.frame.minX < screen.maxX
+            let visibleY = l.frame.maxY > screen.minY && l.frame.minY < screen.maxY
+            guard visibleX, visibleY else { continue }
+            if l.frame.minX < screen.minX + margin - 1 || l.frame.maxX > screen.maxX - margin + 1 {
+                findings.append("RANDBAND    \"\(l.label.prefix(40))\" \(l.frame.integral)")
             }
         }
         // Texte gegeneinander (nur beschriftete Blätter; Bild-/Hintergrundflächen ausgenommen)
@@ -63,7 +68,7 @@ final class GuevenPlayerTVLayoutAudit: XCTestCase {
     @MainActor
     func testStressLayoutAllTabs() {
         let remote = XCUIRemote.shared
-        let moves: [(String, XCUIRemote.Button)] = [("Fokus-0", .select), ("rechts", .right), ("unten", .down), ("rechts-2", .right), ("unten-2", .down), ("links", .left)]
+        let moves: [(String, XCUIRemote.Button)] = [("Start", .down), ("runter", .down), ("rechts", .right), ("runter-2", .down), ("rechts-2", .right), ("links", .left)]
         for tab in ["Start", "Live-TV", "Guide", "Filme", "Serien", "Suche", "Mehr"] {
             let app = XCUIApplication()
             app.launchArguments = ["-demoData", "-demoDataStress"]
@@ -73,11 +78,11 @@ final class GuevenPlayerTVLayoutAudit: XCTestCase {
             Thread.sleep(forTimeInterval: 2.5)
             audit(app, step: "\(tab) / Start")
             shot("audit-\(tab)-0")
-            for (index, move) in moves.enumerated() where index > 0 {
+            for (index, move) in moves.enumerated() {
                 remote.press(move.1)
                 Thread.sleep(forTimeInterval: 0.8)
                 audit(app, step: "\(tab) / \(move.0)")
-                if index == 2 || index == 4 { shot("audit-\(tab)-\(index)") }
+                if index == 2 || index == 4 || index == 5 { shot("audit-\(tab)-\(index)") }
             }
             app.terminate()
         }
