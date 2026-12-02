@@ -266,8 +266,8 @@ jobs:
 
   full-sweep:
     # Vollständiger Durchlauf (Crawler) über alle Bereiche + alle Szenarien-Klassen, mit Mock-Server. Nicht blockierend.
-    # Läuft auf main und bei manuellem Start (gh workflow run), nicht bei jedem Branch.
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    # Läuft NUR auf ausdrücklichen Wunsch: gh workflow run tvos-release.yml --ref <branch> (nie automatisch bei Push).
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     continue-on-error: true
     timeout-minutes: 120
