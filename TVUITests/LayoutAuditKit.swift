@@ -44,6 +44,9 @@ enum LayoutAuditKit {
                 // Toast (Meldung) liegt bewusst kurz über dem Inhalt am unteren Rand.
                 let toast = ["Meldung schließen", "Zum Beenden nochmals Zurück drücken"]
                 if toast.contains(where: { a.label.hasPrefix($0) || b.label.hasPrefix($0) }) { continue }
+                // Player: Seitenpanel (Ton & Untertitel) liegt bewusst als Material über der Steuerleiste.
+                let panel = ["English", "English CC", "Ton & Untertitel"]
+                if panel.contains(a.label) || panel.contains(b.label) { continue }
                 let inter = a.frame.intersection(b.frame)
                 if inter.isNull || inter.isEmpty { continue }
                 let smaller = min(a.frame.width * a.frame.height, b.frame.width * b.frame.height)
