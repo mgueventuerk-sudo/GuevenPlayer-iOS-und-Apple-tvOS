@@ -178,7 +178,7 @@ struct RootView: View {
             } else if store.isLocked {
                 PinGate()
             } else {
-                TabView(selection: $selection) {
+                tabContainer {
                     tab(.home) { NavigationStack { HomeView().rootBack("Start") } }
                     tab(.live) { LiveView() }
                     if !store.settings.hideGuide {
@@ -260,6 +260,38 @@ struct RootView: View {
             .tag(item)
             .onAppear { AppLog.shared.log("Ansicht", "erscheint: \(item.rawValue)") }
     }
+
+    /// iOS: System-TabView. tvOS: eigene schmale Leiste oben (die System-Leiste ist nicht anpassbar und schnitt „Mehr“ ab);
+    /// der Inhalt steht zuerst in der Hierarchie, damit der Start-Fokus im Inhalt liegt und nicht in der Leiste.
+    @ViewBuilder
+    private func tabContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        #if os(tvOS)
+        ZStack(alignment: .top) {
+            tvTabContent
+                .padding(.top, TVTabBar.height)
+            TVTabBar(tabs: AppTab.allCases.filter { $0 != .guide || !store.settings.hideGuide }, selection: $selection, icon: icon)
+        }
+        #else
+        TabView(selection: $selection) { content() }
+        #endif
+    }
+
+    #if os(tvOS)
+    @ViewBuilder
+    private var tvTabContent: some View {
+        switch selection {
+        case .home: tab(.home) { NavigationStack { HomeView().rootBack("Start") } }
+        case .live: tab(.live) { LiveView() }
+        case .guide:
+            if store.settings.hideGuide { tab(.home) { NavigationStack { HomeView().rootBack("Start") } } }
+            else { tab(.guide) { NavigationStack { GuideView().rootBack("Guide") } } }
+        case .movies: tab(.movies) { MoviesView() }
+        case .series: tab(.series) { NavigationStack { SeriesView().rootBack("Serien") } }
+        case .search: tab(.search) { NavigationStack { SearchView().rootBack("Suche") } }
+        case .more: tab(.more) { NavigationStack { MoreView().rootBack("Mehr") } }
+        }
+    }
+    #endif
 
     private func icon(_ tab: AppTab) -> String {
         switch tab {
@@ -360,6 +392,38 @@ private struct TVMoreCardButtonStyle: ButtonStyle {
             .scaleEffect(isFocused ? 1.04 : 1)
             .shadow(color: isFocused ? .black.opacity(0.34) : .clear, radius: 18, y: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)
+    }
+}
+#endif
+
+
+#if os(tvOS)
+/// Schmale, volle Breite nutzende Tab-Leiste (tvOS): Fokus = gelb, gewählter Tab = hellere Fläche mit Akzentleiste.
+struct TVTabBar: View {
+    static let height: CGFloat = 96
+    let tabs: [RootView.AppTab]
+    @Binding var selection: RootView.AppTab
+    let icon: (RootView.AppTab) -> String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(tabs) { item in
+                Button { selection = item } label: {
+                    Label(item.rawValue, systemImage: icon(item))
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(minHeight: 34)
+                }
+                .buttonStyle(TVRowButtonStyle(selected: selection == item))
+            }
+        }
+        .padding(.horizontal, 60)
+        .padding(.top, 8)
+        .frame(height: Self.height, alignment: .center)
+        .frame(maxWidth: .infinity)
+        .background(Color.black.opacity(0.35))
+        .tvFocusSection()
     }
 }
 #endif

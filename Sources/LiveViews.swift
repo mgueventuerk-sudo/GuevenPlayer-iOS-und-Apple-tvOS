@@ -170,8 +170,6 @@ struct LiveView: View {
         HStack(alignment: .top, spacing: 28) {
             tvLiveSidebar
                 .frame(width: 400)
-                .padding(.top, 110)
-                .clipped()
                 .focusScope(liveScope)
                 .tvFocusSection()
             VStack(alignment: .leading, spacing: 14) {
@@ -737,6 +735,7 @@ struct ChannelRow: View {
             BadgeRow(badges: channel.qualityBadges)
         }
         .padding(.vertical, 4)
+        .frame(minHeight: 80, alignment: .leading)
     }
 
     private func progress(_ program: EpgProgram) -> Double {

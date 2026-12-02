@@ -10,6 +10,13 @@ struct MoviesView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSearch = false
     @State private var selectedMovie: Movie?
+    @State private var letters: [String] = []
+    @State private var counts: [String: Int] = [:]
+    @State private var continueItems: [Movie] = []
+    @State private var continueFractions: [String: Double] = [:]
+    @State private var jumpTarget: String?
+    @FocusState private var focusedID: String?
+    @State private var lastOpenedID: String?
     @State private var visibleLimit = 120
     @State private var filteredState: [Movie] = []
     @State private var filterTask: Task<Void, Never>?
@@ -42,10 +49,8 @@ struct MoviesView: View {
                 NavigationStack {
                     #if os(tvOS)
                     HStack(alignment: .top, spacing: 24) {
-                        TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
+                        TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
                             .frame(width: 360)
-                            .padding(.top, 110)
-                            .clipped()
                         movieGrid
                     }
                     .padding(.horizontal, 28)
@@ -60,7 +65,7 @@ struct MoviesView: View {
             }
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
-        .onAppear { refreshFiltered() }
+        .onAppear { refreshFiltered(); refreshCounts(); refreshContinue() }
         .onReceive(
             Publishers.MergeMany([
                 store.$movies.map { _ in () }.eraseToAnyPublisher(),
@@ -71,19 +76,25 @@ struct MoviesView: View {
             ])
             .dropFirst()
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
-        ) { _ in refreshFiltered() }
+        ) { _ in refreshFiltered(); refreshCounts(); refreshContinue() }
     }
 
     private var movieGrid: some View {
         ScrollView {
+            ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 20) {
+            movieContinueRow
             LazyVGrid(columns: columns, spacing: PlatformLayout.posterWidth > 150 ? 44 : 16) {
                 ForEach(Array(displayedMovies.enumerated()), id: \.element.id) { index, movie in
                     #if os(tvOS)
-                    Button { selectedMovie = movie } label: { MovieCard(movie: movie) }
+                    Button { lastOpenedID = movie.id; selectedMovie = movie } label: { MovieCard(movie: movie) }
                         .buttonStyle(GuevenCardButtonStyle())
                         .contentShape(Rectangle())
+                        .focused($focusedID, equals: movie.id)
+                        .id(movie.id)
                         .onAppear {
                             if index >= displayedMovies.count - 12, visibleLimit < filtered.count { visibleLimit += 120 }
+                            prefetchAhead(from: index)
                         }
                     #else
                     NavigationLink { MovieDetailView(movie: movie).detailBack() } label: { MovieCard(movie: movie) }
@@ -92,12 +103,34 @@ struct MoviesView: View {
                 }
             }
             .padding()
+            #if os(tvOS)
+            .padding(.trailing, 56)
+            #endif
+            }
+            .onChange(of: jumpTarget) { _, id in
+                guard let id else { return }
+                proxy.scrollTo(id, anchor: .top)
+            }
+            }
         }
+        #if os(tvOS)
+        .overlay(alignment: .trailing) {
+            if letters.count > 1 { AZJumpBar(letters: letters) { jump(to: $0) } }
+        }
+        #endif
         .task(id: filtered.prefix(24).map(\.id)) {
             guard store.settings.preloadImages else { return }
             await ImageCache.shared.prefetch(filtered.prefix(24).compactMap(\.posterURL), maxPixelSize: 500)
         }
         #if os(tvOS)
+        .onChange(of: selectedMovie) { _, new in
+            guard new == nil, let id = lastOpenedID else { return }
+            refreshContinue()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                focusedID = id
+            }
+        }
         .navigationDestination(item: $selectedMovie) { movie in MovieDetailView(movie: movie).detailBack() }
         #endif
         #if os(tvOS)
@@ -157,6 +190,72 @@ struct MoviesView: View {
         }
     }
 
+    @ViewBuilder private var movieContinueRow: some View {
+        if searchText.isEmpty, selectedCategoryID == nil, !favoritesOnly, !continueItems.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Weiterschauen").font(.title3.weight(.bold)).padding(.leading, 8)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 28) {
+                        ForEach(continueItems) { m in
+                            Button { lastOpenedID = m.id; selectedMovie = m } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    PosterImage(urlString: m.posterURL, title: m.name)
+                                    ProgressBar(fraction: continueFractions[m.id] ?? 0)
+                                }
+                                .frame(width: PlatformLayout.posterWidth)
+                            }
+                            .buttonStyle(GuevenCardButtonStyle())
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 20)
+                }
+            }
+        }
+    }
+
+    private func refreshContinue() {
+        var result: [Movie] = []
+        var fractions: [String: Double] = [:]
+        for entry in store.continueWatching.prefix(40) where entry.key.hasPrefix("movie:") {
+            if let m = store.movies.first(where: { PlaybackProgress.movieKey($0.id) == entry.key }) {
+                result.append(m); fractions[m.id] = entry.progress.fraction
+            }
+            if result.count == 12 { break }
+        }
+        continueItems = result
+        continueFractions = fractions
+    }
+
+    private func refreshCounts() {
+        let rows = store.visibleMovies
+        Task { @MainActor in
+            counts = await Task.detached(priority: .utility) {
+                var map: [String: Int] = [:]
+                for row in rows { map[row.categoryID, default: 0] += 1 }
+                return map
+            }.value
+        }
+    }
+
+    private func jump(to letter: String) {
+        guard let idx = filtered.firstIndex(where: { AZ.letter(of: $0.name) == letter }) else { return }
+        visibleLimit = max(visibleLimit, idx + 60)
+        let id = filtered[idx].id
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            jumpTarget = nil
+            jumpTarget = id
+        }
+    }
+
+    /// Cover der nächsten ~3 Reihen vorladen, damit beim Scrollen keine Platzhalter aufblitzen.
+    private func prefetchAhead(from index: Int) {
+        guard store.settings.preloadImages, index % 12 == 0 else { return }
+        let urls = filtered.dropFirst(index + 12).prefix(36).compactMap(\.posterURL)
+        guard !urls.isEmpty else { return }
+        Task { await ImageCache.shared.prefetch(Array(urls), maxPixelSize: 500) }
+    }
+
     private var selectedCategoryName: String {
         if favoritesOnly { return "Lieblingsfilme" }
         return store.movieCategories.first(where: { $0.id == selectedCategoryID })?.name ?? "Filme"
@@ -184,11 +283,13 @@ struct MoviesView: View {
                 if !query.isEmpty {
                     rows = rows.filter { !Task.isCancelled && $0.name.normalizedSearchText.contains(query) }
                 }
-                return rows.sortedByFoldedName(\.name)
+                let sorted = rows.sortedByFoldedName(\.name)
+                return (sorted, AZ.letters(sorted.map(\.name)))
             }
-            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            let (result, letterList) = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
             filteredState = result
+            letters = letterList
         }
     }
 }
@@ -199,6 +300,8 @@ struct TVLibrarySidebar: View {
     let categories: [MediaCategory]
     @Binding var selectedID: String?
     @Binding var favoritesOnly: Bool
+    /// Einträge je Kategorie (leer = keine Zähler).
+    var counts: [String: Int] = [:]
 
     var body: some View {
         ScrollView {
@@ -229,6 +332,7 @@ struct TVLibrarySidebar: View {
                             Text(category.name).lineLimit(2).font(.callout.weight(.semibold))
                             Spacer(minLength: 0)
                             if category.locked { Image(systemName: "lock.fill").font(.callout) }
+                            else if let n = counts[category.id] { Text(n.formatted()).font(.callout).opacity(0.6) }
                         }
                         .frame(minHeight: 46)
                     }
@@ -492,6 +596,13 @@ struct SeriesView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSearch = false
     @State private var selectedSeries: Series?
+    @State private var letters: [String] = []
+    @State private var counts: [String: Int] = [:]
+    @State private var continueItems: [Series] = []
+    @State private var continueFractions: [String: Double] = [:]
+    @State private var jumpTarget: String?
+    @FocusState private var focusedID: String?
+    @State private var lastOpenedID: String?
     @State private var visibleLimit = 120
     @State private var filteredState: [Series] = []
     @State private var filterTask: Task<Void, Never>?
@@ -522,10 +633,8 @@ struct SeriesView: View {
             } else {
                 #if os(tvOS)
                 HStack(alignment: .top, spacing: 24) {
-                    TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
+                    TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
                         .frame(width: 360)
-                        .padding(.top, 110)
-                        .clipped()
                     seriesGrid
                 }
                 .padding(.horizontal, 42)
@@ -538,7 +647,7 @@ struct SeriesView: View {
             }
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
-        .onAppear { refreshFiltered() }
+        .onAppear { refreshFiltered(); refreshCounts(); refreshContinue() }
         .onReceive(
             Publishers.MergeMany([
                 store.$series.map { _ in () }.eraseToAnyPublisher(),
@@ -549,20 +658,26 @@ struct SeriesView: View {
             ])
             .dropFirst()
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
-        ) { _ in refreshFiltered() }
+        ) { _ in refreshFiltered(); refreshCounts(); refreshContinue() }
 
     }
 
     private var seriesGrid: some View {
         ScrollView {
+            ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 20) {
+            seriesContinueRow
             LazyVGrid(columns: columns, spacing: PlatformLayout.posterWidth > 150 ? 44 : 16) {
                 ForEach(Array(displayedSeries.enumerated()), id: \.element.id) { index, show in
                     #if os(tvOS)
-                    Button { selectedSeries = show } label: { SeriesCard(series: show) }
+                    Button { lastOpenedID = show.id; selectedSeries = show } label: { SeriesCard(series: show) }
                         .buttonStyle(GuevenCardButtonStyle())
                         .contentShape(Rectangle())
+                        .focused($focusedID, equals: show.id)
+                        .id(show.id)
                         .onAppear {
                             if index >= displayedSeries.count - 12, visibleLimit < filtered.count { visibleLimit += 120 }
+                            prefetchAhead(from: index)
                         }
                     #else
                     NavigationLink { SeriesDetailView(series: show) } label: { SeriesCard(series: show) }
@@ -571,12 +686,34 @@ struct SeriesView: View {
                 }
             }
             .padding()
+            #if os(tvOS)
+            .padding(.trailing, 56)
+            #endif
+            }
+            .onChange(of: jumpTarget) { _, id in
+                guard let id else { return }
+                proxy.scrollTo(id, anchor: .top)
+            }
+            }
         }
+        #if os(tvOS)
+        .overlay(alignment: .trailing) {
+            if letters.count > 1 { AZJumpBar(letters: letters) { jump(to: $0) } }
+        }
+        #endif
         .task(id: filtered.prefix(24).map(\.id)) {
             guard store.settings.preloadImages else { return }
             await ImageCache.shared.prefetch(filtered.prefix(24).compactMap(\.posterURL), maxPixelSize: 500)
         }
         #if os(tvOS)
+        .onChange(of: selectedSeries) { _, new in
+            guard new == nil, let id = lastOpenedID else { return }
+            refreshContinue()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                focusedID = id
+            }
+        }
         .navigationDestination(item: $selectedSeries) { series in SeriesDetailView(series: series).detailBack() }
         #endif
         #if os(tvOS)
@@ -636,6 +773,73 @@ struct SeriesView: View {
         }
     }
 
+    @ViewBuilder private var seriesContinueRow: some View {
+        if searchText.isEmpty, selectedCategoryID == nil, !favoritesOnly, !continueItems.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Weiterschauen").font(.title3.weight(.bold)).padding(.leading, 8)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 28) {
+                        ForEach(continueItems) { m in
+                            Button { lastOpenedID = m.id; selectedSeries = m } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    PosterImage(urlString: m.posterURL, title: m.name)
+                                    ProgressBar(fraction: continueFractions[m.id] ?? 0)
+                                }
+                                .frame(width: PlatformLayout.posterWidth)
+                            }
+                            .buttonStyle(GuevenCardButtonStyle())
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 20)
+                }
+            }
+        }
+    }
+
+    private func refreshContinue() {
+        var result: [Series] = []
+        var fractions: [String: Double] = [:]
+        for entry in store.continueWatching.prefix(40) where entry.key.hasPrefix("episode:") {
+            guard let ep = store.episodes.first(where: { PlaybackProgress.episodeKey($0.id) == entry.key }),
+                  let show = store.series.first(where: { $0.id == ep.seriesID && $0.accountID == ep.accountID }),
+                  !result.contains(where: { $0.id == show.id }) else { continue }
+            result.append(show); fractions[show.id] = entry.progress.fraction
+            if result.count == 12 { break }
+        }
+        continueItems = result
+        continueFractions = fractions
+    }
+
+    private func refreshCounts() {
+        let rows = store.visibleSeries
+        Task { @MainActor in
+            counts = await Task.detached(priority: .utility) {
+                var map: [String: Int] = [:]
+                for row in rows { map[row.categoryID, default: 0] += 1 }
+                return map
+            }.value
+        }
+    }
+
+    private func jump(to letter: String) {
+        guard let idx = filtered.firstIndex(where: { AZ.letter(of: $0.name) == letter }) else { return }
+        visibleLimit = max(visibleLimit, idx + 60)
+        let id = filtered[idx].id
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            jumpTarget = nil
+            jumpTarget = id
+        }
+    }
+
+    /// Cover der nächsten ~3 Reihen vorladen, damit beim Scrollen keine Platzhalter aufblitzen.
+    private func prefetchAhead(from index: Int) {
+        guard store.settings.preloadImages, index % 12 == 0 else { return }
+        let urls = filtered.dropFirst(index + 12).prefix(36).compactMap(\.posterURL)
+        guard !urls.isEmpty else { return }
+        Task { await ImageCache.shared.prefetch(Array(urls), maxPixelSize: 500) }
+    }
+
     private var selectedCategoryName: String {
         if favoritesOnly { return "Lieblingsserien" }
         return store.seriesCategories.first(where: { $0.id == selectedCategoryID })?.name ?? "Serien"
@@ -663,11 +867,13 @@ struct SeriesView: View {
                 if !query.isEmpty {
                     rows = rows.filter { !Task.isCancelled && $0.name.normalizedSearchText.contains(query) }
                 }
-                return rows.sortedByFoldedName(\.name)
+                let sorted = rows.sortedByFoldedName(\.name)
+                return (sorted, AZ.letters(sorted.map(\.name)))
             }
-            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            let (result, letterList) = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
             filteredState = result
+            letters = letterList
         }
     }
 }

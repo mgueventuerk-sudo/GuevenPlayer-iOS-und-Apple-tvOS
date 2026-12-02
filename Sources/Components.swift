@@ -1292,3 +1292,46 @@ extension View {
         #endif
     }
 }
+
+
+/// A–Z-Hilfen für lange, alphabetisch sortierte Listen.
+enum AZ {
+    static func letter(of name: String) -> String {
+        guard let first = name.folding(options: .diacriticInsensitive, locale: nil).uppercased().first(where: { !$0.isWhitespace && $0 != "\"" && $0 != "'" }),
+              first.isLetter, first.isASCII else { return "#" }
+        return String(first)
+    }
+    /// Vorkommende Anfangsbuchstaben in Reihenfolge der (bereits sortierten) Namen.
+    static func letters(_ names: [String]) -> [String] {
+        var seen = Set<String>(); var out: [String] = []
+        for name in names {
+            let l = letter(of: name)
+            if seen.insert(l).inserted { out.append(l) }
+        }
+        return out
+    }
+}
+
+#if os(tvOS)
+/// Schmale Sprungleiste am rechten Rand (A–Z, #): OK springt zum ersten Eintrag mit diesem Buchstaben.
+struct AZJumpBar: View {
+    let letters: [String]
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 4) {
+                ForEach(letters, id: \.self) { letter in
+                    Button { onSelect(letter) } label: {
+                        Text(letter).font(.system(size: 22, weight: .bold)).frame(width: 34, height: 28)
+                    }
+                    .buttonStyle(TVRowButtonStyle())
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .frame(width: 64)
+        .tvFocusSection()
+    }
+}
+#endif
