@@ -183,7 +183,7 @@ struct SetupView: View {
                 .font(.title3.weight(.bold))
                 .foregroundStyle(isSaving || !valid ? Color.white.opacity(0.55) : Color(red: 0.07, green: 0.07, blue: 0.07))
                 .padding(.horizontal, 34).padding(.vertical, 12)
-                .background(isSaving || !valid ? Brand.panelLight : Brand.yellow, in: Capsule())
+                .background(isSaving || !valid ? Brand.panelLight : Color.white, in: Capsule())
             }
             .buttonStyle(GuevenCardButtonStyle())
             .disabled(isSaving || !valid)
@@ -305,7 +305,7 @@ struct CountryOnboardingView: View {
                             .foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.07))
                             .padding(.horizontal, 34)
                             .padding(.vertical, 14)
-                            .background(Brand.yellow, in: Capsule())
+                            .background(Color.white, in: Capsule())
                     }
                     .buttonStyle(GuevenCardButtonStyle())
                 }

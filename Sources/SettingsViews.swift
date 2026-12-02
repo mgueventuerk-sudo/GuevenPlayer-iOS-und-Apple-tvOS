@@ -736,13 +736,13 @@ struct CategoryManagementView: View {
                         Button { type = option } label: {
                             Text(option.title).font(.headline).padding(.horizontal, 18)
                         }
-                        .buttonStyle(.bordered)
+                        .detailSecondaryButton()
                         .tint(type == option ? Brand.violet : nil)
                     }
                     Button { confirmReset = true } label: {
                         Label("Standard", systemImage: "arrow.counterclockwise").font(.headline).padding(.horizontal, 18)
                     }
-                    .buttonStyle(.bordered)
+                    .detailSecondaryButton()
                 }
                 .focusSection()
                 let list = rows
@@ -770,23 +770,23 @@ struct CategoryManagementView: View {
                 Text(category.name).font(.headline).lineLimit(1)
                 Spacer()
                 Button { store.moveCategory(id: category.id, type: type, by: -1) } label: { Image(systemName: "chevron.up") }
-                    .buttonStyle(.bordered).disabled(isFirst).accessibilityLabel("Nach oben")
+                    .detailSecondaryButton().disabled(isFirst).accessibilityLabel("Nach oben")
                 Button { store.moveCategory(id: category.id, type: type, by: 1) } label: { Image(systemName: "chevron.down") }
-                    .buttonStyle(.bordered).disabled(isLast).accessibilityLabel("Nach unten")
+                    .detailSecondaryButton().disabled(isLast).accessibilityLabel("Nach unten")
             }
             HStack(spacing: 12) {
                 Button { toggle(category, \.pinned) } label: {
                     Label(category.pinned ? "Angeheftet" : "Anheften", systemImage: category.pinned ? "star.fill" : "star")
                 }
-                .buttonStyle(.bordered).tint(category.pinned ? Brand.violet : nil)
+                .detailSecondaryButton().tint(category.pinned ? Brand.violet : nil)
                 Button { toggle(category, \.hidden) } label: {
                     Label(category.hidden ? "Ausgeblendet" : "Ausblenden", systemImage: category.hidden ? "eye.slash.fill" : "eye.slash")
                 }
-                .buttonStyle(.bordered).tint(category.hidden ? Brand.red : nil)
+                .detailSecondaryButton().tint(category.hidden ? Brand.red : nil)
                 Button { toggle(category, \.locked) } label: {
                     Label(category.locked ? "Gesperrt" : "Sperren", systemImage: category.locked ? "lock.fill" : "lock.open")
                 }
-                .buttonStyle(.bordered)
+                .detailSecondaryButton()
             }
             .font(.tvSmall)
         }

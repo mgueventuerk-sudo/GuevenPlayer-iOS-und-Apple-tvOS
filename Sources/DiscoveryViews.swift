@@ -330,7 +330,7 @@ struct RecordingsView: View {
                                 .font(.tvSmall).foregroundStyle(Color.dimText)
                             #if os(tvOS)
                             Button("Erinnerung löschen", role: .destructive) { store.deleteReminder(reminder) }
-                                .buttonStyle(.bordered)
+                                .detailSecondaryButton()
                             #endif
                         }
                     }
@@ -359,12 +359,12 @@ struct RecordingsView: View {
                         }
                         if recording.state == "Geplant" || recording.state == "Läuft" {
                             Button("Aufnahme abbrechen", role: .destructive) { recordingToCancel = recording }
-                                .buttonStyle(.bordered)
+                                .detailSecondaryButton()
                         }
                         #if os(tvOS)
                         if recording.state != "Geplant" && recording.state != "Läuft" {
                             Button("Eintrag löschen", role: .destructive) { recordingToDelete = recording }
-                                .buttonStyle(.bordered)
+                                .detailSecondaryButton()
                         }
                         #endif
                         if let path = recording.localPath {
@@ -373,7 +373,7 @@ struct RecordingsView: View {
                             } label: {
                                 Label("Aufnahme abspielen", systemImage: "play.fill")
                             }
-                            .buttonStyle(.bordered)
+                            .detailSecondaryButton()
                         }
                     }
                 }

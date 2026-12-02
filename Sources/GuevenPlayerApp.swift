@@ -392,8 +392,9 @@ private struct TVMoreCardButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(isFocused ? Brand.yellow : Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius + 4, style: .continuous))
-            .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
+            .background(isFocused ? Color.white : Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius + 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Studio.radius + 4, style: .continuous).strokeBorder(GlassStyle.stroke, lineWidth: isFocused ? 0 : 1))
+            .foregroundStyle(isFocused ? GlassStyle.ink : .white)
             .scaleEffect(isFocused ? 1.04 : 1)
             .shadow(color: isFocused ? .black.opacity(0.34) : .clear, radius: 18, y: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)

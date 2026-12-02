@@ -343,7 +343,9 @@ extension View {
     @ViewBuilder
     func compatibleRoundedTextField() -> some View {
         #if os(tvOS)
-        self.padding(10).background(Brand.panelLight, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        self.padding(.horizontal, 22).padding(.vertical, 12)
+            .background(Brand.panel, in: Capsule())
+            .overlay(Capsule().strokeBorder(GlassStyle.stroke, lineWidth: 1))
         #else
         self.textFieldStyle(.roundedBorder)
         #endif
@@ -649,10 +651,16 @@ struct TVInlineActionButtonStyle: ButtonStyle {
             .font(.headline.weight(.semibold))
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .background(isFocused ? Brand.yellow : Brand.panelLight, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
-            .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background {
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(isFocused ? Color.white : GlassStyle.fill)
+                }
+            }
+            .overlay(Capsule().strokeBorder(GlassStyle.stroke, lineWidth: isFocused ? 0 : 1))
+            .foregroundStyle(isFocused ? GlassStyle.ink : .white)
             .scaleEffect(isFocused ? 1.045 : 1)
             .animation(.easeOut(duration: 0.12), value: isFocused)
         #else
@@ -692,8 +700,8 @@ struct TVStepperButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline.weight(.bold))
             .frame(width: 54, height: 42)
-            .background(isFocused ? Brand.yellow : Brand.panelLight, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
-            .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
+            .background(isFocused ? Color.white : Brand.panelLight, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+            .foregroundStyle(isFocused ? GlassStyle.ink : .white)
             .scaleEffect(isFocused ? 1.08 : 1)
             .animation(.easeOut(duration: 0.12), value: isFocused)
     }

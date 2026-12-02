@@ -157,11 +157,9 @@ struct MoviesView: View {
                     }
                 } label: {
                     Label("Filme suchen", systemImage: "magnifyingglass")
-                        .font(.headline.weight(.semibold))
                         .lineLimit(1)
-                        .frame(width: 300)
                 }
-                .buttonStyle(TVRowButtonStyle())
+                .buttonStyle(GlassPillButtonStyle(compact: true))
                 .padding(.horizontal, 28)
                 .padding(.top, 8)
             }
@@ -494,7 +492,7 @@ struct MovieDetailView: View {
                             #if os(tvOS)
                             .buttonStyle(GlassPillButtonStyle())
                             #else
-                            .buttonStyle(.bordered)
+                            .detailSecondaryButton()
                             #endif
                     }
                     #if os(tvOS)
@@ -505,7 +503,7 @@ struct MovieDetailView: View {
                     .buttonStyle(GlassIconButtonStyle())
                     #else
                     Button(currentMovie.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(movie: currentMovie) }
-                        .buttonStyle(.bordered)
+                        .detailSecondaryButton()
                     #endif
                     TrailerButton(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false)
                     Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
@@ -513,7 +511,7 @@ struct MovieDetailView: View {
                         #if os(tvOS)
                         .buttonStyle(GlassPillButtonStyle())
                         #else
-                        .buttonStyle(.bordered)
+                        .detailSecondaryButton()
                         #endif
                 }
                 .padding(.horizontal)
@@ -540,6 +538,7 @@ struct MovieDetailView: View {
                         .opacity(0.85)
                 }
                 LinearGradient(colors: [.black.opacity(0.1), Brand.background.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Brand.background.opacity(0.8), .clear], startPoint: .leading, endPoint: .center)
             }
             .ignoresSafeArea()
         }
@@ -733,11 +732,9 @@ struct SeriesView: View {
                     }
                 } label: {
                     Label("Serien suchen", systemImage: "magnifyingglass")
-                        .font(.headline.weight(.semibold))
                         .lineLimit(1)
-                        .frame(width: 300)
                 }
-                .buttonStyle(TVRowButtonStyle())
+                .buttonStyle(GlassPillButtonStyle(compact: true))
                 .padding(.horizontal, 28)
                 .padding(.top, 8)
             }
@@ -945,7 +942,7 @@ struct SeriesDetailView: View {
                     .buttonStyle(GlassIconButtonStyle())
                     #else
                     Button(currentSeries.favorite ? "Favorit entfernen" : "Favorit") { store.toggleFavorite(series: currentSeries) }
-                        .buttonStyle(.bordered)
+                        .detailSecondaryButton()
                     #endif
                     TrailerButton(title: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year, isSeries: true)
                     Button { showRematch = true } label: { Label("TMDB-Treffer ändern", systemImage: "magnifyingglass") }
@@ -953,7 +950,7 @@ struct SeriesDetailView: View {
                         #if os(tvOS)
                         .buttonStyle(GlassPillButtonStyle())
                         #else
-                        .buttonStyle(.bordered)
+                        .detailSecondaryButton()
                         #endif
                 }
                 .padding(.horizontal)
@@ -983,6 +980,7 @@ struct SeriesDetailView: View {
                         .opacity(0.85)
                 }
                 LinearGradient(colors: [.black.opacity(0.1), Brand.background.opacity(0.94)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Brand.background.opacity(0.8), .clear], startPoint: .leading, endPoint: .center)
             }
             .ignoresSafeArea()
         }
@@ -1043,7 +1041,7 @@ struct SeriesDetailView: View {
                             .buttonStyle(GlassPillButtonStyle(selected: (selectedSeason ?? seasons.first) == season))
                             .fixedSize()
                             #else
-                            .buttonStyle(.bordered)
+                            .detailSecondaryButton()
                             .tint((selectedSeason ?? seasons.first) == season ? accent.primary : .gray)
                             #endif
                     }
