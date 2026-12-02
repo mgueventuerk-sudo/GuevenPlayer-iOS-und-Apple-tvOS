@@ -99,17 +99,17 @@ final class GuevenPlayerTVFlows: XCTestCase {
         flow("Dialog-QR", env: ["UITEST_OPEN": "qr"], "d d k w m")
         // Einstellungen: alle Seiten, Zeilen durchlaufen und anwählen
         for page in ["accounts", "playback", "content", "sport", "security", "look", "system"] {
-            flow("Einstellungen-\(page)", tab: "Mehr", env: ["UITEST_SETTINGS_PAGE": page], "d k d d d d k m d d d d d k m d d d d d d d k m")
+            flow("Einstellungen-\(page)", tab: "Mehr", env: ["UITEST_SETTINGS_PAGE": page], "d r r k d d d d d d k d d d d d d k m m")
         }
         // Mehr-Unterseiten
-        flow("Mehr-Zeilen", tab: "Mehr", "d d k m d d k m d d d k m d d d d k m d d d d d k m")
+        flow("Mehr-Zeilen", tab: "Mehr", "d k m r k m r k m d r r k m")
         // Player mit langem Titel und laufendem Mock-Stream
         let player = ["UITEST_PLAYER": "1", "UITEST_PLAYER_CHANNEL": "st-live-1"]
-        flow("Player-Controls", env: player, "k w k w r r r r d d u u m")
-        flow("Player-QuickZap", env: player, "l w d d d d u u k w")
-        flow("Player-Zapping", env: player, "u w u w u w d w d w d w")
-        flow("Player-Panels", env: player, "k d d d k w l r u u m m")
-        flow("Player-lang-2", env: ["UITEST_PLAYER": "1", "UITEST_PLAYER_CHANNEL": "st-live-2"], "k w r r d d m l w d d m")
+        flow("Player-Controls", env: player, "k r r r r d d u u")
+        flow("Player-QuickZap", env: player, "l d d d d u u k")
+        flow("Player-Zapping", env: player, "u u u d d d")
+        flow("Player-Panels", env: player, "k d d d k l r u u k")
+        flow("Player-lang-2", env: ["UITEST_PLAYER": "1", "UITEST_PLAYER_CHANNEL": "st-live-2"], "k r r d d m l d d m")
 
         let text = report.joined(separator: "\n") + "\nGESAMT: \(failures) Layout-Befunde, \(crashes) Abstürze"
         try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
