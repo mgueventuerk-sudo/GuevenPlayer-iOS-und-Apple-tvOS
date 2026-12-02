@@ -976,6 +976,43 @@ final class TMDBService: @unchecked Sendable {
     }
 }
 
+/// Wählbare ESPN-Ligen (wie Android `EspnSource.LEAGUES`, ohne Tennis); „Ligen wählen“ listet diese einzeln.
+struct SportLeague: Identifiable, Hashable, Sendable {
+    let sport: String
+    let slug: String
+    let label: String
+    var id: String { key }
+    var key: String { "espn:\(sport)/\(slug)" }
+    var url: String { "https://site.api.espn.com/apis/site/v2/sports/\(sport)/\(slug)/scoreboard" }
+    var group: String { canonicalSportGroup(sport: sport, league: label) }
+}
+
+enum SportCatalog {
+    static let all: [SportLeague] = [
+        ("soccer", "ger.1", "Bundesliga"), ("soccer", "ger.2", "2. Bundesliga"), ("soccer", "ger.dfb_pokal", "DFB-Pokal"),
+        ("soccer", "uefa.champions", "Champions League"), ("soccer", "uefa.europa", "Europa League"),
+        ("soccer", "uefa.europa.conf", "Conference League"), ("soccer", "uefa.nations", "Nations League"),
+        ("soccer", "fifa.worldq.uefa", "WM-Qualifikation Europa"), ("soccer", "eng.1", "Premier League"),
+        ("soccer", "esp.1", "LaLiga"), ("soccer", "ita.1", "Serie A"), ("soccer", "fra.1", "Ligue 1"),
+        ("soccer", "tur.1", "Süper Lig"), ("soccer", "ned.1", "Eredivisie"), ("soccer", "aut.1", "Österreichische Bundesliga"),
+        ("soccer", "eng.fa", "FA Cup"), ("soccer", "fifa.world", "Weltmeisterschaft"), ("soccer", "uefa.euro", "Europameisterschaft"),
+        ("soccer", "uefa.euroq", "EM-Qualifikation"), ("soccer", "fifa.friendly", "Länderspiele"),
+        ("mma", "ufc", "UFC"), ("racing", "f1", "Formel 1"), ("basketball", "nba", "NBA"), ("football", "nfl", "NFL"), ("hockey", "nhl", "NHL")
+    ].map { SportLeague(sport: $0.0, slug: $0.1, label: $0.2) }
+
+    /// Voreinstellung, solange man nichts gewählt hat (wie Android): große Ligen, Süper Lig, Europapokal, WM/EM, UFC.
+    static let defaultKeys: Set<String> = Set(all.filter {
+        ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "tur.1", "uefa.champions", "uefa.europa", "fifa.world", "uefa.euro", "ufc"].contains($0.slug)
+    }.map(\.key))
+
+    /// Gespeichert in `settings.sportLeagues`: die Marke „custom“ plus die gewählten Schlüssel; alte Gruppen-Einträge zählen nicht.
+    static func followed(_ stored: [String]) -> Set<String> {
+        stored.contains("custom") ? Set(stored.filter { $0.hasPrefix("espn:") }) : defaultKeys
+    }
+
+    static func stored(_ keys: Set<String>) -> [String] { ["custom"] + keys.sorted() }
+}
+
 final class SportService: @unchecked Sendable {
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -985,22 +1022,17 @@ final class SportService: @unchecked Sendable {
         return URLSession(configuration: configuration)
     }()
 
-    func fetchEvents() async -> [SportEvent] {
+    func fetchEvents(keys: Set<String>) async -> [SportEvent] {
         var all: [SportEvent] = []
-        let urls = [
-            "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard",
-            "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.2/scoreboard",
-            "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
-            "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
-            "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard",
-            "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard",
-            "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
-            "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
-            "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"
-        ]
+        let leagues = SportCatalog.all.filter { keys.contains($0.key) }
         await withTaskGroup(of: [SportEvent].self) { group in
-            for url in urls {
-                group.addTask { await self.fetchScoreboard(url) }
+            for league in leagues {
+                group.addTask {
+                    let events = await self.fetchScoreboard(league.url)
+                    // Länderspiele nur mit Deutschland/Türkei (wie Android), sonst flutet jedes Freundschaftsspiel die Liste.
+                    guard league.slug == "fifa.friendly" else { return events }
+                    return events.filter { [$0.homeTeam, $0.awayTeam].contains { ["germany", "turkey", "türkiye", "turkiye"].contains($0.lowercased()) } }
+                }
             }
             for await events in group { all.append(contentsOf: events) }
         }

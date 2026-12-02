@@ -518,6 +518,15 @@ final class XtreamServiceTests: XCTestCase {
         MockURLProtocol.requests = []
     }
 
+    func testSportCatalogFollowedDefaultsAndCustom() {
+        XCTAssertEqual(SportCatalog.followed(["soccer", "tennis"]), SportCatalog.defaultKeys)
+        XCTAssertTrue(SportCatalog.defaultKeys.contains("espn:soccer/ger.1"))
+        XCTAssertEqual(SportCatalog.followed(SportCatalog.stored([])), [])
+        XCTAssertEqual(SportCatalog.followed(SportCatalog.stored(["espn:mma/ufc"])), ["espn:mma/ufc"])
+        XCTAssertEqual(SportCatalog.all.first { $0.slug == "ufc" }?.group, "fighting")
+        XCTAssertEqual(SportCatalog.all.first { $0.slug == "ger.1" }?.group, "soccer")
+    }
+
     func testEspnDateParsesMinutePrecisionAndFullISO() {
         XCTAssertEqual(SportService.espnDate("2026-12-04T19:30Z")?.timeIntervalSince1970, 1796412600)
         XCTAssertEqual(SportService.espnDate("2026-12-04T19:30:00Z")?.timeIntervalSince1970, 1796412600)

@@ -490,22 +490,27 @@ struct ShareSheet: UIViewControllerRepresentable {
 
 struct SportLeagueSelectionView: View {
     @EnvironmentObject private var store: AppStore
-    private let leagues: [(key: String, label: String)] = [
-        ("soccer", "Fußball"), ("fighting", "Kampfsport"), ("motorsport", "Motorsport"), ("us-sports", "US-Sport"), ("tennis", "Tennis"), ("other", "Weitere Sportarten")
+    private let groups: [(key: String, label: String)] = [
+        ("soccer", "Fußball"), ("fighting", "Kampfsport"), ("motorsport", "Motorsport"), ("us-sports", "US-Sport")
     ]
 
     var body: some View {
         List {
-            ForEach(leagues, id: \.key) { league in
-                Toggle(league.label, isOn: Binding(
-                    get: { store.settings.sportLeagues.contains(league.key) },
-                    set: { enabled in
-                        if enabled && !store.settings.sportLeagues.contains(league.key) { store.settings.sportLeagues.append(league.key) }
-                        if !enabled { store.settings.sportLeagues.removeAll { $0 == league.key } }
-                        store.save([.settings])
-                        Task { await store.refreshSportIfNeeded(force: true) }
+            ForEach(groups, id: \.key) { group in
+                Section(group.label) {
+                    ForEach(SportCatalog.all.filter { $0.group == group.key }) { league in
+                        Toggle(league.label, isOn: Binding(
+                            get: { SportCatalog.followed(store.settings.sportLeagues).contains(league.key) },
+                            set: { enabled in
+                                var keys = SportCatalog.followed(store.settings.sportLeagues)
+                                if enabled { keys.insert(league.key) } else { keys.remove(league.key) }
+                                store.settings.sportLeagues = SportCatalog.stored(keys)
+                                store.save([.settings])
+                                Task { await store.refreshSportIfNeeded(force: true) }
+                            }
+                        ))
                     }
-                ))
+                }
             }
         }
         .navigationTitle("Ligen wählen")

@@ -2075,11 +2075,12 @@ final class AppStore: ObservableObject {
         isLoadingSport = true
         defer { isLoadingSport = false }
         let service = sport
-        let fetched = await withTimeout(seconds: 12) { await service.fetchEvents() }
+        let followed = SportCatalog.followed(settings.sportLeagues)
+        let fetched = await withTimeout(seconds: 12) { await service.fetchEvents(keys: followed) }
         // fetchEvents liefert bei Netzfehlern „leer“ statt nil; ohne diese Prüfung erschien nie „Laden fehlgeschlagen“.
         sportLoadFailed = fetched?.isEmpty ?? true
         let rows = fetched ?? []
-        var filtered = rows.filter { settings.sportLeagues.contains(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
+        var filtered = rows
         // Optional: TV-Sender je Spiel von Bzzoiro (eigener Schlüssel); ergänzt, überschreibt keine vorhandene Senderangabe.
         if let key = KeychainStore.get("settings.bzzoiro.apiKey"), !key.isEmpty {
             let service = bzzoiro
