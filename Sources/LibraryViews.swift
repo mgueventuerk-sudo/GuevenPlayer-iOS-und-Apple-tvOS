@@ -452,6 +452,7 @@ struct MovieDetailView: View {
     enum DetailAction: Hashable { case play, restart, favorite, rematch }
     @FocusState private var focus: DetailAction?
     @State private var lastFocus: DetailAction?
+    @State private var infoTab = 0
 
     private var currentMovie: Movie {
         store.movies.first(where: { $0.id == movie.id }) ?? movie
@@ -523,9 +524,33 @@ struct MovieDetailView: View {
                     }
                     .padding(.horizontal)
                 }
-                CastRow(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false)
-                    .padding(.horizontal)
-                    .padding(.bottom, 40)
+                // Streaming-Stil: Reiter unter den Knöpfen wechseln zwischen Besetzung und Details.
+                HStack(spacing: 12) {
+                    ForEach(Array(["Besetzung", "Details"].enumerated()), id: \.offset) { index, name in
+                        Button(name) { infoTab = index }
+                            #if os(tvOS)
+                            .buttonStyle(GlassPillButtonStyle(selected: infoTab == index, compact: true, onFocus: { infoTab = index }))
+                            #else
+                            .detailSecondaryButton()
+                            #endif
+                    }
+                }
+                .padding(.horizontal)
+                Group {
+                    if infoTab == 0 {
+                        CastRow(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let year = currentMovie.year { Text("Jahr: \(year)") }
+                            if let duration = mediaDurationText(seconds: currentMovie.durationSec) { Text("Laufzeit: \(duration)") }
+                            if let rating = currentMovie.rating, rating > 0 { Text("Bewertung: \(String(format: "%.1f", rating)) / 10") }
+                        }
+                        .font(.callout).foregroundStyle(Color.dimText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 40)
             }
         }
         .background {
@@ -1054,12 +1079,22 @@ struct SeriesDetailView: View {
     private var episodeList: some View {
         let selected = selectedSeason ?? seasons.first ?? 1
         let rows = episodes.filter { $0.season == selected }
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: PlatformLayout.posterWidth > 150 ? 360 : 240), spacing: 24, alignment: .top)], spacing: 24) {
+        #if os(tvOS)
+        // Streaming-Stil: jede Folge als Zeile mit Vorschaubild links, Text rechts.
+        return LazyVStack(spacing: 16) {
             ForEach(rows) { episode in
                 EpisodeRow(episode: episode) { play(episode) }
             }
         }
         .padding(.horizontal)
+        #else
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 24, alignment: .top)], spacing: 24) {
+            ForEach(rows) { episode in
+                EpisodeRow(episode: episode) { play(episode) }
+            }
+        }
+        .padding(.horizontal)
+        #endif
     }
 
     private func continueLabel(_ episode: Episode) -> String {
@@ -1112,6 +1147,34 @@ struct EpisodeRow: View {
     private var progress: PlaybackProgress? { store.progress[PlaybackProgress.episodeKey(episode.id)] }
 
     var body: some View {
+        #if os(tvOS)
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 24) {
+                ZStack(alignment: .bottomLeading) {
+                    PosterImage(urlString: episode.imageURL, aspect: 16/9, corner: 14, title: episode.title)
+                    if let progress, progress.fraction > 0 {
+                        ProgressBar(fraction: progress.fraction).frame(height: 4).padding(8)
+                    }
+                }
+                .frame(width: 300)
+                .overlay(alignment: .topTrailing) {
+                    if progress?.watched == true {
+                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
+                            .padding(8).accessibilityLabel("Gesehen")
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(episode.code).font(.tvSmall.weight(.semibold)).foregroundStyle(accent.primary)
+                    Text(episode.title).font(.headline).lineLimit(1)
+                    Text(episode.plot ?? " ").font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(14)
+            .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+        }
+        .buttonStyle(GuevenCardButtonStyle())
+        #else
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .bottomLeading) {
@@ -1138,5 +1201,6 @@ struct EpisodeRow: View {
             .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
         }
         .buttonStyle(GuevenCardButtonStyle())
+        #endif
     }
 }
