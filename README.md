@@ -28,7 +28,7 @@ Native SwiftUI/AVFoundation-Umsetzung von GuevenPlayer für iPhone, iPad und App
 
 - eigenes tvOS-Target mit gemeinsamem SwiftUI-Code
 - 10-Foot-UI mit großen Karten und klaren Fokuszuständen
-- Siri-Remote/D-Pad-Navigation, systemnahe obere Tab-Leiste und Menu-Behandlung im Player
+- Siri-Remote/D-Pad-Navigation, eigene schmale obere Tab-Leiste (Fokus startet auf dem gewählten Tab) und Menu-Behandlung im Player
 - keine unverfügbaren iOS-APIs im tvOS-Build; Backup-Sharing und Mikrofon-Sprachsuche sind iOS-spezifisch entkoppelt
 
 ## Bauen

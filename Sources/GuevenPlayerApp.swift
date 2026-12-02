@@ -108,6 +108,7 @@ struct RootView: View {
     /// Nach dem ersten Zurück auf „Start“: kurz scharf, ein zweites Zurück beendet die App (system-Standard).
     @State private var exitArmed = false
     @StateObject private var navDepth = NavDepth()
+    @Namespace private var tabFocusScope
     @StateObject private var network = NetworkMonitor()
 
     private static func initialSelection() -> AppTab {
@@ -261,16 +262,16 @@ struct RootView: View {
             .onAppear { AppLog.shared.log("Ansicht", "erscheint: \(item.rawValue)") }
     }
 
-    /// iOS: System-TabView. tvOS: eigene schmale Leiste oben (die System-Leiste ist nicht anpassbar und schnitt „Mehr“ ab);
-    /// der Inhalt steht zuerst in der Hierarchie, damit der Start-Fokus im Inhalt liegt und nicht in der Leiste.
+    /// iOS: System-TabView. tvOS: eigene schmale Leiste oben (die System-Leiste ist nicht anpassbar und schnitt „Mehr“ ab).
+    /// Start-Fokus wie beim System-TabView: auf dem gewählten Tab der Leiste (Tests und Bedienung gehen davon aus).
     @ViewBuilder
     private func tabContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         #if os(tvOS)
-        ZStack(alignment: .top) {
+        VStack(spacing: 0) {
+            TVTabBar(tabs: AppTab.allCases.filter { $0 != .guide || !store.settings.hideGuide }, selection: $selection, focusScope: tabFocusScope, icon: icon)
             tvTabContent
-                .padding(.top, TVTabBar.height)
-            TVTabBar(tabs: AppTab.allCases.filter { $0 != .guide || !store.settings.hideGuide }, selection: $selection, icon: icon)
         }
+        .focusScope(tabFocusScope)
         #else
         TabView(selection: $selection) { content() }
         #endif
@@ -403,6 +404,7 @@ struct TVTabBar: View {
     static let height: CGFloat = 96
     let tabs: [RootView.AppTab]
     @Binding var selection: RootView.AppTab
+    let focusScope: Namespace.ID
     let icon: (RootView.AppTab) -> String
 
     var body: some View {
@@ -416,6 +418,7 @@ struct TVTabBar: View {
                         .frame(minHeight: 34)
                 }
                 .buttonStyle(TVRowButtonStyle(selected: selection == item))
+                .prefersDefaultFocus(selection == item, in: focusScope)
             }
         }
         .padding(.horizontal, 60)
