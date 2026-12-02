@@ -680,7 +680,7 @@ enum Perf {
 
 /// Normalisierte Namen einmal berechnen: die Suche faltet sonst bei jedem Tastendruck alle ~70.000 Titel neu (ICU).
 enum NameIndex {
-    private static let cache: NSCache<NSString, NSString> = {
+    nonisolated(unsafe) private static let cache: NSCache<NSString, NSString> = {
         let c = NSCache<NSString, NSString>()
         c.countLimit = 250_000
         return c
