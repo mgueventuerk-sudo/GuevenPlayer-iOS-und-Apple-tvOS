@@ -421,7 +421,7 @@ struct TVTabBar: View {
                         .fixedSize()
                         .frame(minHeight: 34)
                 }
-                .buttonStyle(TVRowButtonStyle(selected: selection == item))
+                .buttonStyle(TVRowButtonStyle(selected: selection == item, onFocus: { if selection != item { selection = item } }))
                 .prefersDefaultFocus(selection == item, in: focusScope)
             }
         }
