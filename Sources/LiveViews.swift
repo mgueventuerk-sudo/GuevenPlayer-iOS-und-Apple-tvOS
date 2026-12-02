@@ -25,10 +25,8 @@ struct LiveView: View {
     @State private var selection = LivePreviewSelection()
     @State private var searchDebounce: Task<Void, Never>?
     #if os(tvOS)
-    @State private var sidebarExpanded = true
     @Namespace private var liveScope
     @Environment(\.resetFocus) private var resetFocus
-    @Environment(\.rootBack) private var rootBack
     #endif
     @State private var previewTask: Task<Void, Never>?
     @State private var visibleLimit = 120
@@ -179,10 +177,9 @@ struct LiveView: View {
     private var tvLiveLayout: some View {
         HStack(alignment: .top, spacing: 28) {
             tvLiveSidebar
-                .frame(width: sidebarExpanded ? 400 : 110)
+                .frame(width: 400)
                 .focusScope(liveScope)
                 .tvFocusSection()
-                .animation(.easeOut(duration: 0.2), value: sidebarExpanded)
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("\(filteredChannels.count) Sender")
@@ -210,21 +207,21 @@ struct LiveView: View {
                         .frame(width: 215)
                     }
                 }
-                TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
-                                  onFocus: { sidebarExpanded = false; schedulePreview(channelID: $0) },
-                                  play: { play($0) },
-                                  menu: { channelMenu($0) })
-                    .equatable()
-                    .tvFocusSection()
-            }
-            .frame(maxWidth: .infinity)
-            // Menü: Liste → Kategorien (Sidebar klappt auf) → erst dann verlässt der Root-Handler den Bereich.
-            .onExitCommand {
-                if sidebarExpanded { rootBack?() } else {
-                    sidebarExpanded = true
-                    resetFocus(in: liveScope)
+                if filtersReady && filteredChannels.isEmpty {
+                    liveEmptyState
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
+                                      onFocus: { schedulePreview(channelID: $0) },
+                                      play: { play($0) },
+                                      menu: { channelMenu($0) })
+                        .equatable()
+                        .tvFocusSection()
                 }
             }
+            .frame(maxWidth: .infinity)
+            // Menü: Liste → Kategorien; ein zweites Menü verlässt über den Root-Handler den Bereich.
+            .onExitCommand { resetFocus(in: liveScope) }
             TVLivePreviewPanel(channels: filteredChannels, selection: selection, player: player, onMosaic: { showMosaic = true })
                 .frame(width: 720)
                 .tvFocusSection()
@@ -252,9 +249,6 @@ struct LiveView: View {
             visibleLimit = 120
             refreshFilteredChannels()
         }
-        .overlay {
-            if filtersReady && filteredChannels.isEmpty { liveEmptyState }
-        }
     }
 
     private var tvLiveSidebar: some View {
@@ -267,7 +261,7 @@ struct LiveView: View {
                 } label: {
                     Label("Alle Sender", systemImage: "list.bullet")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none, onFocus: { sidebarExpanded = true }))
+                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none))
                 .prefersDefaultFocus(selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none, in: liveScope)
                 Button {
                     showFavoritesOnly = true
@@ -276,7 +270,7 @@ struct LiveView: View {
                 } label: {
                     Label("Favoriten", systemImage: "heart.fill")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none, onFocus: { sidebarExpanded = true }))
+                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none))
                 .prefersDefaultFocus(showFavoritesOnly && specialFilter == .none, in: liveScope)
                 Button {
                     specialFilter = .recent
@@ -285,7 +279,7 @@ struct LiveView: View {
                 } label: {
                     Label("Zuletzt gesehen", systemImage: "clock")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent, onFocus: { sidebarExpanded = true }))
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent))
                 .prefersDefaultFocus(specialFilter == .recent, in: liveScope)
                 Button {
                     specialFilter = .often
@@ -294,7 +288,7 @@ struct LiveView: View {
                 } label: {
                     Label("Oft gesehen", systemImage: "chart.bar")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often, onFocus: { sidebarExpanded = true }))
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often))
                 .prefersDefaultFocus(specialFilter == .often, in: liveScope)
                 ForEach(store.liveCategories) { category in
                     Button {
@@ -309,14 +303,13 @@ struct LiveView: View {
                             Spacer()
                         }
                     }
-                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id, onFocus: { sidebarExpanded = true }))
+                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id))
                 .prefersDefaultFocus(selectedCategoryID == category.id, in: liveScope)
                     .contextMenu { groupFavoriteButton(category) }
                 }
             }
             .padding(8)
             .font(.body.weight(.semibold))
-            .labelStyle(SidebarLabelStyle(expanded: sidebarExpanded))
         }
         
     }
@@ -372,17 +365,6 @@ struct LiveView: View {
     }
 
     private final class FocusMemory { var id: String? }
-
-    private struct SidebarLabelStyle: LabelStyle {
-        let expanded: Bool
-        func makeBody(configuration: Configuration) -> some View {
-            if expanded {
-                HStack(spacing: 12) { configuration.icon; configuration.title }
-            } else {
-                configuration.icon.frame(maxWidth: .infinity)
-            }
-        }
-    }
 
     private struct TVChannelRow: View {
         let channel: Channel

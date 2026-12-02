@@ -709,7 +709,6 @@ struct TVRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accentPalette) private var accent
     var selected = false
-    var onFocus: (() -> Void)?
 
     /// Studio: feste Flächen; Fokus = gelbe Zeile mit dunkler Schrift, Auswahl = hellere Fläche mit gelber Leiste links.
     func makeBody(configuration: Configuration) -> some View {
@@ -729,9 +728,6 @@ struct TVRowButtonStyle: ButtonStyle {
             .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
             .scaleEffect(isFocused ? TV.Focus.rowScale : (configuration.isPressed ? 0.98 : 1.0))
             .animation(.easeOut(duration: 0.12), value: isFocused)
-            .onChange(of: isFocused) { _, focused in
-                if focused { onFocus?() }
-            }
     }
 }
 #endif
