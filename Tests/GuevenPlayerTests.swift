@@ -518,6 +518,12 @@ final class XtreamServiceTests: XCTestCase {
         MockURLProtocol.requests = []
     }
 
+    func testEspnDateParsesMinutePrecisionAndFullISO() {
+        XCTAssertEqual(SportService.espnDate("2026-12-04T19:30Z")?.timeIntervalSince1970, 1796412600)
+        XCTAssertEqual(SportService.espnDate("2026-12-04T19:30:00Z")?.timeIntervalSince1970, 1796412600)
+        XCTAssertNil(SportService.espnDate("morgen"))
+    }
+
     func testVerifyParsesConnectionStatus() async throws {
         MockURLProtocol.responses["base"] = (200, Data(#"{"user_info":{"auth":"1","active_cons":"1","max_connections":"2","exp_date":"1893456000"}}"#.utf8))
         let service = XtreamService(protocolClasses: [MockURLProtocol.self])

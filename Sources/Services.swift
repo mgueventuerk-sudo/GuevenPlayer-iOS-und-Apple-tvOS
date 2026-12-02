@@ -1007,6 +1007,16 @@ final class SportService: @unchecked Sendable {
         return all.sorted { $0.start < $1.start }
     }
 
+    /// ESPN liefert „2026-12-04T19:30Z“ (ohne Sekunden); der Standard-ISO8601DateFormatter verlangt Sekunden und verwarf sonst jedes Spiel.
+    static func espnDate(_ iso: String) -> Date? {
+        if let date = ISO8601DateFormatter().date(from: iso) { return date }
+        let minutes = DateFormatter()
+        minutes.locale = Locale(identifier: "en_US_POSIX")
+        minutes.timeZone = TimeZone(identifier: "UTC")
+        minutes.dateFormat = "yyyy-MM-dd'T'HH:mm'Z'"
+        return minutes.date(from: iso)
+    }
+
     /// „…/sports/soccer/ger.1/scoreboard“ → „espn:soccer/ger.1“.
     static func espnKey(_ urlString: String) -> String? {
         guard let from = urlString.range(of: "/sports/"), let to = urlString.range(of: "/scoreboard") else { return nil }
@@ -1029,8 +1039,7 @@ final class SportService: @unchecked Sendable {
             let homeName = ((home?["team"] as? [String: Any])?["displayName"] as? String) ?? ""
             let awayName = ((away?["team"] as? [String: Any])?["displayName"] as? String) ?? ""
             let iso = (event["date"] as? String) ?? ""
-            let formatter = ISO8601DateFormatter()
-            guard let start = formatter.date(from: iso) else { return nil }
+            guard let start = Self.espnDate(iso) else { return nil }
             let status = (((event["status"] as? [String: Any])?["type"] as? [String: Any])?["description"] as? String) ?? ""
             let broadcast = ((competition?["broadcasts"] as? [[String: Any]])?.first?["names"] as? [String])?.joined(separator: ", ")
             let sport = ((object["leagues"] as? [[String: Any]])?.first?["slug"] as? String) ?? "sport"

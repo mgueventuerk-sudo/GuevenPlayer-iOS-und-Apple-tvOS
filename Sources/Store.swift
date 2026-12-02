@@ -2076,7 +2076,8 @@ final class AppStore: ObservableObject {
         defer { isLoadingSport = false }
         let service = sport
         let fetched = await withTimeout(seconds: 12) { await service.fetchEvents() }
-        sportLoadFailed = fetched == nil
+        // fetchEvents liefert bei Netzfehlern „leer“ statt nil; ohne diese Prüfung erschien nie „Laden fehlgeschlagen“.
+        sportLoadFailed = fetched?.isEmpty ?? true
         let rows = fetched ?? []
         var filtered = rows.filter { settings.sportLeagues.contains(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
         // Optional: TV-Sender je Spiel von Bzzoiro (eigener Schlüssel); ergänzt, überschreibt keine vorhandene Senderangabe.
