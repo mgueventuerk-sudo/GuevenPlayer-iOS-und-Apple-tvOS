@@ -245,6 +245,8 @@ final class ProgressGuardTests: XCTestCase {
 final class CountryImportDropTests: XCTestCase {
     private func make() -> (AppStore, UUID, [MediaCategory], [Channel]) {
         let store = AppStore()
+        // AppStore() lädt den geteilten Speicher; Reste anderer Tests (z. B. Sender "k1") dürfen hier nicht zählen.
+        store.channels = []; store.categories = []; store.movies = []; store.series = []
         let acc = UUID()
         let cats = [MediaCategory(id: "de", name: "DE | Filme", type: .live, accountID: acc),
                     MediaCategory(id: "tr", name: "TR | Filme", type: .live, accountID: acc)]
@@ -397,6 +399,7 @@ final class EmptyListActionTests: XCTestCase {
 
     func testNoActionWithoutAccountAndOfferRefreshWithAccount() {
         let store = AppStore()
+        store.accounts = []   // geteilter Speicher: Konten anderer Tests ausblenden
         store.settings.hiddenCountries = []
         XCTAssertNil(store.emptyListAction)
         let acc = PlaylistAccount(name: "A", type: .m3u, m3uURL: "https://example.com/a.m3u", allowInsecureHTTP: true)
