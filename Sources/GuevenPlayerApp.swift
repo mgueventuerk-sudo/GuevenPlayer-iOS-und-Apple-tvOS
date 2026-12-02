@@ -109,6 +109,7 @@ struct RootView: View {
     @State private var exitArmed = false
     @StateObject private var navDepth = NavDepth()
     @Namespace private var tabFocusScope
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var network = NetworkMonitor()
 
     private static func initialSelection() -> AppTab {
@@ -270,7 +271,10 @@ struct RootView: View {
         VStack(spacing: 0) {
             TVTabBar(tabs: AppTab.allCases.filter { $0 != .guide || !store.settings.hideGuide }, selection: $selection, focusScope: tabFocusScope, icon: icon)
             tvTabContent
+                .id(selection)
+                .transition(.opacity)
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selection)
         .focusScope(tabFocusScope)
         #else
         TabView(selection: $selection) { content() }

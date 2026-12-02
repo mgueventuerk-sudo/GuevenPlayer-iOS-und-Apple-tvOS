@@ -1,3 +1,4 @@
+import os
 import Foundation
 import Security
 import CryptoKit
@@ -661,5 +662,35 @@ enum NameCleaning {
         case "SD": return "SD"
         default: return nil
         }
+    }
+}
+
+
+/// Messpunkte für Instruments („os_signpost“, Kategorie „perf“): zeigen auf dem echten Gerät, wo Zeit verloren geht.
+enum Perf {
+    static let signposter = OSSignposter(subsystem: "GuevenPlayer", category: "perf")
+
+    @discardableResult
+    static func measure<T>(_ name: StaticString, _ body: () throws -> T) rethrows -> T {
+        let state = signposter.beginInterval(name)
+        defer { signposter.endInterval(name, state) }
+        return try body()
+    }
+}
+
+/// Normalisierte Namen einmal berechnen: die Suche faltet sonst bei jedem Tastendruck alle ~70.000 Titel neu (ICU).
+enum NameIndex {
+    private static let cache: NSCache<NSString, NSString> = {
+        let c = NSCache<NSString, NSString>()
+        c.countLimit = 250_000
+        return c
+    }()
+
+    static func key(_ name: String) -> String {
+        let ns = name as NSString
+        if let hit = cache.object(forKey: ns) { return hit as String }
+        let value = name.normalizedSearchText
+        cache.setObject(value as NSString, forKey: ns)
+        return value
     }
 }

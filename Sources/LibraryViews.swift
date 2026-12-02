@@ -283,7 +283,7 @@ struct MoviesView: View {
                 if favorites { rows = rows.filter(\.favorite) }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
-                    rows = rows.filter { !Task.isCancelled && $0.name.normalizedSearchText.contains(query) }
+                    rows = Perf.measure("Suche") { rows.filter { !Task.isCancelled && NameIndex.key($0.name).contains(query) } }
                 }
                 let sorted = rows.sortedByFoldedName(\.name)
                 return (sorted, AZ.letters(sorted.map(\.name)))
@@ -870,7 +870,7 @@ struct SeriesView: View {
                 if favorites { rows = rows.filter(\.favorite) }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
-                    rows = rows.filter { !Task.isCancelled && $0.name.normalizedSearchText.contains(query) }
+                    rows = Perf.measure("Suche") { rows.filter { !Task.isCancelled && NameIndex.key($0.name).contains(query) } }
                 }
                 let sorted = rows.sortedByFoldedName(\.name)
                 return (sorted, AZ.letters(sorted.map(\.name)))

@@ -588,7 +588,7 @@ struct LiveView: View {
                 }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
-                    rows = rows.filter { !Task.isCancelled && ($0.name.normalizedSearchText.contains(query) || (categoryNames[$0.categoryID] ?? "").normalizedSearchText.contains(query)) }
+                    rows = Perf.measure("SucheLive") { rows.filter { !Task.isCancelled && (NameIndex.key($0.name).contains(query) || NameIndex.key(categoryNames[$0.categoryID] ?? "").contains(query)) } }
                 }
                 return rows
             }
