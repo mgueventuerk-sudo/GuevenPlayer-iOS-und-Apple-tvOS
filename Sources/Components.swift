@@ -717,8 +717,8 @@ struct TVRowButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, alignment: .leading)
             .lineLimit(2)
             .minimumScaleFactor(0.85)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .background(isFocused ? AnyShapeStyle(accent.primary) : AnyShapeStyle(selected ? Brand.panelLight : Brand.panel),
                         in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             .overlay(alignment: .leading) {
@@ -1192,14 +1192,14 @@ struct ListEmptyView: View {
 extension Font {
     static var tvSmall: Font {
         #if os(tvOS)
-        .system(size: 29)
+        .system(size: 24)
         #else
         .caption
         #endif
     }
     static var tvTiny: Font {
         #if os(tvOS)
-        .system(size: 28)
+        .system(size: 22)
         #else
         .caption2
         #endif

@@ -11,6 +11,10 @@ struct GuevenPlayerApp: App {
         CleanInstall.run(hasLocalData: {
             [guevenPersistedStorageFolder(), guevenLegacyStorageFolder()].compactMap { $0 }.contains { CleanInstall.appHasLocalData(folder: $0) }
         })
+        #if os(tvOS)
+        UITabBarItem.appearance().setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 24, weight: .medium)], for: .normal)
+        UITabBarItem.appearance().setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 24, weight: .semibold)], for: .focused)
+        #endif
         AppLog.shared.installCrashHandler(); AppLog.shared.installSignalHandlers(); AppLog.shared.startDiagnostics() }
 
     var body: some Scene {

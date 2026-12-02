@@ -454,16 +454,18 @@ struct LiveView: View {
                     .foregroundStyle(.white)
                     .padding(16)
                 }
-                .frame(maxWidth: .infinity)
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(width: 720, height: 405)
                 .background(Color.black, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             }
             .buttonStyle(TVPreviewButtonStyle())
+            .layoutPriority(2)
             .accessibilityLabel("Live-Vorschau im Vollbild abspielen")
             .disabled(channel == nil || player.currentItem?.id != channel?.id)
 
             if let channel {
                 TVEpgPanel(channel: channel, onMosaic: onMosaic)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .clipped()
             } else {
                 Text("Wähle einen Sender – hier erscheinen die laufende Sendung und was danach kommt.")
                     .font(.callout)
@@ -484,7 +486,7 @@ struct LiveView: View {
             let nowDate = Date()
             let programs = store.programs(for: channel)
             let current = programs.first(where: { $0.start <= nowDate && $0.end > nowDate })
-            let upcoming = Array(programs.filter { $0.start > nowDate }.prefix(5))
+            let upcoming = Array(programs.filter { $0.start > nowDate }.prefix(2))
             let variants = store.variants(for: channel).count
             let facts = [variants > 1 ? "\(variants) Quellen" : nil, channel.hasArchive ? "Archiv verfügbar" : nil].compactMap { $0 }.joined(separator: " · ")
             VStack(alignment: .leading, spacing: 8) {
@@ -497,7 +499,7 @@ struct LiveView: View {
                     ProgressBar(fraction: nowDate.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1))
                         .frame(height: 5)
                     if let text = current.description, !text.isEmpty {
-                        Text(text).font(.callout).foregroundStyle(.white.opacity(0.85)).lineLimit(3)
+                        Text(text).font(.callout).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
                     }
                 } else {
                     Text(epgGapText(loadFailed: false, short: true)).font(.callout).foregroundStyle(.white.opacity(0.85))

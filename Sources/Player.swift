@@ -545,7 +545,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             hasVideoTrack: hasVideo,
             hasAudioTrack: hasAudio,
             liveOffsetMs: liveOffset,
-            pictureShown: nil
+            pictureShown: hasVideo == true ? (item.presentationSize.width > 0 && item.presentationSize.height > 0) : nil
         )
     }
 
@@ -1370,8 +1370,8 @@ struct PlayerActionButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var focused
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .background(Capsule().fill(.white.opacity(focused ? 0.28 : 0)))
             .scaleEffect(focused ? 1.08 : (configuration.isPressed ? 0.95 : 1))
             .animation(.easeOut(duration: 0.15), value: focused)
@@ -1650,10 +1650,10 @@ struct PlayerView: View {
 
     #if os(tvOS)
     private var controlIconFont: Font { .title3 }
-    private var controlTransportSmall: CGFloat { 72 }
-    private var controlTool: CGFloat { 72 }
+    private var controlTransportSmall: CGFloat { 60 }
+    private var controlTool: CGFloat { 58 }
     private var controlEdge: CGFloat { 80 }
-    private var controlHeadline: Font { .system(size: 56, weight: .bold) }
+    private var controlHeadline: Font { .system(size: 46, weight: .bold) }
     #else
     private var controlIconFont: Font { .title3 }
     private var controlTransportSmall: CGFloat { 52 }
@@ -1684,11 +1684,11 @@ struct PlayerView: View {
     }
 
     #if os(tvOS)
-    private var controlClockFont: Font { .system(size: 44, weight: .semibold) }
-    private var controlEpgTitleFont: Font { .system(size: 46, weight: .semibold) }
-    private var controlBodyFont: Font { .title3 }
-    private var controlActionFont: Font { .title3.weight(.semibold) }
-    private var controlCenter: CGFloat { 120 }
+    private var controlClockFont: Font { .system(size: 36, weight: .semibold) }
+    private var controlEpgTitleFont: Font { .system(size: 38, weight: .semibold) }
+    private var controlBodyFont: Font { .system(size: 28) }
+    private var controlActionFont: Font { .system(size: 28, weight: .semibold) }
+    private var controlCenter: CGFloat { 100 }
     #else
     private var controlClockFont: Font { .title3.weight(.semibold) }
     private var controlEpgTitleFont: Font { .title2.weight(.semibold) }
