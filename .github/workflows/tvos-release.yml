@@ -81,7 +81,7 @@ jobs:
           pod install
       - name: Release-Build mit allen Engines (unsigniert)
         run: |
-          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.55-tvos' }}"
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.56-tvos' }}"
           VER=$(echo "$TAG" | sed -E 's/^v([0-9.]+).*/\1/')
           xcodebuild -workspace GuevenPlayer.xcworkspace -scheme GuevenPlayerTV -configuration Release \
             -sdk appletvos -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
@@ -98,11 +98,11 @@ jobs:
           path: |
             GuevenPlayer-tvOS-unsigned.ipa
             GuevenPlayer-tvOS-unsigned.ipa.sha256
-      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.8.55-tvos)
+      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.8.56-tvos)
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.55-tvos' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.56-tvos' }}
           target_commitish: ${{ github.sha }}
           files: |
             GuevenPlayer-tvOS-unsigned.ipa
@@ -290,9 +290,10 @@ jobs:
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
             -sdk appletvsimulator -destination "id=$UDID" \
             -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVFullSweep \
+            -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVFlows \
             -only-testing:GuevenPlayerTVTests \
             -resultBundlePath Sweep.xcresult \
-            test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case|SWEEP|==|ABSTURZ|GESAMT|Executed|TEST (SUCCEEDED|FAILED)" | tail -150 || true
+            test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case|SWEEP|FLOWS|==|ABSTURZ|GESAMT|Executed|TEST (SUCCEEDED|FAILED)" | tail -150 || true
           mkdir -p sweep && cp /tmp/guevenshots/* sweep/ 2>/dev/null || true
           cp mock.log sweep/ 2>/dev/null || true
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i guevenplayer > sweep/crash-reports.txt || true

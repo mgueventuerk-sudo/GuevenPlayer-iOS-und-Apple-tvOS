@@ -543,7 +543,8 @@ final class AppStore: ObservableObject {
             categories.append(MediaCategory(id: "sm.\(i)", name: "\(n) \(i)", type: .movie, accountID: account.id))
             categories.append(MediaCategory(id: "ss.\(i)", name: "\(n) \(i)", type: .series, accountID: account.id))
         }
-        let url = "https://example.com/stream.m3u8"
+        // Mit Mock-Server (CI): Stress-Sender spielen wirklich, damit Player-Overlays mit langen Titeln gemessen werden.
+        let url = ProcessInfo.processInfo.environment["UITEST_MOCK_BASE"].map { "\($0)/ok.m3u8" } ?? "https://example.com/stream.m3u8"
         let now = Date()
         for i in 0..<60 {
             let n = longNames[i % longNames.count]
