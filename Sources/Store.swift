@@ -468,6 +468,7 @@ final class AppStore: ObservableObject {
         if ProcessInfo.processInfo.arguments.contains("-demoData") {
             seedDemoData()
             if ProcessInfo.processInfo.arguments.contains("-demoDataLarge") { seedLargeDemoData() }
+            if ProcessInfo.processInfo.arguments.contains("-demoDataStress") { seedStressDemoData() }
             isLibraryLoaded = true
         } else if StoredLibrarySnapshot.persistedLibraryByteSize() < 2_000_000 {
             load()
@@ -520,6 +521,35 @@ final class AppStore: ObservableObject {
             EpgProgram(id: "demo-epg-2", channelKey: "demo", title: "Demo-Magazin", description: "Nächste Sendung", start: now.addingTimeInterval(2700), end: now.addingTimeInterval(6300))
         ]
         progress[PlaybackProgress.movieKey("demo-movie-1")] = PlaybackProgress(contentKey: PlaybackProgress.movieKey("demo-movie-1"), position: 2, duration: 10, watched: false, updatedAt: now)
+    }
+
+    /// Nur für den Layout-Audit (`-demoDataStress`): lange, mehrsprachige Namen, viele Gruppen, lange EPG-Titel.
+    private func seedStressDemoData() {
+        guard let account = accounts.first else { return }
+        let longNames = ["#RealityHigh", "Eine außergewöhnlich lange Bezeichnung die über mehrere Zeilen laufen muss", "ملعب الأبطال الدوري الإسباني مباشر", "Arabisch · Vollprogramm International", "A", "Sport 1 HD+ Bundesliga Konferenz Samstag", "SuperLongSingleWordWithoutAnySpacesToBreakTheLayoutAtAll"]
+        for i in 0..<30 {
+            let n = longNames[i % longNames.count]
+            categories.append(MediaCategory(id: "sl.\(i)", name: "\(n) \(i)", type: .live, accountID: account.id))
+            categories.append(MediaCategory(id: "sm.\(i)", name: "\(n) \(i)", type: .movie, accountID: account.id))
+            categories.append(MediaCategory(id: "ss.\(i)", name: "\(n) \(i)", type: .series, accountID: account.id))
+        }
+        let url = "https://example.com/stream.m3u8"
+        let now = Date()
+        for i in 0..<60 {
+            let n = longNames[i % longNames.count]
+            channels.append(Channel(id: "st-live-\(i)", accountID: account.id, name: "\(n)", originalName: "\(n) FHD", logoURL: nil, streamURL: url, categoryID: "sl.\(i % 30)", epgKey: "st\(i % 5)", listPosition: 100 + i, favorite: i % 4 == 0))
+        }
+        for k in 0..<5 {
+            for j in 0..<8 {
+                epgPrograms.append(EpgProgram(id: "st-epg-\(k)-\(j)", channelKey: "st\(k)", title: longNames[(k + j) % longNames.count], description: String(repeating: "Sehr lange Beschreibung der Sendung. ", count: 12), start: now.addingTimeInterval(Double(j - 1) * 3600), end: now.addingTimeInterval(Double(j) * 3600)))
+            }
+        }
+        for i in 0..<80 {
+            movies.append(Movie(id: "st-movie-\(i)", accountID: account.id, name: longNames[i % longNames.count], posterURL: nil, backdropURL: nil, rating: i % 3 == 0 ? 0 : 6.3, year: "2026", streamURL: url, plot: String(repeating: "Handlung ", count: 80), durationSec: 5400, remoteID: "", categoryID: "sm.\(i % 30)", badges: ["4K", "HD", "HDR"]))
+        }
+        for i in 0..<40 {
+            series.append(Series(id: "st-series-\(i)", accountID: account.id, name: longNames[i % longNames.count], posterURL: nil, backdropURL: nil, rating: 7.9, year: "2025", plot: nil, remoteID: "", categoryID: "ss.\(i % 30)", badges: ["4K"], favorite: false))
+        }
     }
 
     /// Nur für UI-Lasttests (`-demoDataLarge`): 40.000 Sender, 60.000 Filme, 20.000 Serien in je 40 Kategorien.

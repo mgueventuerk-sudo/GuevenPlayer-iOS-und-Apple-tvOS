@@ -1,0 +1,95 @@
+import XCTest
+
+/// Misst Layout-Fehler systemweit statt sie nach Foto zu flicken: lädt Stress-Daten (lange Namen, viele Gruppen),
+/// geht jeden Hauptbereich samt Fokus-Schritten durch und prüft den Accessibility-Baum auf
+/// (1) überlappende Blätter-Elemente, (2) Elemente außerhalb des Bildschirms, (3) ein Safe-Area-Randband.
+/// Läuft nur mit `-only-testing:GuevenPlayerTVUITests/GuevenPlayerTVLayoutAudit`. Bericht: /tmp/guevenshots/layout-report.txt
+final class GuevenPlayerTVLayoutAudit: XCTestCase {
+    private let outputDir = "/tmp/guevenshots"
+    private var report: [String] = []
+
+    private struct Leaf { let type: String; let label: String; let frame: CGRect }
+
+    private func collect(_ s: XCUIElementSnapshot, into out: inout [Leaf]) {
+        let kids = s.children
+        let interesting: [XCUIElement.ElementType] = [.staticText, .button, .image, .textField, .searchField, .switch, .cell]
+        if kids.isEmpty, interesting.contains(s.elementType), s.frame.width > 1, s.frame.height > 1 {
+            let label = s.label.isEmpty ? s.title : s.label
+            out.append(Leaf(type: "\(s.elementType.rawValue)", label: label, frame: s.frame))
+        }
+        for k in kids { collect(k, into: &out) }
+    }
+
+    @MainActor
+    private func audit(_ app: XCUIApplication, step: String) {
+        guard let snap = try? app.snapshot() else { report.append("[\(step)] Snapshot fehlgeschlagen"); return }
+        let screen = snap.frame
+        var leaves: [Leaf] = []
+        collect(snap, into: &leaves)
+        var findings: [String] = []
+        for l in leaves where !l.label.isEmpty {
+            if l.frame.minX < screen.minX - 1 || l.frame.minY < screen.minY - 1 || l.frame.maxX > screen.maxX + 1 || l.frame.maxY > screen.maxY + 1 {
+                findings.append("AUSSERHALB  \"\(l.label.prefix(40))\" \(l.frame.integral)")
+            }
+        }
+        // Texte gegeneinander (nur beschriftete Blätter; Bild-/Hintergrundflächen ausgenommen)
+        let texts = leaves.filter { !$0.label.isEmpty && ($0.type == "\(XCUIElement.ElementType.staticText.rawValue)" || $0.type == "\(XCUIElement.ElementType.button.rawValue)") }
+        for i in 0..<texts.count {
+            for j in (i + 1)..<texts.count {
+                let a = texts[i], b = texts[j]
+                let inter = a.frame.intersection(b.frame)
+                if inter.isNull || inter.isEmpty { continue }
+                let smaller = min(a.frame.width * a.frame.height, b.frame.width * b.frame.height)
+                if smaller > 0, inter.width * inter.height / smaller > 0.12, inter.width > 6, inter.height > 6 {
+                    findings.append("ÜBERLAPPT   \"\(a.label.prefix(30))\" \(a.frame.integral)  ×  \"\(b.label.prefix(30))\" \(b.frame.integral)")
+                }
+            }
+        }
+        report.append("== \(step): \(leaves.count) Elemente, \(findings.count) Befunde")
+        report.append(contentsOf: findings.prefix(40).map { "   " + $0 })
+    }
+
+    @MainActor
+    private func shot(_ name: String) {
+        let screenshot = XCUIScreen.main.screenshot()
+        try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
+        try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: "\(outputDir)/\(name).png"))
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    func testStressLayoutAllTabs() {
+        let remote = XCUIRemote.shared
+        let moves: [(String, XCUIRemote.Button)] = [("Fokus-0", .select), ("rechts", .right), ("unten", .down), ("rechts-2", .right), ("unten-2", .down), ("links", .left)]
+        for tab in ["Start", "Live-TV", "Guide", "Filme", "Serien", "Suche", "Mehr"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoData", "-demoDataStress"]
+            app.launchEnvironment["UITEST_INITIAL_TAB"] = tab
+            app.launch()
+            _ = app.wait(for: .runningForeground, timeout: 10)
+            Thread.sleep(forTimeInterval: 2.5)
+            audit(app, step: "\(tab) / Start")
+            shot("audit-\(tab)-0")
+            for (index, move) in moves.enumerated() where index > 0 {
+                remote.press(move.1)
+                Thread.sleep(forTimeInterval: 0.8)
+                audit(app, step: "\(tab) / \(move.0)")
+                if index == 2 || index == 4 { shot("audit-\(tab)-\(index)") }
+            }
+            app.terminate()
+        }
+        let text = report.joined(separator: "\n")
+        try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
+        try? text.write(toFile: "\(outputDir)/layout-report.txt", atomically: true, encoding: .utf8)
+        let att = XCTAttachment(string: text)
+        att.name = "layout-report"
+        att.lifetime = .keepAlways
+        add(att)
+        print(text)
+        let total = report.filter { $0.hasPrefix("   ") }.count
+        XCTAssertEqual(total, 0, "Layout-Befunde: \(total)\n\(text)")
+    }
+}

@@ -198,6 +198,35 @@ jobs:
           git commit -qm "tvOS-Screenshots ${GITHUB_SHA}"
           git push -f origin ci-screenshots
 
+  layout-audit:
+    # Systemweite Layout-Messung (Überlappung/Außerhalb) mit Stress-Daten. Nicht blockierend.
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Neueste Xcode-Version wählen
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$latest" ] && sudo xcode-select -s "$latest"
+      - name: XcodeGen
+        run: brew install xcodegen && xcodegen generate
+      - name: Layout-Audit (tvOS-Simulator)
+        run: |
+          rm -rf /tmp/guevenshots LayoutAudit.xcresult
+          UDID=$(xcrun simctl list devices available | grep "Apple TV" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
+            -sdk appletvsimulator -destination "id=$UDID" \
+            -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVLayoutAudit -resultBundlePath LayoutAudit.xcresult \
+            test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Executed|TEST (SUCCEEDED|FAILED)|==|ÜBERLAPPT|AUSSERHALB" | tail -150 || true
+          mkdir -p audit && cp /tmp/guevenshots/* audit/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tvos-layout-audit
+          path: |
+            audit
+            LayoutAudit.xcresult
+
   ios-build:
     # iOS-Ziel kompilieren (Prüfung, nicht blockierend).
     runs-on: macos-latest
