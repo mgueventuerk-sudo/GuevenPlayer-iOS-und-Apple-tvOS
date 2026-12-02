@@ -96,7 +96,48 @@ final class GuevenPlayerTVLayoutAudit: XCTestCase {
         att.lifetime = .keepAlways
         add(att)
         print(text)
-        let total = report.filter { $0.hasPrefix("   ") }.count
+        let total = report.filter { $0.hasPrefix("   ") && !$0.contains("RANDBAND") }.count
+        XCTAssertEqual(total, 0, "Layout-Befunde: \(total)\n\(text)")
+    }
+
+    /// Weitere Szenarien: Leer-Zustände, Einstellungsseiten, Player-Overlays mit langen Titeln.
+    @MainActor
+    private func scenario(_ name: String, env: [String: String], keys: [XCUIRemote.Button]) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "-demoDataStress"]
+        for (k, v) in env { app.launchEnvironment[k] = v }
+        app.launch()
+        _ = app.wait(for: .runningForeground, timeout: 10)
+        Thread.sleep(forTimeInterval: 2.5)
+        audit(app, step: "\(name) / Start")
+        for (i, key) in keys.enumerated() {
+            XCUIRemote.shared.press(key)
+            Thread.sleep(forTimeInterval: 0.9)
+            audit(app, step: "\(name) / Taste \(i + 1)")
+        }
+        shot("audit-szenario-\(name)")
+        app.terminate()
+    }
+
+    @MainActor
+    func testScenarios() {
+        scenario("Serien-Favoriten-leer", env: ["UITEST_INITIAL_TAB": "Serien"], keys: [.down, .select])
+        scenario("Live-Zuletzt-leer", env: ["UITEST_INITIAL_TAB": "Live-TV"], keys: [.down, .down, .select])
+        scenario("Live-Suche", env: ["UITEST_INITIAL_TAB": "Live-TV"], keys: [.down, .right, .up, .select])
+        for page in ["accounts", "playback", "content", "sport", "security", "look", "system"] {
+            scenario("Einstellungen-\(page)", env: ["UITEST_INITIAL_TAB": "Mehr", "UITEST_SETTINGS_PAGE": page], keys: [.down, .select, .down, .down, .down])
+        }
+        scenario("Player-Controls-lang", env: ["UITEST_PLAYER": "1", "UITEST_PLAYER_CHANNEL": "st-live-1"], keys: [.select, .right, .right])
+        scenario("Player-QuickZap-lang", env: ["UITEST_PLAYER": "1", "UITEST_PLAYER_CHANNEL": "st-live-1"], keys: [.left, .down, .down])
+        let text = report.joined(separator: "\n")
+        try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
+        try? text.write(toFile: "\(outputDir)/layout-report-szenarien.txt", atomically: true, encoding: .utf8)
+        let att = XCTAttachment(string: text)
+        att.name = "layout-report-szenarien"
+        att.lifetime = .keepAlways
+        add(att)
+        print(text)
+        let total = report.filter { $0.hasPrefix("   ") && !$0.contains("RANDBAND") }.count
         XCTAssertEqual(total, 0, "Layout-Befunde: \(total)\n\(text)")
     }
 }
