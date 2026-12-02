@@ -5,6 +5,11 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      sweep:
+        description: "Vollständigen Emulatortest (full-sweep) mitlaufen lassen"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -266,8 +271,8 @@ jobs:
 
   full-sweep:
     # Vollständiger Durchlauf (Crawler) über alle Bereiche + alle Szenarien-Klassen, mit Mock-Server. Nicht blockierend.
-    # Läuft NUR auf ausdrücklichen Wunsch: gh workflow run tvos-release.yml --ref <branch> (nie automatisch bei Push).
-    if: github.event_name == 'workflow_dispatch'
+    # Läuft NUR auf ausdrücklichen Wunsch: gh workflow run tvos-release.yml --ref <branch> -f sweep=true (nie automatisch).
+    if: github.event_name == 'workflow_dispatch' && inputs.sweep
     runs-on: macos-latest
     continue-on-error: true
     timeout-minutes: 120
