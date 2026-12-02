@@ -170,6 +170,8 @@ struct LiveView: View {
         HStack(alignment: .top, spacing: 28) {
             tvLiveSidebar
                 .frame(width: 400)
+                .padding(.top, 110)
+                .clipped()
                 .focusScope(liveScope)
                 .tvFocusSection()
             VStack(alignment: .leading, spacing: 14) {
@@ -285,18 +287,31 @@ struct LiveView: View {
                 }
                 .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often, onFocus: { specialFilter = .often; showFavoritesOnly = false; selectedCategoryID = nil }))
                 .prefersDefaultFocus(specialFilter == .often, in: liveScope)
-                ForEach(store.liveCategories) { category in
+                ForEach(Array(store.liveCategories.enumerated()), id: \.element.id) { index, category in
+                    let group = category.pinned ? nil : category.name.countryHint
+                    let prev = index > 0 ? store.liveCategories[index - 1] : nil
+                    let prevGroup = prev.flatMap { $0.pinned ? nil : $0.name.countryHint }
+                    if !category.pinned && (index == 0 || prev?.pinned == true || group != prevGroup) {
+                        Text(group.map { CountryDetector.info($0).label } ?? "Weitere")
+                            .font(.callout.weight(.bold))
+                            .foregroundStyle(Color.dimText)
+                            .padding(.top, 14).padding(.leading, 8)
+                    }
                     Button {
                         selectedCategoryID = category.id
                         showFavoritesOnly = false
                         specialFilter = .none
                     } label: {
-                        HStack {
-                            Label(category.name, systemImage: category.locked ? "lock" : (category.pinned ? "star.fill" : "folder"))
+                        HStack(spacing: 8) {
+                            Text(category.name)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
-                            Spacer()
+                                .font(.callout.weight(.semibold))
+                            Spacer(minLength: 0)
+                            if category.locked { Image(systemName: "lock.fill").font(.callout) }
+                            else if category.pinned { Image(systemName: "star.fill").font(.callout).foregroundStyle(.yellow) }
                         }
+                        .frame(minHeight: 46)
                     }
                     .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id, onFocus: category.locked ? nil : { selectedCategoryID = category.id; showFavoritesOnly = false; specialFilter = .none }))
                 .prefersDefaultFocus(selectedCategoryID == category.id, in: liveScope)
