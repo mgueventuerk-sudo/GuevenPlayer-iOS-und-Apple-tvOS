@@ -205,6 +205,9 @@ struct LiveView: View {
                 if filtersReady && filteredChannels.isEmpty {
                     liveEmptyState
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !filtersReady && displayedChannels.isEmpty {
+                    SkeletonRows(count: 9)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
                                       onFocus: { schedulePreview(channelID: $0) },

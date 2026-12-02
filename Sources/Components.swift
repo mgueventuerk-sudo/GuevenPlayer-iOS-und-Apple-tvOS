@@ -1335,3 +1335,56 @@ struct AZJumpBar: View {
     }
 }
 #endif
+
+
+/// Pulsierende graue Fläche als Platzhalter, solange Inhalte laden (ohne Bewegung bei „Bewegung reduzieren“).
+struct SkeletonBlock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var cornerRadius: CGFloat = 14
+    @State private var bright = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(Color.white.opacity(bright ? 0.12 : 0.06))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bright = true }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Karten-Platzhalter in der Form der späteren Poster-Karten (Filme, Serien).
+struct SkeletonPosterGrid: View {
+    var count = 12
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: PlatformLayout.posterWidth, maximum: PlatformLayout.posterWidth + 60), spacing: 36, alignment: .top)], spacing: 44) {
+            ForEach(0..<count, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    SkeletonBlock().aspectRatio(2.0 / 3.0, contentMode: .fit)
+                    SkeletonBlock(cornerRadius: 6).frame(height: 22)
+                    SkeletonBlock(cornerRadius: 6).frame(width: 90, height: 18)
+                }
+            }
+        }
+        .padding()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Wird geladen")
+    }
+}
+
+/// Zeilen-Platzhalter (Senderliste, Folgen).
+struct SkeletonRows: View {
+    var count = 8
+    var rowHeight: CGFloat = 80
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ForEach(0..<count, id: \.self) { _ in SkeletonBlock().frame(height: rowHeight) }
+        }
+        .padding(.horizontal, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Wird geladen")
+    }
+}

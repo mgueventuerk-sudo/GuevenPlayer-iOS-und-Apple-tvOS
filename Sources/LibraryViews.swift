@@ -11,6 +11,7 @@ struct MoviesView: View {
     @State private var showSearch = false
     @State private var selectedMovie: Movie?
     @State private var letters: [String] = []
+    @State private var filterDone = false
     @State private var counts: [String: Int] = [:]
     @State private var continueItems: [Movie] = []
     @State private var continueFractions: [String: Double] = [:]
@@ -174,7 +175,8 @@ struct MoviesView: View {
         .tvHideNavigationBar()
         .safeAreaInset(edge: .top) { ListStatusBar(shown: filtered.count, total: store.visibleMovies.count) }
         .overlay {
-            if filtered.isEmpty { ListEmptyView(icon: "film", title: "Keine Filme", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
+            if filtered.isEmpty && !filterDone { ScrollView { SkeletonPosterGrid() } }
+            else if filtered.isEmpty { ListEmptyView(icon: "film", title: "Keine Filme", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
         }
         .onChange(of: selectedCategoryID) { _, _ in
             visibleLimit = 120
@@ -290,6 +292,7 @@ struct MoviesView: View {
             guard !Task.isCancelled else { return }
             filteredState = result
             letters = letterList
+            filterDone = true
         }
     }
 }
@@ -597,6 +600,7 @@ struct SeriesView: View {
     @State private var showSearch = false
     @State private var selectedSeries: Series?
     @State private var letters: [String] = []
+    @State private var filterDone = false
     @State private var counts: [String: Int] = [:]
     @State private var continueItems: [Series] = []
     @State private var continueFractions: [String: Double] = [:]
@@ -757,7 +761,8 @@ struct SeriesView: View {
         .tvHideNavigationBar()
         .safeAreaInset(edge: .top) { ListStatusBar(shown: filtered.count, total: store.visibleSeries.count) }
         .overlay {
-            if filtered.isEmpty { ListEmptyView(icon: "tv.inset.filled", title: "Keine Serien", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
+            if filtered.isEmpty && !filterDone { ScrollView { SkeletonPosterGrid() } }
+            else if filtered.isEmpty { ListEmptyView(icon: "tv.inset.filled", title: "Keine Serien", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
         }
         .onChange(of: selectedCategoryID) { _, _ in
             visibleLimit = 120
@@ -874,6 +879,7 @@ struct SeriesView: View {
             guard !Task.isCancelled else { return }
             filteredState = result
             letters = letterList
+            filterDone = true
         }
     }
 }
@@ -964,7 +970,7 @@ struct SeriesDetailView: View {
                 }
                 .padding(.horizontal)
                 if isLoading {
-                    HStack { ProgressView(); Text("Folgen werden geladen…") }.padding(.horizontal)
+                    SkeletonRows(count: 4, rowHeight: 64).accessibilityLabel("Folgen werden geladen")
                 }
                 if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText).padding(.horizontal) }
                 seasonPicker
