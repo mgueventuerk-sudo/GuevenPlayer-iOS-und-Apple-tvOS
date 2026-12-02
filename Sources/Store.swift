@@ -931,6 +931,14 @@ final class AppStore: ObservableObject {
         let flag = "namesCleaned.v2"
         guard !UserDefaults.standard.bool(forKey: flag), isLibraryLoaded else { return }
         let oldChannels = channels, oldMovies = movies, oldSeries = series
+        let oldCategories = categories
+        let newCategories = await Task.detached(priority: .utility) {
+            oldCategories.map { category -> MediaCategory in
+                var copy = category
+                copy.name = GroupNames.display(category.name)
+                return copy
+            }
+        }.value
         let result = await Task.detached(priority: .utility) { () -> ([Channel], [Movie], [Series]) in
             var newChannels = oldChannels
             for i in newChannels.indices {
@@ -958,11 +966,13 @@ final class AppStore: ObservableObject {
         }.value
         // Hat sich der Bestand währenddessen geändert (Import), später erneut versuchen.
         guard channels.count == oldChannels.count, movies.count == oldMovies.count, series.count == oldSeries.count else { return }
+        guard categories.count == oldCategories.count else { return }
+        categories = newCategories
         channels = result.0
         movies = result.1
         series = result.2
         UserDefaults.standard.set(true, forKey: flag)
-        save([.channels, .movies, .series])
+        save([.categories, .channels, .movies, .series])
     }
 
     /// Einmalig: gleiche Sender innerhalb eines Zugangs (andere Schreibweise/Qualität) unter einem Gruppenschlüssel zusammenfassen.
@@ -1110,6 +1120,8 @@ final class AppStore: ObservableObject {
                 if moved > 0 { AppLog.shared.log("Import", "Intelligente Gruppen: \(moved) Sender in Land/Rubrik einsortiert") }
             }
             let carried = newCategories.map { category -> MediaCategory in
+                var category = category
+                category.name = GroupNames.display(category.name)
                 guard let old = oldFlags[category.id] else { return category }
                 var copy = category
                 copy.locked = old.locked
