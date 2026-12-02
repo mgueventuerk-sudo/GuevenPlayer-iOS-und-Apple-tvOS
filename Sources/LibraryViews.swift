@@ -100,6 +100,7 @@ struct MoviesView: View {
         #endif
         #if os(tvOS)
         .safeAreaInset(edge: .top) {
+          VStack(spacing: 0) {
             if showSearch {
                 TextField("Filme suchen", text: $searchText)
                     .compatibleRoundedTextField()
@@ -123,6 +124,8 @@ struct MoviesView: View {
                 .padding(.horizontal, 28)
                 .padding(.top, 8)
             }
+          }
+          .background(.ultraThinMaterial)
         }
         #else
         .searchable(text: $searchText, prompt: "Filme suchen")
@@ -553,6 +556,7 @@ struct SeriesView: View {
         #endif
         #if os(tvOS)
         .safeAreaInset(edge: .top) {
+          VStack(spacing: 0) {
             if showSearch {
                 TextField("Serien suchen", text: $searchText)
                     .compatibleRoundedTextField()
@@ -576,6 +580,8 @@ struct SeriesView: View {
                 .padding(.horizontal, 28)
                 .padding(.top, 8)
             }
+          }
+          .background(.ultraThinMaterial)
         }
         #else
         .searchable(text: $searchText, prompt: "Serien suchen")
