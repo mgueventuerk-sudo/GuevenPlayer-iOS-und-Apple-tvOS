@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
     @AppStorage("sportmonks.leagues") private var sportmonksLeagues = ""
+    /// Schlüsselbund-Werte lösen kein SwiftUI-Update aus; dieser Zähler zwingt das Feld nach dem Schreiben zum Neuzeichnen.
+    @State private var keychainRefresh = 0
     @State private var showPINSetup = false
     @State private var showBackup = false
     @State private var showPhoneBackup = false
@@ -340,19 +342,21 @@ Section("App") {
 
     private func keyBinding(_ name: String) -> Binding<String> {
         Binding(
-            get: { KeychainStore.get(name) ?? "" },
+            get: { _ = keychainRefresh; return KeychainStore.get(name) ?? "" },
             set: { newValue in
                 if newValue.isEmpty { KeychainStore.delete(name) } else { KeychainStore.set(newValue, key: name) }
+                keychainRefresh &+= 1
             }
         )
     }
 
     private var tmdbKeyBinding: Binding<String> {
         Binding(
-            get: { KeychainStore.get("settings.tmdb.apiKey") ?? "" },
+            get: { _ = keychainRefresh; return KeychainStore.get("settings.tmdb.apiKey") ?? "" },
             set: { newValue in
                 if newValue.isEmpty { KeychainStore.delete("settings.tmdb.apiKey") }
                 else { KeychainStore.set(newValue, key: "settings.tmdb.apiKey") }
+                keychainRefresh &+= 1
             }
         )
     }
