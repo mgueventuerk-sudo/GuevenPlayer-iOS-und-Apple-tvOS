@@ -200,12 +200,12 @@ struct TVLibrarySidebar: View {
                     selectedID = nil
                     favoritesOnly = false
                 } label: { Label("Alle", systemImage: "square.grid.2x2") }
-                .buttonStyle(TVRowButtonStyle(selected: selectedID == nil && !favoritesOnly))
+                .buttonStyle(TVRowButtonStyle(selected: selectedID == nil && !favoritesOnly, onFocus: { selectedID = nil; favoritesOnly = false }))
                 Button {
                     favoritesOnly = true
                     selectedID = nil
                 } label: { Label("Favoriten", systemImage: "heart.fill") }
-                .buttonStyle(TVRowButtonStyle(selected: favoritesOnly))
+                .buttonStyle(TVRowButtonStyle(selected: favoritesOnly, onFocus: { favoritesOnly = true; selectedID = nil }))
                 ForEach(categories) { category in
                     Button {
                         selectedID = category.id
@@ -213,7 +213,7 @@ struct TVLibrarySidebar: View {
                     } label: {
                         Label(category.name, systemImage: category.locked ? "lock" : "folder")
                     }
-                    .buttonStyle(TVRowButtonStyle(selected: selectedID == category.id))
+                    .buttonStyle(TVRowButtonStyle(selected: selectedID == category.id, onFocus: category.locked ? nil : { selectedID = category.id; favoritesOnly = false }))
                 }
             }
             .padding(8)

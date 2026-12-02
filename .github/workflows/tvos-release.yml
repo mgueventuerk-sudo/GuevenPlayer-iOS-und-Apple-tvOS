@@ -86,7 +86,7 @@ jobs:
           pod install
       - name: Release-Build mit allen Engines (unsigniert)
         run: |
-          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.57-tvos' }}"
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.58-tvos' }}"
           VER=$(echo "$TAG" | sed -E 's/^v([0-9.]+).*/\1/')
           xcodebuild -workspace GuevenPlayer.xcworkspace -scheme GuevenPlayerTV -configuration Release \
             -sdk appletvos -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
@@ -103,11 +103,11 @@ jobs:
           path: |
             GuevenPlayer-tvOS-unsigned.ipa
             GuevenPlayer-tvOS-unsigned.ipa.sha256
-      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.8.57-tvos)
+      - name: GitHub Release (Tag aus Ref, bei Push auf main v1.8.58-tvos)
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.57-tvos' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.8.58-tvos' }}
           target_commitish: ${{ github.sha }}
           files: |
             GuevenPlayer-tvOS-unsigned.ipa
@@ -131,7 +131,7 @@ jobs:
           UDID=$(xcrun simctl list devices available | grep "Apple TV" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
           xcodebuild -project GuevenPlayer.xcodeproj -scheme GuevenPlayerTV -configuration Debug \
             -sdk appletvsimulator -destination "id=$UDID" \
-            -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVUITests -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVBackNavigation -resultBundlePath UI.xcresult \
+            -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVUITests -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVBackNavigation -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVPlayerOK -resultBundlePath UI.xcresult \
             test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "Test Case|error:|failed|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
       - uses: actions/upload-artifact@v4
         if: always()

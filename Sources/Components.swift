@@ -710,6 +710,8 @@ struct TVRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accentPalette) private var accent
     var selected = false
+    /// Gruppenlisten: Fokus (kurz verweilt) öffnet die Gruppe, ohne OK.
+    var onFocus: (() -> Void)? = nil
 
     /// Studio: feste Flächen; Fokus = gelbe Zeile mit dunkler Schrift, Auswahl = hellere Fläche mit gelber Leiste links.
     func makeBody(configuration: Configuration) -> some View {
@@ -717,8 +719,8 @@ struct TVRowButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, alignment: .leading)
             .lineLimit(2)
             .minimumScaleFactor(0.85)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .background(isFocused ? AnyShapeStyle(accent.primary) : AnyShapeStyle(selected ? Brand.panelLight : Brand.panel),
                         in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             .overlay(alignment: .leading) {
@@ -729,6 +731,11 @@ struct TVRowButtonStyle: ButtonStyle {
             .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
             .scaleEffect(isFocused ? TV.Focus.rowScale : (configuration.isPressed ? 0.98 : 1.0))
             .animation(.easeOut(duration: 0.12), value: isFocused)
+            .task(id: isFocused) {
+                guard isFocused, let onFocus else { return }
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if !Task.isCancelled { onFocus() }
+            }
     }
 }
 #endif
@@ -1192,14 +1199,14 @@ struct ListEmptyView: View {
 extension Font {
     static var tvSmall: Font {
         #if os(tvOS)
-        .system(size: 29)
+        .system(size: 24)
         #else
         .caption
         #endif
     }
     static var tvTiny: Font {
         #if os(tvOS)
-        .system(size: 28)
+        .system(size: 22)
         #else
         .caption2
         #endif

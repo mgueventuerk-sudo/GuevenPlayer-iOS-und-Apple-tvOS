@@ -18,7 +18,6 @@ struct LiveView: View {
     @State private var searchText = ""
     @State private var showFavoritesOnly = false
     @State private var specialFilter: TVLiveSpecialFilter = .none
-    @State private var showMosaic = false
     @State private var showSearch = false
     @State private var recordingChannel: Channel?
     /// Auswahl der Vorschau liegt in eigenem Objekt: Fokuswechsel sollen nicht die ganze Senderliste neu berechnen.
@@ -77,11 +76,6 @@ struct LiveView: View {
             }
         }
         .categoryLockGate(selectedCategoryID: $selectedCategoryID)
-        .fullScreenCover(isPresented: $showMosaic) {
-            MosaicView()
-                .environmentObject(store)
-                .environmentObject(player)
-        }
         .appSheet(item: $recordingChannel) { channel in
             RecordingScheduleView(channel: channel)
                 .environmentObject(store)
@@ -160,8 +154,6 @@ struct LiveView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 HStack {
-                    Button { showMosaic = true } label: { Image(systemName: "square.grid.2x2") }
-                        .accessibilityLabel("Live-Mosaik öffnen")
                     Button { Task { await store.refreshActiveAccount() } } label: { Image(systemName: "arrow.clockwise") }
                         .disabled(store.isImporting)
                 }
@@ -222,7 +214,7 @@ struct LiveView: View {
             .frame(maxWidth: .infinity)
             // Menü: Liste → Kategorien; ein zweites Menü verlässt über den Root-Handler den Bereich.
             .onExitCommand { resetFocus(in: liveScope) }
-            TVLivePreviewPanel(channels: filteredChannels, selection: selection, player: player, onMosaic: { showMosaic = true })
+            TVLivePreviewPanel(channels: filteredChannels, selection: selection, player: player)
                 .frame(width: 720)
                 .tvFocusSection()
         }
@@ -261,7 +253,7 @@ struct LiveView: View {
                 } label: {
                     Label("Alle Sender", systemImage: "list.bullet")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none))
+                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none, onFocus: { selectedCategoryID = nil; showFavoritesOnly = false; specialFilter = .none }))
                 .prefersDefaultFocus(selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none, in: liveScope)
                 Button {
                     showFavoritesOnly = true
@@ -270,7 +262,7 @@ struct LiveView: View {
                 } label: {
                     Label("Favoriten", systemImage: "heart.fill")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none))
+                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none, onFocus: { showFavoritesOnly = true; selectedCategoryID = nil; specialFilter = .none }))
                 .prefersDefaultFocus(showFavoritesOnly && specialFilter == .none, in: liveScope)
                 Button {
                     specialFilter = .recent
@@ -279,7 +271,7 @@ struct LiveView: View {
                 } label: {
                     Label("Zuletzt gesehen", systemImage: "clock")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent))
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent, onFocus: { specialFilter = .recent; showFavoritesOnly = false; selectedCategoryID = nil }))
                 .prefersDefaultFocus(specialFilter == .recent, in: liveScope)
                 Button {
                     specialFilter = .often
@@ -288,7 +280,7 @@ struct LiveView: View {
                 } label: {
                     Label("Oft gesehen", systemImage: "chart.bar")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often))
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often, onFocus: { specialFilter = .often; showFavoritesOnly = false; selectedCategoryID = nil }))
                 .prefersDefaultFocus(specialFilter == .often, in: liveScope)
                 ForEach(store.liveCategories) { category in
                     Button {
@@ -303,7 +295,7 @@ struct LiveView: View {
                             Spacer()
                         }
                     }
-                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id))
+                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id, onFocus: category.locked ? nil : { selectedCategoryID = category.id; showFavoritesOnly = false; specialFilter = .none }))
                 .prefersDefaultFocus(selectedCategoryID == category.id, in: liveScope)
                     .contextMenu { groupFavoriteButton(category) }
                 }
@@ -408,7 +400,6 @@ struct LiveView: View {
         let channels: [Channel]
         @ObservedObject var selection: LivePreviewSelection
         @ObservedObject var player: PlaybackManager
-        let onMosaic: () -> Void
         @EnvironmentObject private var store: AppStore
 
         var body: some View {
@@ -454,16 +445,18 @@ struct LiveView: View {
                     .foregroundStyle(.white)
                     .padding(16)
                 }
-                .frame(maxWidth: .infinity)
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(width: 720, height: 405)
                 .background(Color.black, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             }
             .buttonStyle(TVPreviewButtonStyle())
+            .layoutPriority(2)
             .accessibilityLabel("Live-Vorschau im Vollbild abspielen")
             .disabled(channel == nil || player.currentItem?.id != channel?.id)
 
             if let channel {
-                TVEpgPanel(channel: channel, onMosaic: onMosaic)
+                TVEpgPanel(channel: channel)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .clipped()
             } else {
                 Text("Wähle einen Sender – hier erscheinen die laufende Sendung und was danach kommt.")
                     .font(.callout)
@@ -478,13 +471,12 @@ struct LiveView: View {
     private struct TVEpgPanel: View {
         @EnvironmentObject private var store: AppStore
         let channel: Channel
-        let onMosaic: () -> Void
 
         var body: some View {
             let nowDate = Date()
             let programs = store.programs(for: channel)
             let current = programs.first(where: { $0.start <= nowDate && $0.end > nowDate })
-            let upcoming = Array(programs.filter { $0.start > nowDate }.prefix(5))
+            let upcoming = Array(programs.filter { $0.start > nowDate }.prefix(2))
             let variants = store.variants(for: channel).count
             let facts = [variants > 1 ? "\(variants) Quellen" : nil, channel.hasArchive ? "Archiv verfügbar" : nil].compactMap { $0 }.joined(separator: " · ")
             VStack(alignment: .leading, spacing: 8) {
@@ -497,7 +489,7 @@ struct LiveView: View {
                     ProgressBar(fraction: nowDate.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1))
                         .frame(height: 5)
                     if let text = current.description, !text.isEmpty {
-                        Text(text).font(.callout).foregroundStyle(.white.opacity(0.85)).lineLimit(3)
+                        Text(text).font(.callout).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
                     }
                 } else {
                     Text(epgGapText(loadFailed: false, short: true)).font(.callout).foregroundStyle(.white.opacity(0.85))
@@ -521,7 +513,6 @@ struct LiveView: View {
                         Label(channel.favorite ? "Entfernen" : "Favorit", systemImage: channel.favorite ? "heart.slash" : "heart")
                             .lineLimit(1)
                     }
-                    Button(action: onMosaic) { Label("Mosaik", systemImage: "square.grid.2x2").lineLimit(1) }
                 }
                 .buttonStyle(TVRowButtonStyle())
                 .padding(.top, 4)
@@ -1098,156 +1089,5 @@ struct CategoryUnlockView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
         }
         .presentationDetents([.height(360)])
-    }
-}
-
-
-struct MosaicView: View {
-    @EnvironmentObject private var store: AppStore
-    @EnvironmentObject private var player: PlaybackManager
-    @Environment(\.dismiss) private var dismiss
-    @State private var selectedIDs: [String] = []
-    @State private var audioChannelID: String?
-
-    private var candidates: [Channel] {
-        let favorites = store.visibleChannels.filter(\.favorite)
-        let rest = store.visibleChannels.filter { !$0.favorite }
-        return Array((favorites + rest).prefix(24))
-    }
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VStack(spacing: 10) {
-                HStack {
-                    Button { dismiss() } label: { Label("Zurück", systemImage: "chevron.left") }
-                    Spacer()
-                    Text("Live-Mosaik").font(.headline)
-                    Spacer()
-                    Text("\(selectedIDs.count) Sender").foregroundStyle(Color.dimText)
-                }
-                .padding(.horizontal)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(selectedIDs, id: \.self) { id in
-                        if let channel = store.visibleChannels.first(where: { $0.id == id }) {
-                            MosaicChannelTile(channel: channel,
-                                              channels: candidates,
-                                              isAudio: audioChannelID == channel.id,
-                                              selectChannel: { replacement in replace(id, with: replacement.id) },
-                                              toggleAudio: { audioChannelID = audioChannelID == channel.id ? nil : channel.id },
-                                              openFullscreen: { player.play(store.playbackItem(for: channel)); dismiss() })
-                        }
-                    }
-                }
-                .padding(.horizontal)
-            }
-        }
-        .onAppear {
-            if selectedIDs.isEmpty {
-                selectedIDs = Array(candidates.prefix(4).map(\.id))
-                audioChannelID = selectedIDs.first
-            }
-        }
-        #if os(tvOS)
-        .onExitCommand { dismiss() }
-        #endif
-    }
-
-    private func replace(_ oldID: String, with newID: String) {
-        guard let index = selectedIDs.firstIndex(of: oldID), !selectedIDs.contains(newID) else { return }
-        selectedIDs[index] = newID
-    }
-}
-
-struct MosaicChannelTile: View {
-    @EnvironmentObject private var store: AppStore
-    let channel: Channel
-    let channels: [Channel]
-    let isAudio: Bool
-    let selectChannel: (Channel) -> Void
-    let toggleAudio: () -> Void
-    let openFullscreen: () -> Void
-    @State private var tilePlayer: AVPlayer?
-    @State private var proxySession: String?
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            ZStack {
-                Color.black
-                if tilePlayer != nil {
-                    PlayerSurface(player: tilePlayer, gravity: .resizeAspectFill)
-                } else {
-                    VStack(spacing: 8) {
-                        LogoImage(urlString: channel.logoURL, size: 72)
-                        Text(isAudio ? "Lädt …" : "Ton wählen, um zu starten").font(.tvSmall).foregroundStyle(Color.dimText)
-                    }
-                }
-            }
-                .aspectRatio(16/9, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(isAudio ? Brand.yellow : .white.opacity(0.12), lineWidth: isAudio ? 3 : 1))
-            LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .allowsHitTesting(false)
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(channel.name).font(.tvSmall.weight(.bold)).lineLimit(1)
-                        BadgeRow(badges: channel.qualityBadges)
-                    }
-                    if let now = store.nowNext(for: channel).now {
-                        Text(now.title).font(.tvTiny).foregroundStyle(Color.dimText).lineLimit(1)
-                    }
-                }
-                Spacer()
-                Menu {
-                    ForEach(channels) { option in
-                        Button(option.name) { selectChannel(option) }
-                    }
-                } label: { Image(systemName: "rectangle.grid.1x2") }
-                    .accessibilityLabel("Sender für Mosaik-Kachel wählen")
-                Button(action: toggleAudio) {
-                    Image(systemName: isAudio ? "speaker.wave.2.fill" : "speaker.slash")
-                }
-                .accessibilityLabel(isAudio ? "Ton dieser Kachel stummschalten" : "Ton dieser Kachel aktivieren")
-                Button(action: openFullscreen) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right.rectangle")
-                }
-                .accessibilityLabel("Vollbild öffnen")
-            }
-            .padding(10)
-            .foregroundStyle(.white)
-        }
-        .task(id: "\(channel.id)-\(isAudio)") {
-            // Wie Android: nur eine Verbindung zum Anbieter. Nur die Kachel mit Ton spielt, die anderen zeigen Logo und Programm.
-            closeTile()
-            guard isAudio, let source = store.playbackURL(for: channel.streamURL, accountID: channel.accountID) else { return }
-            let headers = channel.headers.merging(source.headers) { current, _ in current }
-            var playURL: URL?
-            switch StreamPlan.candidates(for: source.url, isLive: true).first {
-            case .direct(let url)?: playURL = url
-            case .repackaged(let url)?:
-                if let opened = await LocalHLSProxy.shared.open(url: url, headers: headers) {
-                    proxySession = opened.id
-                    playURL = opened.playlist
-                }
-            case .vlc?, .ksplayer?, nil: break
-            }
-            guard let playURL, !Task.isCancelled else { closeTile(); return }
-            let options = (headers.isEmpty || proxySession != nil) ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
-            let item = AVPlayerItem(asset: AVURLAsset(url: playURL, options: options))
-            item.preferredForwardBufferDuration = 2
-            let avPlayer = AVPlayer(playerItem: item)
-            avPlayer.automaticallyWaitsToMinimizeStalling = true
-            avPlayer.play()
-            tilePlayer = avPlayer
-        }
-        .onDisappear { closeTile() }
-    }
-
-    private func closeTile() {
-        tilePlayer?.pause()
-        tilePlayer = nil
-        if let id = proxySession { LocalHLSProxy.shared.close(id); proxySession = nil }
     }
 }

@@ -237,14 +237,16 @@ Section("Sport & Online-Zusatzinfos") {
                 Toggle("Online-Zusatzinfos", isOn: $store.settings.onlineExtras)
                 Toggle("Sport-Programm aus dem Internet", isOn: $store.settings.sportGuide)
                 Toggle("TMDB-Infos", isOn: $store.settings.tmdbEnabled)
-                SecureField("TMDB API-Schlüssel", text: tmdbKeyBinding)
-                TextField("Trailer-Server (Invidious, https://…)", text: $store.settings.trailerInstanceURL)
-                    .autocorrectionDisabled()
+                HStack { SecureField("TMDB API-Schlüssel", text: tmdbKeyBinding); QRFieldButton(title: "TMDB API-Schlüssel", secret: true, text: tmdbKeyBinding) }
+                HStack {
+                    TextField("Trailer-Server (Invidious, https://…)", text: $store.settings.trailerInstanceURL).autocorrectionDisabled()
+                    QRFieldButton(title: "Trailer-Server", text: $store.settings.trailerInstanceURL)
+                }
                 Text("tvOS hat kein WebKit. Trailer laufen deshalb über einen Invidious-Server deiner Wahl (https) als MP4. Ohne Eintrag gibt es keinen Trailer-Knopf.")
                     .font(.tvSmall).foregroundStyle(.secondary)
-                SecureField("Bzzoiro-Schlüssel (TV-Sender je Spiel)", text: keyBinding("settings.bzzoiro.apiKey"))
-                SecureField("Sportmonks-Schlüssel (Spiele)", text: keyBinding("settings.sportmonks.apiKey"))
-                TextField("Sportmonks-Liga-Kennungen (z. B. 82, 8)", text: $sportmonksLeagues)
+                HStack { SecureField("Bzzoiro-Schlüssel (TV-Sender je Spiel)", text: keyBinding("settings.bzzoiro.apiKey")); QRFieldButton(title: "Bzzoiro-Schlüssel", secret: true, text: keyBinding("settings.bzzoiro.apiKey")) }
+                HStack { SecureField("Sportmonks-Schlüssel (Spiele)", text: keyBinding("settings.sportmonks.apiKey")); QRFieldButton(title: "Sportmonks-Schlüssel", secret: true, text: keyBinding("settings.sportmonks.apiKey")) }
+                HStack { TextField("Sportmonks-Liga-Kennungen (z. B. 82, 8)", text: $sportmonksLeagues); QRFieldButton(title: "Liga-Kennungen", text: $sportmonksLeagues) }
                 NavigationLink("Ligen wählen") { SportLeagueSelectionView() }
                 Button("Sport jetzt aktualisieren") { Task { await store.refreshSportIfNeeded(force: true) } }
                     .disabled(!store.settings.onlineExtras)
