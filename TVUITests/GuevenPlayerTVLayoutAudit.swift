@@ -121,8 +121,8 @@ final class GuevenPlayerTVLayoutAudit: XCTestCase {
 
     @MainActor
     func testScenarios() {
-        scenario("Serien-Favoriten-leer", env: ["UITEST_INITIAL_TAB": "Serien"], keys: [.down, .left, .down, .select])
-        scenario("Live-Zuletzt-leer", env: ["UITEST_INITIAL_TAB": "Live-TV"], keys: [.down, .left, .down, .down, .select])
+        scenario("Serien-Favoriten-leer", env: ["UITEST_INITIAL_TAB": "Serien"], keys: [.down, .select])
+        scenario("Live-Zuletzt-leer", env: ["UITEST_INITIAL_TAB": "Live-TV"], keys: [.down, .down, .select])
         scenario("Live-Suche", env: ["UITEST_INITIAL_TAB": "Live-TV"], keys: [.down, .right, .up, .select])
         for page in ["accounts", "playback", "content", "sport", "security", "look", "system"] {
             scenario("Einstellungen-\(page)", env: ["UITEST_INITIAL_TAB": "Mehr", "UITEST_SETTINGS_PAGE": page], keys: [.down, .select, .down, .down, .down])
