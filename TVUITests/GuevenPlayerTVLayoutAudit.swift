@@ -8,52 +8,11 @@ final class GuevenPlayerTVLayoutAudit: XCTestCase {
     private let outputDir = "/tmp/guevenshots"
     private var report: [String] = []
 
-    private struct Leaf { let type: String; let label: String; let frame: CGRect }
-
-    private func collect(_ s: XCUIElementSnapshot, into out: inout [Leaf]) {
-        let kids = s.children
-        let interesting: [XCUIElement.ElementType] = [.staticText, .button, .image, .textField, .searchField, .switch, .cell]
-        if kids.isEmpty, interesting.contains(s.elementType), s.frame.width > 1, s.frame.height > 1 {
-            let label = s.label.isEmpty ? s.title : s.label
-            out.append(Leaf(type: "\(s.elementType.rawValue)", label: label, frame: s.frame))
-        }
-        for k in kids { collect(k, into: &out) }
-    }
-
     @MainActor
     private func audit(_ app: XCUIApplication, step: String) {
-        guard let snap = try? app.snapshot() else { report.append("[\(step)] Snapshot fehlgeschlagen"); return }
-        let screen = snap.frame
-        var leaves: [Leaf] = []
-        collect(snap, into: &leaves)
-        var findings: [String] = []
-        // Overscan-Rand: sichtbare Elemente dürfen nicht in die 60-pt-Seitenränder ragen (Scroll-Inhalt außerhalb des Bilds ignoriert).
-        let margin: CGFloat = 60
-        for l in leaves where !l.label.isEmpty {
-            let visibleX = l.frame.maxX > screen.minX && l.frame.minX < screen.maxX
-            let visibleY = l.frame.maxY > screen.minY && l.frame.minY < screen.maxY
-            guard visibleX, visibleY else { continue }
-            if l.frame.minX < screen.minX + margin - 1 || l.frame.maxX > screen.maxX - margin + 1 {
-                findings.append("RANDBAND    \"\(l.label.prefix(40))\" \(l.frame.integral)")
-            }
-        }
-        // Texte gegeneinander (nur beschriftete Blätter; Bild-/Hintergrundflächen ausgenommen)
-        let texts = leaves.filter { !$0.label.isEmpty && ($0.type == "\(XCUIElement.ElementType.staticText.rawValue)" || $0.type == "\(XCUIElement.ElementType.button.rawValue)") }
-        for i in 0..<texts.count {
-            for j in (i + 1)..<texts.count {
-                let a = texts[i], b = texts[j]
-                // Suchleiste liegt bewusst mit Material-Hintergrund über scrollendem Inhalt (verdeckt, kein sichtbarer Konflikt).
-                if a.label.hasSuffix("suchen") || b.label.hasSuffix("suchen") { continue }
-                let inter = a.frame.intersection(b.frame)
-                if inter.isNull || inter.isEmpty { continue }
-                let smaller = min(a.frame.width * a.frame.height, b.frame.width * b.frame.height)
-                if smaller > 0, inter.width * inter.height / smaller > 0.12, inter.width > 6, inter.height > 6 {
-                    findings.append("ÜBERLAPPT   \"\(a.label.prefix(30))\" \(a.frame.integral)  ×  \"\(b.label.prefix(30))\" \(b.frame.integral)")
-                }
-            }
-        }
-        report.append("== \(step): \(leaves.count) Elemente, \(findings.count) Befunde")
-        report.append(contentsOf: findings.prefix(40).map { "   " + $0 })
+        guard let result = LayoutAuditKit.measure(app) else { report.append("[\(step)] Snapshot fehlgeschlagen"); return }
+        report.append("== \(step): \(result.elements) Elemente, \(result.findings.count) Befunde")
+        report.append(contentsOf: result.findings.prefix(40).map { "   " + $0 })
     }
 
     @MainActor
