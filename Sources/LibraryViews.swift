@@ -474,10 +474,7 @@ struct MovieDetailView: View {
                     }
                     .font(.subheadline)
                     .foregroundStyle(Color.dimText)
-                    Text(currentMovie.plot?.isEmpty == false ? currentMovie.plot! : "Keine Beschreibung verfügbar.")
-                        .font(.body)
-                        .foregroundStyle(Color.dimText)
-                        .lineLimit(8)
+                    ExpandableText(text: currentMovie.plot?.isEmpty == false ? currentMovie.plot! : "Keine Beschreibung verfügbar.")
                 }
                 .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1000 : .infinity, alignment: .leading)
                 .padding(.horizontal)
@@ -530,13 +527,6 @@ struct MovieDetailView: View {
                     }
                     .padding(.horizontal)
                 }
-                if let plot = currentMovie.plot, !plot.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Handlung").font(.title3.weight(.bold))
-                        Text(plot).foregroundStyle(Color.dimText)
-                    }
-                    .padding(.horizontal)
-                }
                 CastRow(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false)
                     .padding(.horizontal)
                     .padding(.bottom, 40)
@@ -545,10 +535,12 @@ struct MovieDetailView: View {
         .background {
             ZStack {
                 Brand.background
-                PosterImage(urlString: currentMovie.backdropURL ?? currentMovie.posterURL, aspect: 16 / 9, corner: 0)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .opacity(0.85)
+                if let art = currentMovie.backdropURL ?? currentMovie.posterURL, !art.isEmpty {
+                    PosterImage(urlString: art, aspect: 16 / 9, corner: 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .opacity(0.85)
+                }
                 LinearGradient(colors: [.black.opacity(0.1), Brand.background.opacity(0.92)], startPoint: .top, endPoint: .bottom)
             }
             .ignoresSafeArea()
@@ -988,10 +980,12 @@ struct SeriesDetailView: View {
         .background {
             ZStack {
                 Brand.background
-                PosterImage(urlString: currentSeries.backdropURL ?? currentSeries.posterURL, aspect: 16 / 9, corner: 0)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .opacity(0.85)
+                if let art = currentSeries.backdropURL ?? currentSeries.posterURL, !art.isEmpty {
+                    PosterImage(urlString: art, aspect: 16 / 9, corner: 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .opacity(0.85)
+                }
                 LinearGradient(colors: [.black.opacity(0.1), Brand.background.opacity(0.94)], startPoint: .top, endPoint: .bottom)
             }
             .ignoresSafeArea()
@@ -1031,7 +1025,7 @@ struct SeriesDetailView: View {
             }
             .font(.subheadline).foregroundStyle(Color.dimText)
             if let plot = currentSeries.plot, !plot.isEmpty {
-                Text(plot).font(.body).foregroundStyle(Color.dimText).lineLimit(6)
+                ExpandableText(text: plot)
             }
         }
         .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1000 : .infinity, alignment: .leading)
@@ -1049,8 +1043,13 @@ struct SeriesDetailView: View {
                 HStack {
                     ForEach(seasons, id: \.self) { season in
                         Button("Staffel \(season)") { selectedSeason = season }
+                            #if os(tvOS)
+                            .buttonStyle(TVRowButtonStyle(selected: (selectedSeason ?? seasons.first) == season))
+                            .fixedSize()
+                            #else
                             .buttonStyle(.bordered)
                             .tint((selectedSeason ?? seasons.first) == season ? accent.primary : .gray)
+                            #endif
                     }
                 }
                 .padding(.horizontal)

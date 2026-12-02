@@ -1388,3 +1388,31 @@ struct SkeletonRows: View {
         .accessibilityLabel("Wird geladen")
     }
 }
+
+
+/// Beschreibung: eingeklappt 3 Zeilen, „Mehr lesen“ klappt sie auf (verdeckt den Bildschirm nicht mehr).
+struct ExpandableText: View {
+    let text: String
+    var collapsedLines = 3
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(text)
+                .font(.body)
+                .foregroundStyle(Color.dimText)
+                .lineLimit(expanded ? nil : collapsedLines)
+            if text.count > 160 {
+                Button { withAnimation(.easeOut(duration: 0.2)) { expanded.toggle() } } label: {
+                    Label(expanded ? "Weniger" : "Mehr lesen", systemImage: expanded ? "chevron.up" : "chevron.down")
+                }
+                #if os(tvOS)
+                .buttonStyle(TVRowButtonStyle())
+                .fixedSize()
+                #else
+                .buttonStyle(.bordered)
+                #endif
+            }
+        }
+    }
+}
