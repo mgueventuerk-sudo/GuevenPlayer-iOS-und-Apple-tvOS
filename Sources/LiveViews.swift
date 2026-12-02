@@ -253,7 +253,7 @@ struct LiveView: View {
                 } label: {
                     Label("Alle Sender", systemImage: "list.bullet")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none))
+                .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none, onFocus: { selectedCategoryID = nil; showFavoritesOnly = false; specialFilter = .none }))
                 .prefersDefaultFocus(selectedCategoryID == nil && !showFavoritesOnly && specialFilter == .none, in: liveScope)
                 Button {
                     showFavoritesOnly = true
@@ -262,7 +262,7 @@ struct LiveView: View {
                 } label: {
                     Label("Favoriten", systemImage: "heart.fill")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none))
+                .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none, onFocus: { showFavoritesOnly = true; selectedCategoryID = nil; specialFilter = .none }))
                 .prefersDefaultFocus(showFavoritesOnly && specialFilter == .none, in: liveScope)
                 Button {
                     specialFilter = .recent
@@ -271,7 +271,7 @@ struct LiveView: View {
                 } label: {
                     Label("Zuletzt gesehen", systemImage: "clock")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent))
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .recent, onFocus: { specialFilter = .recent; showFavoritesOnly = false; selectedCategoryID = nil }))
                 .prefersDefaultFocus(specialFilter == .recent, in: liveScope)
                 Button {
                     specialFilter = .often
@@ -280,7 +280,7 @@ struct LiveView: View {
                 } label: {
                     Label("Oft gesehen", systemImage: "chart.bar")
                 }
-                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often))
+                .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often, onFocus: { specialFilter = .often; showFavoritesOnly = false; selectedCategoryID = nil }))
                 .prefersDefaultFocus(specialFilter == .often, in: liveScope)
                 ForEach(store.liveCategories) { category in
                     Button {
@@ -295,7 +295,7 @@ struct LiveView: View {
                             Spacer()
                         }
                     }
-                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id))
+                    .buttonStyle(TVRowButtonStyle(selected: selectedCategoryID == category.id, onFocus: category.locked ? nil : { selectedCategoryID = category.id; showFavoritesOnly = false; specialFilter = .none }))
                 .prefersDefaultFocus(selectedCategoryID == category.id, in: liveScope)
                     .contextMenu { groupFavoriteButton(category) }
                 }

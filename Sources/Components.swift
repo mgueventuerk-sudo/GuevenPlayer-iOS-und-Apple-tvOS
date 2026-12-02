@@ -710,6 +710,8 @@ struct TVRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accentPalette) private var accent
     var selected = false
+    /// Gruppenlisten: Fokus (kurz verweilt) öffnet die Gruppe, ohne OK.
+    var onFocus: (() -> Void)? = nil
 
     /// Studio: feste Flächen; Fokus = gelbe Zeile mit dunkler Schrift, Auswahl = hellere Fläche mit gelber Leiste links.
     func makeBody(configuration: Configuration) -> some View {
@@ -729,6 +731,11 @@ struct TVRowButtonStyle: ButtonStyle {
             .foregroundStyle(isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : .white)
             .scaleEffect(isFocused ? TV.Focus.rowScale : (configuration.isPressed ? 0.98 : 1.0))
             .animation(.easeOut(duration: 0.12), value: isFocused)
+            .task(id: isFocused) {
+                guard isFocused, let onFocus else { return }
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if !Task.isCancelled { onFocus() }
+            }
     }
 }
 #endif
