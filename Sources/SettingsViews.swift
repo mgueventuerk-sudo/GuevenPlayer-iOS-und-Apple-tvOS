@@ -368,8 +368,8 @@ struct PINSetupView: View {
     var body: some View {
         NavigationStack {
             Form {
-                SecureField("Neue PIN", text: $pin).keyboardType(.numberPad)
-                SecureField("PIN wiederholen", text: $repeatPIN).keyboardType(.numberPad)
+                HStack { SecureField("Neue PIN", text: $pin).keyboardType(.numberPad); QRFieldButton(title: "Neue PIN", secret: true, text: $pin) }
+                HStack { SecureField("PIN wiederholen", text: $repeatPIN).keyboardType(.numberPad); QRFieldButton(title: "PIN wiederholen", secret: true, text: $repeatPIN) }
                 if error { Text("PINs stimmen nicht überein oder sind kürzer als 6 Ziffern").foregroundStyle(Brand.errorText) }
                 Text("Die PIN wird als PBKDF2-HMAC-SHA256 mit 100.000 Runden gespeichert.")
                     .font(.tvSmall)
@@ -403,7 +403,7 @@ struct BackupExportView: View {
     var body: some View {
         NavigationStack {
             Form {
-                SecureField("Sicherungs-Kennwort", text: $password)
+                HStack { SecureField("Sicherungs-Kennwort", text: $password); QRFieldButton(title: "Sicherungs-Kennwort", secret: true, text: $password) }
                 Text("Mindestens 10 Zeichen; ideal ist ein langes, eindeutiges Kennwort.")
                     .font(.tvSmall).foregroundStyle(.secondary)
                 Text("Die Datei wird mit PBKDF2 und AES-256-GCM verschlüsselt.")
@@ -442,7 +442,7 @@ struct BackupImportView: View {
     var body: some View {
         NavigationStack {
             Form {
-                SecureField("Sicherungs-Kennwort", text: $password)
+                HStack { SecureField("Sicherungs-Kennwort", text: $password); QRFieldButton(title: "Sicherungs-Kennwort", secret: true, text: $password) }
                 Button("Datei wählen") { showPicker = true }.disabled(password.count < 10)
                 if password.count < 10 { Text("Das Kennwort der Sicherung eingeben (mindestens 10 Zeichen), dann die Datei wählen.").font(.tvSmall).foregroundStyle(.secondary) }
                 if let errorMessage { Text(errorMessage).foregroundStyle(Brand.errorText) }
