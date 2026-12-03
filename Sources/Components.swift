@@ -519,15 +519,29 @@ struct SectionHeader: View {
 struct AccountSwitcher: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accentPalette) private var accent
+    private var showsAll: Bool { store.settings.showAllAccounts }
     var body: some View {
         Menu {
+            // Wie Android: „Alle Zugänge“ steht im Wechsler selbst (nicht nur in den Einstellungen), sobald es mehrere Zugänge gibt.
+            if showsAll || store.accounts.count > 1 {
+                Button {
+                    store.settings.showAllAccounts = true
+                    store.save([.settings])
+                } label: {
+                    HStack {
+                        Text("Alle Zugänge")
+                        if showsAll { Image(systemName: "checkmark") }
+                    }
+                }
+            }
             ForEach(store.accounts) { account in
                 Button {
+                    store.settings.showAllAccounts = false
                     store.switchAccount(account)
                 } label: {
                     HStack {
                         Text(account.name)
-                        if account.id == store.activeAccount?.id { Image(systemName: "checkmark") }
+                        if !showsAll, account.id == store.activeAccount?.id { Image(systemName: "checkmark") }
                     }
                 }
             }
@@ -536,16 +550,22 @@ struct AccountSwitcher: View {
                 Circle()
                     .fill(accent.primary)
                     .frame(width: 36, height: 36)
-                    .overlay(Text(String(store.activeAccount?.name.prefix(1).uppercased() ?? "G"))
-                        .font(.headline.weight(.bold)).foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.07)))
+                    .overlay {
+                        if showsAll {
+                            Image(systemName: "person.2.fill").font(.subheadline.weight(.bold)).foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.07))
+                        } else {
+                            Text(String(store.activeAccount?.name.prefix(1).uppercased() ?? "G"))
+                                .font(.headline.weight(.bold)).foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.07))
+                        }
+                    }
                 #if os(tvOS)
-                Text(store.activeAccount?.name ?? "Zugang")
+                Text(showsAll ? "Alle Zugänge" : (store.activeAccount?.name ?? "Zugang"))
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .frame(maxWidth: 220)
                 #endif
-                if let account = store.activeAccount, let active = account.activeConnections, let max = account.maxConnections {
+                if !showsAll, let account = store.activeAccount, let active = account.activeConnections, let max = account.maxConnections {
                     Text("\(active)/\(max)")
                         .font(.tvSmall.weight(.bold))
                         .foregroundStyle(.white)
