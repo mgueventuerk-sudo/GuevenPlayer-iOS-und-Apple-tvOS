@@ -88,4 +88,34 @@ final class SportMatchingTests: XCTestCase {
         XCTAssertEqual(r.map(\.channel.id), ["s", "z"])
         XCTAssertEqual(r.map(\.score), [85, 80])
     }
+
+    // Länder: Spiel der Süper Lig → türkische Sender zuerst; Land steht im Rohnamen, nicht im sauberen Namen.
+    func testTurkishLeagueCountryAndClubs() {
+        var e = event("Galatasaray", "Beşiktaş")
+        XCTAssertEqual(SportMatching.eventCountry(e), "tr")
+        e = event("Borussia Dortmund", "Bayern Munich")
+        XCTAssertNil(SportMatching.eventCountry(e))
+        e.leagueKey = "espn:soccer/ger.1"
+        XCTAssertEqual(SportMatching.eventCountry(e), "de")
+        e.leagueKey = "espn:soccer/uefa.champions"
+        XCTAssertNil(SportMatching.eventCountry(e))
+    }
+
+    func testCountryRankPrefersTurkishChannelsForTurkishGame() {
+        var e = event("Galatasaray", "Fenerbahce")
+        e.leagueKey = "espn:soccer/tur.1"
+        func ch(_ id: String, raw: String, clean: String) -> Channel {
+            Channel(id: id, accountID: UUID(), name: clean, originalName: raw, logoURL: nil, streamURL: "http://x/\(id)", categoryID: "1", epgKey: "")
+        }
+        XCTAssertEqual(SportMatching.countryRank(event: e, channel: ch("a", raw: "TR| BEIN SPORTS 1 FHD", clean: "beIN SPORTS 1")), 0)
+        XCTAssertEqual(SportMatching.countryRank(event: e, channel: ch("b", raw: "DE| SKY SPORT 1 HD", clean: "Sky Sport 1")), 2)
+        XCTAssertEqual(SportMatching.countryRank(event: e, channel: ch("c", raw: "beIN SPORTS 3", clean: "beIN SPORTS 3")), 1)
+    }
+
+    func testStationFilterUsesRawNameCountry() {
+        let tr = Channel(id: "t", accountID: UUID(), name: "beIN SPORTS 2", originalName: "TR| BEIN SPORTS 2 FHD", logoURL: nil, streamURL: "http://x/t", categoryID: "1", epgKey: "")
+        let de = Channel(id: "d", accountID: UUID(), name: "beIN SPORTS 2", originalName: "DE| BEIN SPORTS 2 HD", logoURL: nil, streamURL: "http://x/d", categoryID: "1", epgKey: "")
+        let found = SportMatching.stationChannels("TR| beIN SPORTS 2", in: [tr, de])
+        XCTAssertEqual(found.map(\.id), ["t"])
+    }
 }

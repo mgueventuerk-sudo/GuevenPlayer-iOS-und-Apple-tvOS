@@ -196,7 +196,37 @@ enum SportMatching {
             if n == exact { byExact.append(c) } else if n == loose { byLoose.append(c) }
         }
         let rows = byExact.isEmpty ? byLoose : byExact
-        return rows.filter { StationNames.sameCountry(station: station, channel: $0.name) }
+        // Land steht im Rohnamen („TR| BEIN SPORTS 2 FHD“); der saubere Anzeigename trägt es nicht mehr.
+        return rows.filter { StationNames.sameCountry(station: station, channel: $0.rawName) }
+    }
+
+    /// Land des Wettbewerbs aus dem Schlüssel der Quelle („espn:soccer/tur.1“ → tr); Europapokal/WM/UFC haben keins.
+    private static let leagueCountries: [String: String] = [
+        "ger": "de", "tur": "tr", "eng": "uk", "sco": "uk", "esp": "es", "ita": "it", "fra": "fr", "ned": "nl",
+        "aut": "at", "sui": "ch", "por": "pt", "bel": "be", "gre": "gr", "usa": "us",
+    ]
+    /// Große türkische Vereine: Spiele zweier davon sind türkische Liga/Pokal, auch ohne Ligaschlüssel.
+    private static let turkishClubs: Set<String> = ["galatasaray", "fenerbahce", "besiktas", "trabzonspor", "basaksehir", "konyaspor", "antalyaspor", "alanyaspor", "sivasspor", "kasimpasa", "rizespor", "gaziantep", "samsunspor", "eyupspor", "kayserispor", "hatayspor"]
+
+    static func eventCountry(_ event: SportEvent) -> String? {
+        if let key = event.leagueKey, let slash = key.lastIndex(of: "/") {
+            let slug = key[key.index(after: slash)...]
+            if let code = slug.split(separator: ".").first.map(String.init), let country = leagueCountries[code] { return country }
+        }
+        let teams = [event.homeTeam, event.awayTeam].map { Set(SearchText.words($0)) }
+        if teams.count == 2, teams.allSatisfy({ !$0.isDisjoint(with: turkishClubs) }) { return "tr" }
+        return nil
+    }
+
+    static func channelCountry(_ channel: Channel) -> String? {
+        GuideNames.countryOfName(channel.rawName) ?? CountryDetector.detect(channel.rawName).map(GuideNames.canonicalCountry)
+    }
+
+    /// 0 = Sender des Wettbewerbs-Landes, 1 = ohne Länderangabe, 2 = anderes Land; ohne Land des Spiels immer 0.
+    static func countryRank(event: SportEvent, channel: Channel) -> Int {
+        guard let wanted = eventCountry(event) else { return 0 }
+        guard let actual = channelCountry(channel) else { return 1 }
+        return actual == wanted ? 0 : 2
     }
 
     /// Alle Funde eines Spiels, bester Score je Kanal zuerst. Im Zweifel keine Zuordnung.
@@ -225,7 +255,7 @@ enum SportMatching {
     /// sichtbar, aber als „widerspricht den Senderechten“. Handzuordnungen bleiben unangetastet.
     static func rightsChecked(_ event: SportEvent, _ channel: Channel, _ score: Int) -> Int {
         if score >= 105 || score == SportScore.manual || score < MatchSource.displayMin { return score }
-        let verdict = SportRights.verdict(event: event, channelName: channel.name, country: GuideNames.countryOfName(channel.name))
+        let verdict = SportRights.verdict(event: event, channelName: channel.name, country: channelCountry(channel))
         return verdict == .conflict ? MatchSource.rightsConflict : score
     }
 }

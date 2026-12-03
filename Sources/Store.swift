@@ -2153,8 +2153,13 @@ final class AppStore: ObservableObject {
             }
             return entry
         }
+        // Türkisches Spiel → türkische Sender zuerst (Land des Wettbewerbs), dann nach Sicherheit.
         return scored.filter { $0.score >= MatchSource.displayMin }
-            .sorted { $0.score > $1.score }
+            .sorted {
+                let a = SportMatching.countryRank(event: event, channel: $0.channel)
+                let b = SportMatching.countryRank(event: event, channel: $1.channel)
+                return a != b ? a < b : $0.score > $1.score
+            }
             .map { ($0.channel, MatchSource.of(score: $0.score)) }
     }
 
