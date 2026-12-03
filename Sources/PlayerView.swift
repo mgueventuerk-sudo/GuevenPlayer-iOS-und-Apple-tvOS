@@ -203,6 +203,18 @@ struct PlayerView: View {
             Button("Erneut versuchen") {
                 if let item = manager.currentItem { manager.play(item) }
             }
+            if manager.sourceLabels.count > 1 {
+                Button("Andere Quelle") {
+                    manager.errorMessage = nil
+                    manager.selectVariant((manager.activeVariant + 1) % manager.sourceLabels.count)
+                }
+            }
+            if manager.currentItem?.isLive == true {
+                Button("Anderer Sender") {
+                    manager.errorMessage = nil
+                    showQuickZap = true
+                }
+            }
         } message: {
             Text(manager.errorMessage ?? "")
         }
