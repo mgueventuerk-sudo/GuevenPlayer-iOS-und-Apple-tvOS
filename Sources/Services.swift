@@ -496,8 +496,8 @@ final class XtreamService: @unchecked Sendable {
                     accountID: account.id,
                     name: cleanedName.name,
                     originalName: cleanedName.original,
-                    posterURL: nonEmpty(stringValue(row["cover"])),
-                    backdropURL: nonEmpty(stringValue(row["backdrop_path"])),
+                    posterURL: imageValue(row["cover"]),
+                    backdropURL: imageValue(row["backdrop_path"]),
                     rating: doubleValue(row["rating"]),
                     year: yearValue(row),
                     plot: nonEmpty(stringValue(row["plot"])),
@@ -548,8 +548,8 @@ final class XtreamService: @unchecked Sendable {
         let info = object["info"] as? [String: Any] ?? object
         var copy = movie
         if let plot = nonEmpty(stringValue(info["plot"])) { copy.plot = plot }
-        if let backdrop = nonEmpty(stringValue(info["backdrop_path"])) { copy.backdropURL = backdrop }
-        if let poster = nonEmpty(stringValue(info["movie_image"])) ?? nonEmpty(stringValue(info["cover"])) { copy.posterURL = poster }
+        if let backdrop = imageValue(info["backdrop_path"]) { copy.backdropURL = backdrop }
+        if let poster = imageValue(info["movie_image"]) ?? imageValue(info["cover"]) { copy.posterURL = poster }
         if let rating = doubleValue(info["rating"]) { copy.rating = rating }
         if let duration = intValue(info["duration_secs"]) { copy.durationSec = duration }
         if copy.year == nil { copy.year = yearValue(info) }
@@ -704,6 +704,20 @@ final class XtreamService: @unchecked Sendable {
     private func nonEmpty(_ value: String?) -> String? {
         guard let value, !value.isEmpty, value != "null" else { return nil }
         return value
+    }
+
+    /// Bild-URL aus einem Feld: Xtream liefert `backdrop_path` oft als Liste ["https://…"], nicht als Text.
+    private func imageValue(_ value: Any?) -> String? {
+        if let list = value as? [Any] { return list.lazy.compactMap { ImageURL.clean($0 as? String) }.first }
+        return ImageURL.clean(value as? String)
+    }
+}
+
+enum ImageURL {
+    /// Erste http(s)-Adresse im Text (auch aus einer als Text gespeicherten Liste); sonst nil.
+    static func clean(_ raw: String?) -> String? {
+        guard let raw, let r = raw.range(of: #"https?://[^\s"'\\)]+"#, options: .regularExpression) else { return nil }
+        return String(raw[r])
     }
 }
 

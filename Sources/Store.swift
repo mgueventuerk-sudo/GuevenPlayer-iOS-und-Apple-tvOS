@@ -1429,6 +1429,9 @@ final class AppStore: ObservableObject {
               let index = self.series.firstIndex(where: { $0.id == series.id }),
               let metadata = try? await tmdb.searchSeries(title: searchableTitle(series.name), year: series.year, apiKey: apiKey) else { return }
         var enriched = series
+        // Alte Einträge können eine unbrauchbare Liste als Text enthalten – dann gilt das Bild als fehlend.
+        enriched.posterURL = ImageURL.clean(enriched.posterURL)
+        enriched.backdropURL = ImageURL.clean(enriched.backdropURL)
         if enriched.posterURL == nil { enriched.posterURL = metadata.posterURL }
         if enriched.backdropURL == nil { enriched.backdropURL = metadata.backdropURL }
         if enriched.plot == nil { enriched.plot = metadata.overview }

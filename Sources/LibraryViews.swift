@@ -1004,7 +1004,7 @@ struct SeriesDetailView: View {
         .background {
             ZStack {
                 Brand.background
-                if let art = currentSeries.backdropURL ?? currentSeries.posterURL, !art.isEmpty {
+                if let art = ImageURL.clean(currentSeries.backdropURL) ?? ImageURL.clean(currentSeries.posterURL) {
                     PosterImage(urlString: art, aspect: 16 / 9, corner: 0)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
