@@ -62,9 +62,34 @@ struct MediaCategory: Identifiable, Codable, Hashable, Sendable {
 }
 
 extension MediaCategory {
-    /// Favorit-Gruppen oben; darin und darunter erst die eigene Reihenfolge, dann alphabetisch.
+    /// Reihenfolge der Länder: Deutschsprachige zuerst, dann Türkei, übrige Länder A–Z, Gruppen ohne Land zuletzt.
+    private static let countryPriority = ["DE": 0, "AT": 1, "CH": 2, "TR": 3]
+
+    /// Feste Reihenfolge statt reiner A–Z: erst nach Land, innerhalb eines Landes nach Rubrik
+    /// (Neuheiten, Vollprogramm, Nachrichten, Sport, Kinder … Erwachsene zuletzt), dann nach Name.
+    private static func smartSorted(_ rows: [MediaCategory]) -> [MediaCategory] {
+        struct Key { let bucket: Int; let country: String; let topic: Int; let name: String; let id: String }
+        let keyed = rows.map { row -> (key: Key, row: MediaCategory) in
+            let info = CategoryTopics.classify(row.type.rawValue, row.name)
+            let bucket: Int
+            if let country = info.country { bucket = countryPriority[country] ?? 10 } else { bucket = 20 }
+            let label = info.country.map { CountryDetector.info($0).label } ?? ""
+            let name = row.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            return (Key(bucket: bucket, country: label.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil),
+                        topic: CategoryTopics.displayRank(info.topic), name: name, id: row.id), row)
+        }
+        return keyed.sorted { a, b in
+            if a.key.bucket != b.key.bucket { return a.key.bucket < b.key.bucket }
+            if a.key.country != b.key.country { return a.key.country < b.key.country }
+            if a.key.topic != b.key.topic { return a.key.topic < b.key.topic }
+            if a.key.name != b.key.name { return a.key.name < b.key.name }
+            return a.key.id < b.key.id
+        }.map(\.row)
+    }
+
+    /// Favorit-Gruppen oben; darin und darunter erst die eigene Reihenfolge, dann die feste Land/Rubrik-Reihenfolge.
     static func displaySorted(_ rows: [MediaCategory]) -> [MediaCategory] {
-        let byName = rows.sortedByFoldedName(\.name)
+        let byName = smartSorted(rows)
         func arranged(_ group: [MediaCategory]) -> [MediaCategory] {
             let custom = group.filter { $0.order != nil }.sorted { ($0.order ?? 0) < ($1.order ?? 0) }
             return custom + group.filter { $0.order == nil }
