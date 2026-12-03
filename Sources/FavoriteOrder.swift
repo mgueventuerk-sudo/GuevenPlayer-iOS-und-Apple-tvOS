@@ -23,30 +23,45 @@ enum FavoriteOrder {
 
 struct FavoriteOrderView: View {
     @EnvironmentObject private var store: AppStore
-    @State private var ids: [String] = []
+    @State private var type: ContentType = .live
+    @State private var items: [(id: String, name: String)] = []
 
-    private var channels: [Channel] { store.orderedFavorites(store.channels.filter(\.favorite)) }
+    /// Aktuelle Favoriten der Sparte in gespeicherter Reihenfolge (neue oben).
+    private func current() -> [(id: String, name: String)] {
+        switch type {
+        case .live: return store.orderedFavorites(store.channels.filter(\.favorite)).map { ($0.id, $0.name) }
+        case .movie: return store.orderedFavorites(store.movies.filter(\.favorite)).map { ($0.id, $0.name) }
+        case .series: return store.orderedFavorites(store.series.filter(\.favorite)).map { ($0.id, $0.name) }
+        }
+    }
 
     var body: some View {
         List {
-            if ids.isEmpty {
-                Text("Noch keine Favoriten-Sender.").foregroundStyle(.secondary)
+            Picker("Sparte", selection: $type) {
+                ForEach(ContentType.allCases) { Text($0.title).tag($0) }
             }
-            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+            .pickerStyle(.segmented)
+            if items.isEmpty {
+                Text("Noch keine Favoriten.").foregroundStyle(.secondary)
+            }
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 HStack {
-                    Text(store.channels.first { $0.id == id }?.name ?? id).lineLimit(1)
+                    Text(item.name).lineLimit(1)
                     Spacer()
                     Button { change(index, -1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0)
-                    Button { change(index, 1) } label: { Image(systemName: "chevron.down") }.disabled(index == ids.count - 1)
+                    Button { change(index, 1) } label: { Image(systemName: "chevron.down") }.disabled(index == items.count - 1)
                 }
             }
         }
         .navigationTitle("Favoriten ordnen")
-        .onAppear { ids = channels.map(\.id) }
+        .onAppear { items = current() }
+        .onChange(of: type) { _, _ in items = current() }
     }
 
     private func change(_ index: Int, _ delta: Int) {
-        ids = FavoriteOrder.move(ids, from: index, by: delta)
-        store.saveFavoriteOrder(ids)
+        let ids = FavoriteOrder.move(items.map(\.id), from: index, by: delta)
+        let names = Dictionary(items.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        items = ids.map { ($0, names[$0] ?? $0) }
+        store.saveFavoriteOrder(ids, type: type)
     }
 }

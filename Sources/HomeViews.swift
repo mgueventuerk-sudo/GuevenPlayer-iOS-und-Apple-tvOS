@@ -337,11 +337,11 @@ struct HomeView: View {
     }
 
     private var favoriteMovies: [Movie] {
-        store.visibleMovies.filter(\.favorite)
+        store.orderedFavorites(store.visibleMovies.filter(\.favorite))
     }
 
     private var favoriteSeries: [Series] {
-        store.visibleSeries.filter(\.favorite)
+        store.orderedFavorites(store.visibleSeries.filter(\.favorite))
     }
 
     private func channelsRow(_ rows: [Channel]) -> some View {

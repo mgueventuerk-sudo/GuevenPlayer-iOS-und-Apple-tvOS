@@ -1884,18 +1884,38 @@ final class AppStore: ObservableObject {
         categoryIndex[id]?.name ?? ""
     }
 
-    /// Eigene Reihenfolge der Favoriten (IDs, oben zuerst); neue Favoriten stehen oben.
+    /// Eigene Reihenfolge der Favoriten je Sparte (IDs, oben zuerst); neue Favoriten stehen oben (Android: je ContentType).
+    private static func favoriteOrderKey(_ type: ContentType) -> String {
+        switch type {
+        case .live: return "favorite_order"
+        case .movie: return "favorite_order_movie"
+        case .series: return "favorite_order_series"
+        }
+    }
+
+    func favoriteOrder(for type: ContentType) -> [String] {
+        UserDefaults.standard.stringArray(forKey: Self.favoriteOrderKey(type)) ?? []
+    }
+
     var favoriteOrder: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "favorite_order") ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: "favorite_order") }
+        get { favoriteOrder(for: .live) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.favoriteOrderKey(.live)) }
     }
 
     func orderedFavorites(_ channels: [Channel]) -> [Channel] {
         FavoriteOrder.apply(favoriteOrder, to: channels, id: \.id)
     }
 
-    func saveFavoriteOrder(_ ids: [String]) {
-        favoriteOrder = ids
+    func orderedFavorites(_ movies: [Movie]) -> [Movie] {
+        FavoriteOrder.apply(favoriteOrder(for: .movie), to: movies, id: \.id)
+    }
+
+    func orderedFavorites(_ series: [Series]) -> [Series] {
+        FavoriteOrder.apply(favoriteOrder(for: .series), to: series, id: \.id)
+    }
+
+    func saveFavoriteOrder(_ ids: [String], type: ContentType = .live) {
+        UserDefaults.standard.set(ids, forKey: Self.favoriteOrderKey(type))
         objectWillChange.send()
     }
 
@@ -1945,21 +1965,21 @@ final class AppStore: ObservableObject {
     }
 
     /// Gruppe in der Liste um eine Stelle verschieben (nur innerhalb von Favoriten bzw. Rest).
-    func moveCategory(id: String, type: ContentType, by delta: Int) {
-        var rows = MediaCategory.displaySorted(categories.filter { $0.type == type })
+    func moveCategory(id: String, type: ContentType, by delta: Int, account: UUID? = nil) {
+        var rows = MediaCategory.displaySorted(categories.filter { $0.type == type && (account == nil || $0.accountID == account) })
         guard let from = rows.firstIndex(where: { $0.id == id }), rows.indices.contains(from + delta),
               rows[from + delta].pinned == rows[from].pinned else { return }
         rows.swapAt(from, from + delta)
         let position = Dictionary(rows.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for index in categories.indices where categories[index].type == type {
+        for index in categories.indices where categories[index].type == type && (account == nil || categories[index].accountID == account) {
             categories[index].order = position[categories[index].id]
         }
         save([.categories])
     }
 
     /// Eigene Reihenfolge, Favorit-Gruppen und Ausblenden einer Sparte zurücksetzen (Sperre bleibt).
-    func resetCategories(type: ContentType) {
-        for index in categories.indices where categories[index].type == type {
+    func resetCategories(type: ContentType, account: UUID? = nil) {
+        for index in categories.indices where categories[index].type == type && (account == nil || categories[index].accountID == account) {
             categories[index].order = nil
             categories[index].pinned = false
             categories[index].hidden = false

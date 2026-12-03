@@ -777,13 +777,15 @@ struct CategoryManagementView: View {
         }
         .navigationTitle("Kategorien verwalten")
         .confirmationDialog("\(type.title): Reihenfolge, Favoriten und Ausblenden zurücksetzen?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Zurücksetzen", role: .destructive) { store.resetCategories(type: type) }
+            Button("Zurücksetzen", role: .destructive) { store.resetCategories(type: type, account: store.activeAccount?.id) }
             Button("Abbrechen", role: .cancel) {}
         }
     }
 
     private var rows: [MediaCategory] {
-        MediaCategory.displaySorted(store.categories.filter { $0.type == type })
+        // Wie Android: nur die Gruppen des aktiven Zugangs (sonst stehen dieselben Gruppen mehrerer Zugänge durcheinander).
+        let account = store.activeAccount?.id
+        return MediaCategory.displaySorted(store.categories.filter { $0.type == type && (account == nil || $0.accountID == account) })
     }
 
     private func row(_ category: MediaCategory, isFirst: Bool, isLast: Bool) -> some View {
@@ -791,9 +793,9 @@ struct CategoryManagementView: View {
             HStack {
                 Text(category.name).font(.headline).lineLimit(1)
                 Spacer()
-                Button { store.moveCategory(id: category.id, type: type, by: -1) } label: { Image(systemName: "chevron.up") }
+                Button { store.moveCategory(id: category.id, type: type, by: -1, account: store.activeAccount?.id) } label: { Image(systemName: "chevron.up") }
                     .detailSecondaryButton().disabled(isFirst).accessibilityLabel("Nach oben")
-                Button { store.moveCategory(id: category.id, type: type, by: 1) } label: { Image(systemName: "chevron.down") }
+                Button { store.moveCategory(id: category.id, type: type, by: 1, account: store.activeAccount?.id) } label: { Image(systemName: "chevron.down") }
                     .detailSecondaryButton().disabled(isLast).accessibilityLabel("Nach unten")
             }
             HStack(spacing: 12) {
