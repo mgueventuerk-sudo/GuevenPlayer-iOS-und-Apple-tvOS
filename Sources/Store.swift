@@ -830,6 +830,14 @@ final class AppStore: ObservableObject {
     }
 
     func refreshActiveAccount() async {
+        if settings.showAllAccounts, accounts.count > 1 {
+            var failed = 0
+            for account in accounts {
+                do { try await refresh(account: account) } catch { failed += 1; lastError = UserMessage.text(error, "Der Zugang „\(account.name)“ konnte nicht aktualisiert werden") }
+            }
+            if failed == 0 { showNotice("Alle Zugänge sind aktualisiert.", kind: .success) }
+            return
+        }
         guard let account = activeAccount else { return }
         do {
             try await refresh(account: account)
@@ -1377,6 +1385,10 @@ final class AppStore: ObservableObject {
     }
 
     func importEPGFromActiveXtream() async throws {
+        if settings.showAllAccounts, accounts.count > 1 {
+            for account in accounts { try? await importEPG(account: account) }
+            return
+        }
         guard let account = activeAccount else { return }
         try await importEPG(account: account)
     }
