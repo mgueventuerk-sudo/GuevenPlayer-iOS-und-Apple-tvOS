@@ -31,6 +31,7 @@ struct LiveView: View {
     @State private var visibleLimit = 120
     @State private var filteredChannelsState: [Channel] = []
     @State private var filtersReady = false
+    @State private var playerReturnToken = 0
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -205,6 +206,7 @@ struct LiveView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
+                                      restoreToken: playerReturnToken,
                                       onFocus: { schedulePreview(channelID: $0) },
                                       play: { play($0) },
                                       menu: { channelMenu($0) })
@@ -225,6 +227,9 @@ struct LiveView: View {
         .onDisappear {
             previewTask?.cancel()
             if player.isPreviewing { player.stop() }
+        }
+        .onChange(of: player.presentationItem == nil) { _, closed in
+            if closed { playerReturnToken += 1 }
         }
         .onChange(of: selectedCategoryID) { _, _ in
             visibleLimit = 120
@@ -337,15 +342,18 @@ struct LiveView: View {
         let total: Int
         @Binding var visibleLimit: Int
         let store: AppStore
+        /// Zählt Rückkehr aus dem Vollbild-Player; setzt den Fokus auf den zuletzt gewählten Sender zurück.
+        let restoreToken: Int
         let onFocus: (String) -> Void
         let play: (Channel) -> Void
         let menu: (Channel) -> MenuContent
         @Namespace private var listScope
+        @FocusState private var focusedID: String?
         /// Letzter fokussierter Sender; Referenz statt State, damit Fokuswechsel die Liste nicht neu zeichnen.
         @State private var memory = FocusMemory()
 
         nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.total == rhs.total && lhs.channels.count == rhs.channels.count
+            lhs.total == rhs.total && lhs.restoreToken == rhs.restoreToken && lhs.channels.count == rhs.channels.count
                 && zip(lhs.channels, rhs.channels).allSatisfy { $0.id == $1.id && $0.favorite == $1.favorite && $0.logoURL == $1.logoURL }
         }
 
@@ -357,6 +365,7 @@ struct LiveView: View {
                             TVChannelRow(channel: channel, number: index + 1, store: store, onFocus: { memory.id = $0; onFocus($0) })
                         }
                         .buttonStyle(TVRowButtonStyle())
+                        .focused($focusedID, equals: channel.id)
                         .prefersDefaultFocus(channel.id == memory.id, in: listScope)
                         .contextMenu { menu(channel) }
                         .onAppear {
@@ -367,6 +376,14 @@ struct LiveView: View {
                 .padding(.vertical, 2)
             }
             .focusScope(listScope)
+            .onChange(of: restoreToken) { _, _ in
+                guard let id = memory.id else { return }
+                Task { @MainActor in
+                    // Nach dem Schließen des Covers hat die Focus-Engine schon einmal entschieden; danach überschreiben.
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    focusedID = id
+                }
+            }
         }
     }
 
