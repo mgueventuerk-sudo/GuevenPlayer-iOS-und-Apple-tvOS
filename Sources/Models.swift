@@ -488,6 +488,8 @@ struct AppSettings: Codable, Hashable, Sendable {
     /// Spart Speicher: Inhalte ausgeblendeter Länder werden beim Import gar nicht erst übernommen (Anzeige erst nach erneutem Aktualisieren wieder möglich).
     var dropHiddenCountriesOnImport: Bool = false
     var showAllAccounts: Bool = false
+    /// Folgen derselben Serie aus anderen Zugängen als Ersatzquelle nutzen („Alle Zugänge“); lädt dafür deren Folgenlisten mit. Standard: aus.
+    var episodeAlternates: Bool = false
     var workingStreamURLs: [String: Date] = [:]
     var trackSelections: [String: String] = [:]
     var httpWarningAccepted: Bool = false
@@ -497,7 +499,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var sportWrongChannels: [String: [String]] = [:]
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, episodeAlternates, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
     }
 
     init() {}
@@ -545,6 +547,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         trailerInstanceURL = try container.decodeIfPresent(String.self, forKey: .trailerInstanceURL) ?? ""
         dropHiddenCountriesOnImport = try container.decodeIfPresent(Bool.self, forKey: .dropHiddenCountriesOnImport) ?? false
         showAllAccounts = try container.decodeIfPresent(Bool.self, forKey: .showAllAccounts) ?? false
+        episodeAlternates = try container.decodeIfPresent(Bool.self, forKey: .episodeAlternates) ?? false
         // Früherer Schalter „Sender A–Z“ (aus) → „Wie beim Anbieter“, sofern die Sortierung nicht schon gewählt wurde.
         if try container.decodeIfPresent(Bool.self, forKey: .channelsAlphabetical) == false, groupSort == SortPolicy.auto {
             groupSort = SortPolicy.provider
@@ -596,6 +599,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(trailerInstanceURL, forKey: .trailerInstanceURL)
         try container.encode(dropHiddenCountriesOnImport, forKey: .dropHiddenCountriesOnImport)
         try container.encode(showAllAccounts, forKey: .showAllAccounts)
+        try container.encode(episodeAlternates, forKey: .episodeAlternates)
         try container.encode(workingStreamURLs, forKey: .workingStreamURLs)
         try container.encode(trackSelections, forKey: .trackSelections)
         try container.encode(httpWarningAccepted, forKey: .httpWarningAccepted)

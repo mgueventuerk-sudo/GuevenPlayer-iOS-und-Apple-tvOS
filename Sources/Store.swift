@@ -1480,6 +1480,12 @@ final class AppStore: ObservableObject {
     }
 
     func loadEpisodes(for series: Series) async throws -> [Episode] {
+        let result = try await loadOwnEpisodes(for: series)
+        prefetchAlternateEpisodes(for: series)
+        return result
+    }
+
+    private func loadOwnEpisodes(for series: Series) async throws -> [Episode] {
         if let cached = episodesForSeries(series.id), !cached.isEmpty { return cached }
         guard let account = accounts.first(where: { $0.id == series.accountID }), account.type == .xtream,
               let password = KeychainStore.get(account.credentialKey) else { return [] }
@@ -1512,27 +1518,48 @@ final class AppStore: ObservableObject {
         )
     }
 
-    /// Quellen eines Films aus „Alle Zugänge“ nach Android-`SourceRanker`, danach Mobilfunk-Schutz; bei einer einzigen Quelle unverändert.
-    func rankedSources(for movie: Movie) -> [Movie] {
-        let all = [movie] + CombinedVod.alternates(forMovie: movie.id).filter { $0.streamURL != movie.streamURL }
+    /// Quellen eines Inhalts aus „Alle Zugänge“ nach Android-`SourceRanker`, danach Mobilfunk-Schutz; bei einer einzigen Quelle unverändert.
+    private func rankedByRanker<T>(_ all: [T], account: (T) -> UUID, id: (T) -> String, name: (T) -> String, streamURL: (T) -> String, preferredAccount: UUID? = nil) -> [T] {
         guard all.count > 1 else { return all }
         let cutoff = Date().addingTimeInterval(-3 * 24 * 3600)
-        let remembered = all.first { (settings.workingStreamURLs[$0.streamURL] ?? .distantPast) > cutoff }
+        let remembered = all.first { (settings.workingStreamURLs[streamURL($0)] ?? .distantPast) > cutoff }
         let statuses = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, ConnectionStatus(account: $0)) })
         var context = SourceRanker.Context()
-        context.rememberedID = remembered?.id
+        context.rememberedID = remembered.map(id)
+        context.preferredAccount = preferredAccount
         context.isFull = { statuses[$0]??.full ?? false }
-        context.freeSlots = { id in
-            guard let status = statuses[id] ?? nil else { return nil }
+        context.freeSlots = { accountID in
+            guard let status = statuses[accountID] ?? nil else { return nil }
             return status.max <= 0 ? 1_000 : Swift.max(0, status.max - status.active)
         }
         let order = accounts.map(\.id)
         context.accountRank = { order.firstIndex(of: $0) ?? Int.max }
-        let candidates = all.map { m in
-            SourceRanker.Candidate(item: m, id: m.id, account: m.accountID, quality: MobileQualityOrder.label(forName: m.name), qualityRank: -qualityRank(m.name), language: nil)
+        let candidates = all.map { item in
+            SourceRanker.Candidate(item: item, id: id(item), account: account(item), quality: MobileQualityOrder.label(forName: name(item)), qualityRank: -qualityRank(name(item)), language: nil)
         }
         let ranked = SourceRanker.rank(candidates, context)
-        return MobileQualityOrder.order(ranked, level: mobileLevel()) { MobileQualityOrder.label(forName: $0.name) }
+        return MobileQualityOrder.order(ranked, level: mobileLevel()) { MobileQualityOrder.label(forName: name($0)) }
+    }
+
+    func rankedSources(for movie: Movie) -> [Movie] {
+        let all = [movie] + CombinedVod.alternates(forMovie: movie.id).filter { $0.streamURL != movie.streamURL }
+        return rankedByRanker(all, account: \.accountID, id: \.id, name: \.name, streamURL: \.streamURL)
+    }
+
+    /// Dieselbe Folge in anderen Zugängen (nur wenn „Folgen aus anderen Zugängen“ an ist und deren Folgenlisten geladen sind).
+    func rankedSources(for episode: Episode, preferredAccount: UUID? = nil) -> [Episode] {
+        guard settings.episodeAlternates else { return [episode] }
+        let lists = CombinedVod.alternates(forSeries: episode.seriesID).compactMap { episodesForSeries($0.id) }
+        let all = [episode] + EpisodeAlternates.match(season: episode.season, episode: episode.episode, in: lists).filter { $0.streamURL != episode.streamURL }
+        return rankedByRanker(all, account: \.accountID, id: \.id, name: \.title, streamURL: \.streamURL, preferredAccount: preferredAccount)
+    }
+
+    /// Folgenlisten der Doppelgänger-Serien anderer Zugänge im Hintergrund laden (nur bei eingeschalteter Option).
+    private func prefetchAlternateEpisodes(for series: Series) {
+        guard settings.episodeAlternates else { return }
+        let others = CombinedVod.alternates(forSeries: series.id)
+        guard !others.isEmpty else { return }
+        Task { for other in others { _ = try? await loadEpisodes(for: other) } }
     }
 
     func playbackItem(for movie: Movie) -> PlaybackItem {
@@ -1552,18 +1579,21 @@ final class AppStore: ObservableObject {
         )
     }
 
-    func playbackItem(for episode: Episode) -> PlaybackItem {
+    func playbackItem(for episode: Episode, preferredAccount: UUID? = nil) -> PlaybackItem {
         let seriesName = series.first(where: { $0.id == episode.seriesID })?.name
         let key = PlaybackProgress.episodeKey(episode.id)
+        let sources = rankedSources(for: episode, preferredAccount: preferredAccount)
+        let head = sources.first ?? episode
         return PlaybackItem(
             id: episode.id,
             title: episode.title,
             subtitle: [seriesName, episode.code].compactMap { $0 }.joined(separator: " · "),
-            streamURL: episode.streamURL,
-            accountID: episode.accountID,
+            streamURL: head.streamURL,
+            accountID: head.accountID,
             contentKey: key,
             startPosition: progress[key]?.position ?? 0,
-            headers: episode.headers,
+            headers: head.headers,
+            fallbackStreamURLs: sources.dropFirst().map(\.streamURL).filter { $0 != head.streamURL },
             seriesID: episode.seriesID,
             season: episode.season,
             episode: episode.episode
@@ -1574,7 +1604,7 @@ final class AppStore: ObservableObject {
         guard let item, let seriesID = item.seriesID, let season = item.season, let episode = item.episode else { return nil }
         let rows = episodes.filter { $0.seriesID == seriesID }.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
         guard let next = rows.first(where: { ($0.season, $0.episode) > (season, episode) }) else { return nil }
-        return playbackItem(for: next)
+        return playbackItem(for: next, preferredAccount: item.accountID)
     }
 
     func variants(for channel: Channel) -> [Channel] {

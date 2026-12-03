@@ -283,6 +283,9 @@ Section("Oberfläche") {
                     ForEach(PreloadStorage.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Alle Zugänge gemeinsam anzeigen", isOn: $store.settings.showAllAccounts)
+                Toggle("Folgen aus anderen Zugängen als Ersatz", isOn: $store.settings.episodeAlternates)
+                Text("Fällt eine Folge aus, spielt die App dieselbe Folge aus einem anderen Zugang. Lädt dafür auch deren Folgenlisten (mehr Datenverkehr). Wirkt nur bei „Alle Zugänge gemeinsam anzeigen“.")
+                    .font(.tvSmall).foregroundStyle(.secondary)
                 Picker("Reihenfolge der Sender", selection: $store.settings.groupSort) {
                     ForEach(SortPolicy.all, id: \.self) { Text($0).tag($0) }
                 }
