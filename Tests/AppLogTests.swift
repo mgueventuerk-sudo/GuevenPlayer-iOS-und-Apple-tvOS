@@ -15,6 +15,13 @@ final class AppLogTests: XCTestCase {
         XCTAssertFalse(LogRedactor.redact("http://h/bob/geheim/105.ts").contains("geheim"))
         XCTAssertFalse(LogRedactor.redact("https://bob:geheim@host/x").contains("geheim"))
     }
+    func testRedactsMovieSeriesAndTimeshiftPaths() {
+        for url in ["http://h:8080/movie/bob/geheim/77.mkv", "https://h/series/bob/geheim/88.mp4?x=1",
+                    "http://h/timeshift/bob/geheim/60/2026-11-27:20-00/10.ts", "http://h/live/bob/geheim/105.m3u8"] {
+            let r = LogRedactor.redact("Fehler bei \(url)")
+            XCTAssertFalse(r.contains("bob"), r); XCTAssertFalse(r.contains("geheim"), r)
+        }
+    }
     func testRedactsHeadersJsonAndMail() {
         XCTAssertFalse(LogRedactor.redact("Authorization: Basic Zm9vOmJhcg==").contains("Zm9v"))
         XCTAssertFalse(LogRedactor.redact("{\"password\":\"geheim\"}").contains("geheim"))
