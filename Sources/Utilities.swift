@@ -6,8 +6,40 @@ import CommonCrypto
 import zlib
 
 enum KeychainStore {
+    // Zweitkopie im App-Container: Wird die App neu installiert/neu signiert (unsigniertes IPA), bleiben Zugänge im Container,
+    // aber der Schlüsselbund ist für die neue Signatur leer – dann kam „Passwort fehlt“. Der Container bleibt für andere Apps unlesbar.
+    private static let fallbackLock = NSLock()
+    private static var fallbackURL: URL? {
+        guard let dir = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return nil }
+        return dir.appendingPathComponent("credentials.fallback")
+    }
+
+    private static func fallbackUpdate(_ change: (inout [String: String]) -> Void) {
+        fallbackLock.lock(); defer { fallbackLock.unlock() }
+        guard var url = fallbackURL else { return }
+        var map = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+        change(&map)
+        guard let data = try? JSONEncoder().encode(map) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+    }
+
+    private static func fallbackGet(_ key: String) -> String? {
+        fallbackLock.lock(); defer { fallbackLock.unlock() }
+        guard let url = fallbackURL, let data = try? Data(contentsOf: url),
+              let map = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
+        return map[key]
+    }
+
     @discardableResult
     static func set(_ value: String, key: String) -> OSStatus {
+        fallbackUpdate { $0[key] = value }
+        return setKeychain(value, key: key)
+    }
+
+    @discardableResult
+    private static func setKeychain(_ value: String, key: String) -> OSStatus {
         let data = Data(value.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -23,6 +55,13 @@ enum KeychainStore {
     }
 
     static func get(_ key: String) -> String? {
+        if let value = getKeychain(key), !value.isEmpty { return value }
+        guard let saved = fallbackGet(key), !saved.isEmpty else { return nil }
+        if setKeychain(saved, key: key) == errSecSuccess { AppLog.shared.log("Schlüsselbund", "Passwort aus App-Container wiederhergestellt") }
+        return saved
+    }
+
+    private static func getKeychain(_ key: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: key,
@@ -44,6 +83,7 @@ enum KeychainStore {
     }
 
     static func delete(_ key: String) {
+        fallbackUpdate { $0[key] = nil }
         SecItemDelete([
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: key

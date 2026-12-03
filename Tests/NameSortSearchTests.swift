@@ -35,3 +35,13 @@ final class NameSortSearchTests: XCTestCase {
         XCTAssertTrue(SearchMatch.filter(["a"], query: "   ") { [$0] } == ["a"])
     }
 }
+
+final class KeychainFallbackTests: XCTestCase {
+    func testRoundTripAndDelete() {
+        let key = "test.fallback.\(UUID().uuidString)"
+        KeychainStore.set("geheim", key: key)
+        XCTAssertEqual(KeychainStore.get(key), "geheim")
+        KeychainStore.delete(key)
+        XCTAssertNil(KeychainStore.get(key))
+    }
+}
