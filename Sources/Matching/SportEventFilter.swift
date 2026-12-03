@@ -97,7 +97,7 @@ enum SportEventFilter {
         state(of: e.status) != .post && e.start > now && e.start <= now.addingTimeInterval(horizon)
     }
 
-    static func categorize<T>(_ items: [T], now: Date, calendar: Calendar = .current, event: (T) -> SportEvent) -> SportBoard<T> {
+    static func categorize<T>(_ items: [T], now: Date, calendar: Calendar = .current, event: @escaping (T) -> SportEvent) -> SportBoard<T> {
         let live = items.filter { isLive(event($0), now: now) }.sorted { event($0).start < event($1).start }
         let liveIDs = Set(live.map { event($0).id })
         let today = calendar.startOfDay(for: now)
