@@ -73,12 +73,15 @@ struct SportChannelIndex: Sendable {
         }
     }
 
-    /// Je Zugang der beste Sender (Qualität, dann Listenposition).
+    /// Je Zugang der beste Sender (Qualität, dann Listenposition, dann Reihenfolge der Liste – deterministisch).
     private func best(_ list: [Int]) -> [ChannelIndexRow] {
         var seen = Set<String>()
-        return list.map { entries[$0].row }
-            .sorted { $0.qualityRank != $1.qualityRank ? $0.qualityRank > $1.qualityRank : $0.sortIndex < $1.sortIndex }
-            .filter { seen.insert($0.playlistID).inserted }
+        return list.sorted {
+            let a = entries[$0].row, b = entries[$1].row
+            if a.qualityRank != b.qualityRank { return a.qualityRank > b.qualityRank }
+            if a.sortIndex != b.sortIndex { return a.sortIndex < b.sortIndex }
+            return $0 < $1
+        }.map { entries[$0].row }.filter { seen.insert($0.playlistID).inserted }
     }
 
     /// Event-Sender des Anbieters, deren Name alle Gruppen nennt („PPV 2: UFC Fight Night Moicano vs Nolan“).

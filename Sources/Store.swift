@@ -332,6 +332,8 @@ final class AppStore: ObservableObject {
     @Published var showSetup: Bool = false
     @Published var sportEvents: [SportEvent] = []
     @Published var isLoadingSport = false
+    private(set) var sportAnalysis: SportAnalysis?
+    private let guideStore = SportGuideStore()
     @Published var unlockedUntil: Date? = nil
     @Published var unlockedCategoryIDs: Set<String> = [] { didSet { invalidateDerivedCaches() } }
 
@@ -2146,7 +2148,61 @@ final class AppStore: ObservableObject {
             filtered.sort { $0.start < $1.start }
         }
         sportEvents = filtered
+        await refreshSportAnalysis(followed: followed)
     }
+
+    /// Sport-Guide laden (Länder der eigenen Sportsender), Serien-Events aus dem Programm ergänzen und alle Spiele den Sendern zuordnen.
+    private func refreshSportAnalysis(followed: Set<String>) async {
+        let channels = visibleChannels
+        let categoryNames = Dictionary(categories.map { ("\($0.accountID.uuidString)|\($0.id)", $0.name) }, uniquingKeysWith: { a, _ in a })
+        let sportRows = Self.indexRows(channels, categoryNames: categoryNames) { SportChannelIndex.isSportRow($0) }
+        let countries = GuideCatalog.countriesToLoad(SportChannelIndex(rows: sportRows).sportCountries)
+        let guide = await guideStore.guide(countries: countries)
+        var events = sportEvents
+        let now = Date()
+        for series in GuideSeries.all where followed.contains(series.key) {
+            events += GuideSeries.events(series: series, guide: guide, from: now.addingTimeInterval(-12 * 3600), to: now.addingTimeInterval(8 * 86400))
+        }
+        if events.count != sportEvents.count { sportEvents = events.sorted { $0.start < $1.start } }
+        let all = sportEvents
+        let sportIDs = Set(sportRows.map(\.id))
+        sportAnalysis = await Task.detached(priority: .utility) {
+            let wanted = Self.wantedKeys(guide: guide, stations: all.flatMap { SportAnalysis.stations($0) })
+            let extra = Self.indexRows(channels, categoryNames: categoryNames) { !sportIDs.contains($0.id) && wanted.matches($0) }
+            return SportAnalysis.analyze(events: all, index: SportChannelIndex(rows: sportRows + extra), guide: guide)
+        }.value
+    }
+
+    private struct WantedKeys: Sendable {
+        let tvg: Set<String>, keys: Set<String>, loose: Set<String>
+        func matches(_ row: ChannelIndexRow) -> Bool {
+            if !row.epgChannelID.isEmpty, tvg.contains(row.epgChannelID.lowercased()) { return true }
+            let key = GuideNames.nameKey(row.name)
+            return keys.contains(key) || { let l = GuideCatalog.looseKey(key); return l.count >= 6 && loose.contains(l) }()
+        }
+    }
+
+    nonisolated private static func wantedKeys(guide: SportGuide, stations: [String]) -> WantedKeys {
+        var tvg = Set<String>(), keys = Set<String>()
+        for c in guide.channels.values { tvg.insert(c.id.lowercased()); keys.insert(GuideCatalog.idKey(c.id)); keys.insert(GuideNames.nameKey(c.name)) }
+        for s in stations { keys.insert(GuideNames.nameKey(s)) }
+        keys = keys.filter { $0.count >= 2 }
+        return WantedKeys(tvg: tvg, keys: keys, loose: Set(keys.map(GuideCatalog.looseKey)))
+    }
+
+    nonisolated private static func indexRows(_ channels: [Channel], categoryNames: [String: String], keep: (ChannelIndexRow) -> Bool) -> [ChannelIndexRow] {
+        var out: [ChannelIndexRow] = []
+        for (i, c) in channels.enumerated() {
+            let row = ChannelIndexRow(id: c.id, name: c.rawName, epgChannelID: c.epgKey, playlistID: c.accountID.uuidString,
+                                      categoryName: categoryNames["\(c.accountID.uuidString)|\(c.categoryID)"] ?? "",
+                                      qualityRank: qualityRank(c.rawName), sortIndex: c.listPosition >= 0 ? c.listPosition : i)
+            if keep(row) { out.append(row) }
+        }
+        return out
+    }
+
+    /// Sender laut Programm („Sky Sport Premier League“), auch wenn der Zugang ihn nicht hat.
+    func sportBroadcasters(for event: SportEvent) -> [String] { sportAnalysis?.broadcasters(eventID: event.id) ?? [] }
 
     nonisolated private func withTimeout<T: Sendable>(seconds: UInt64, operation: @escaping @Sendable () async -> T) async -> T? {
         let box = TimeoutResumeBox<T>()
@@ -2169,6 +2225,18 @@ final class AppStore: ObservableObject {
         let to = event.start.addingTimeInterval(SportMatching.window)
         let nearby = epgPrograms.filter { $0.start >= from && $0.start <= to }
         var scored = SportMatching.match(event: event, channels: visibleChannels, programs: nearby)
+        // Öffentliches Sport-Programm und Online-Sendernamen (Score 92–96 bzw. 85); Event-Sender (40) bleiben unter der Anzeigegrenze.
+        if let analysis = sportAnalysis {
+            for (row, score) in analysis.matches(event) where score >= MatchSource.displayMin {
+                guard let channel = visibleChannels.first(where: { $0.id == row.id }) else { continue }
+                let checked = SportMatching.rightsChecked(event, channel, score)
+                if let i = scored.firstIndex(where: { $0.channel.id == channel.id }) {
+                    if scored[i].score < checked { scored[i] = (channel, checked) }
+                } else {
+                    scored.append((channel, checked))
+                }
+            }
+        }
         let key = event.leagueKey ?? event.league
         // „Falscher Sender“ fällt für diese Liga weg; ein von Hand gewählter Ersatzsender kommt (Score 50) dazu.
         if let wrong = settings.sportWrongChannels[key], !wrong.isEmpty { scored.removeAll { wrong.contains($0.channel.id) } }

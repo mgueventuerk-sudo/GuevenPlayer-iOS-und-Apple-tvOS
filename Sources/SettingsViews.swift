@@ -517,6 +517,20 @@ struct SportLeagueSelectionView: View {
                     }
                 }
             }
+            Section("TV-Programm (ohne Spielplan)") {
+                ForEach(GuideSeries.all, id: \.key) { series in
+                    Toggle(series.label, isOn: Binding(
+                        get: { SportCatalog.followed(store.settings.sportLeagues).contains(series.key) },
+                        set: { enabled in
+                            var keys = SportCatalog.followed(store.settings.sportLeagues)
+                            if enabled { keys.insert(series.key) } else { keys.remove(series.key) }
+                            store.settings.sportLeagues = SportCatalog.stored(keys)
+                            store.save([.settings])
+                            Task { await store.refreshSportIfNeeded(force: true) }
+                        }
+                    ))
+                }
+            }
         }
         .navigationTitle("Ligen wählen")
     }

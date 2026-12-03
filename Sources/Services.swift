@@ -1029,7 +1029,7 @@ enum SportCatalog {
 
     /// Gespeichert in `settings.sportLeagues`: die Marke „custom“ plus die gewählten Schlüssel; alte Gruppen-Einträge zählen nicht.
     static func followed(_ stored: [String]) -> Set<String> {
-        stored.contains("custom") ? Set(stored.filter { $0.hasPrefix("espn:") }) : defaultKeys
+        stored.contains("custom") ? Set(stored.filter { $0.hasPrefix("espn:") || $0.hasPrefix(GuideSeries.keyPrefix) }) : defaultKeys
     }
 
     static func stored(_ keys: Set<String>) -> [String] { ["custom"] + keys.sorted() }
