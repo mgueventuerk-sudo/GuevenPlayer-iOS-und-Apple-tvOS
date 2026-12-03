@@ -279,7 +279,8 @@ struct PlayerView: View {
     private func leavePlayer() {
         zapTask?.cancel()
         bannerHideTask?.cancel()
-        manager.stop()
+        // Aus der Live-Vorschau geöffnet: Der Stream läuft in der Vorschau nahtlos weiter, ohne Stopp und Neuverbindung.
+        if !manager.returnToPreviewIfPossible() { manager.stop() }
         dismiss()
     }
 

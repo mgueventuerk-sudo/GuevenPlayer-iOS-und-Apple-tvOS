@@ -76,6 +76,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var currentItem: PlaybackItem?
     @Published var presentationItem: PlaybackItem?
     @Published var isPreviewing = false
+    private var previewOriginID: String?
     @Published var isPlaying = false
     /// Fortschritt liegt in eigenem Objekt: 2×/s Änderungen sollen nicht jede Ansicht mit `PlaybackManager` neu zeichnen.
     let progress = PlaybackClock()
@@ -662,6 +663,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     func play(_ item: PlaybackItem) {
         AppLog.shared.log("Player", "Wiedergabe: \(item.title)\(item.isLive ? " (live)" : "") ab \(Int(item.startPosition)) s")
         isPreviewing = false
+        previewOriginID = nil
         player?.isMuted = false
         startPlayback(item)
         presentationItem = item
@@ -685,9 +687,23 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     func presentCurrentPlayback() {
         guard let currentItem else { return }
+        previewOriginID = isPreviewing ? currentItem.id : nil
         isPreviewing = false
         player?.isMuted = false
         presentationItem = currentItem
+    }
+
+    /// Das Vollbild wurde aus der laufenden Vorschau geöffnet: Zurück gibt denselben, weiterlaufenden Stream an die Vorschau
+    /// zurück (kein Stopp, keine neue Verbindung). Nur für Live auf AVPlayer ohne Fehler und solange nicht umgeschaltet wurde.
+    @discardableResult
+    func returnToPreviewIfPossible() -> Bool {
+        defer { previewOriginID = nil }
+        guard let origin = previewOriginID, let item = currentItem, item.isLive, item.id == origin,
+              player != nil, vlcEngine == nil, errorMessage == nil else { return false }
+        presentationItem = nil
+        isPreviewing = true
+        player?.isMuted = false
+        return true
     }
 
     func hasActivePlayback(for item: PlaybackItem) -> Bool {
@@ -1217,6 +1233,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         standbyRetryAt = .distantPast
         teardownEngineOnly()
         pausedAt = nil
+        previewOriginID = nil
         if clearItem {
             // Nur beim echten Verlassen: beim Zappen (clearItem == false) bleiben Audio-Session und Display-Modus stehen.
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

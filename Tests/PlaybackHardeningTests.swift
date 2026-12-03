@@ -96,3 +96,10 @@ final class SportAssignTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8)).sportManualChannels, [:])
     }
 }
+
+@MainActor
+final class PreviewReturnTests: XCTestCase {
+    func testNoReturnToPreviewWithoutRunningPreviewOrigin() {
+        XCTAssertFalse(PlaybackManager().returnToPreviewIfPossible())
+    }
+}
