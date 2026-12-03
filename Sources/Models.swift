@@ -458,12 +458,14 @@ struct AppSettings: Codable, Hashable, Sendable {
     /// Spart Speicher: Inhalte ausgeblendeter Länder werden beim Import gar nicht erst übernommen (Anzeige erst nach erneutem Aktualisieren wieder möglich).
     var dropHiddenCountriesOnImport: Bool = false
     var showAllAccounts: Bool = false
+    /// Sender in Gruppen natürlich A–Z (wie Android „Reihenfolge in Gruppen“); aus = Reihenfolge des Anbieters.
+    var channelsAlphabetical: Bool = true
     var workingStreamURLs: [String: Date] = [:]
     var trackSelections: [String: String] = [:]
     var httpWarningAccepted: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, workingStreamURLs, trackSelections, httpWarningAccepted
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted
     }
 
     init() {}
@@ -509,6 +511,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         trailerInstanceURL = try container.decodeIfPresent(String.self, forKey: .trailerInstanceURL) ?? ""
         dropHiddenCountriesOnImport = try container.decodeIfPresent(Bool.self, forKey: .dropHiddenCountriesOnImport) ?? false
         showAllAccounts = try container.decodeIfPresent(Bool.self, forKey: .showAllAccounts) ?? false
+        channelsAlphabetical = try container.decodeIfPresent(Bool.self, forKey: .channelsAlphabetical) ?? true
         workingStreamURLs = try container.decodeIfPresent([String: Date].self, forKey: .workingStreamURLs) ?? [:]
         trackSelections = try container.decodeIfPresent([String: String].self, forKey: .trackSelections) ?? [:]
         httpWarningAccepted = try container.decodeIfPresent(Bool.self, forKey: .httpWarningAccepted) ?? false
@@ -554,6 +557,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(trailerInstanceURL, forKey: .trailerInstanceURL)
         try container.encode(dropHiddenCountriesOnImport, forKey: .dropHiddenCountriesOnImport)
         try container.encode(showAllAccounts, forKey: .showAllAccounts)
+        try container.encode(channelsAlphabetical, forKey: .channelsAlphabetical)
         try container.encode(workingStreamURLs, forKey: .workingStreamURLs)
         try container.encode(trackSelections, forKey: .trackSelections)
         try container.encode(httpWarningAccepted, forKey: .httpWarningAccepted)

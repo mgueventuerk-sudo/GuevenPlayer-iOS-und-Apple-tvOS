@@ -225,6 +225,8 @@ enum DerivedLibraryComputer {
         }
         // „Alle Zugänge“: gleiche Sender verschiedener Zugänge zu einem Eintrag zusammenführen (Android-Clusterer).
         let combined = scopedAccount == nil ? CombinedChannels.merge(result).channels : result
+        // A–Z nach Android-NameSort (ohne Länder-Vorsätze und Qualität, Zahlen als Zahl); sonst Anbieter-Reihenfolge.
+        if settings.channelsAlphabetical { return NameSort.sorted(combined, name: \.name) }
         // Schlüssel einmal berechnen statt ICU-Vergleich pro Paar (bei 100 000+ Sendern ein Vielfaches schneller).
         var keyed = combined.map { (key: $0.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil), row: $0) }
         keyed.sort { lhs, rhs in
@@ -280,6 +282,7 @@ final class AppStore: ObservableObject {
             guard oldValue.hiddenCountries != settings.hiddenCountries
                 || oldValue.showAllAccounts != settings.showAllAccounts
                 || oldValue.activePlaylistID != settings.activePlaylistID
+                || oldValue.channelsAlphabetical != settings.channelsAlphabetical
                 || oldValue.groupSort != settings.groupSort else { return }
             invalidateDerivedCaches()
         }
@@ -1769,34 +1772,29 @@ final class AppStore: ObservableObject {
     }
 
     func search(_ query: String) -> [SearchHit] {
-        let q = query.normalizedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard q.count >= 2 else { return [] }
+        let tokens = SearchMatch.tokens(query)
+        guard tokens.joined().count >= 2 else { return [] }
+        let limit = 100
+        func top<T>(_ rows: [T], _ haystacks: (T) -> [String]) -> [T] {
+            var scored: [(score: Int, index: Int, row: T)] = []
+            for (index, row) in rows.enumerated() {
+                if let best = haystacks(row).compactMap({ SearchMatch.score(tokens, in: $0) }).min() { scored.append((best, index, row)) }
+            }
+            scored.sort { $0.score != $1.score ? $0.score < $1.score : $0.index < $1.index }
+            return scored.prefix(limit).map(\.row)
+        }
         var hits: [SearchHit] = []
         hits.reserveCapacity(300)
-        var liveCount = 0
-        var movieCount = 0
-        var seriesCount = 0
-        for channel in visibleChannels where liveCount < 100 {
-            guard cachedNormalized(channel.name).contains(q) else { continue }
+        for channel in top(visibleChannels, { [cachedNormalized($0.name), cachedNormalized($0.rawName)] }) {
             hits.append(SearchHit(id: channel.id, type: .live, title: channel.name, imageURL: channel.logoURL, subtitle: accountName(channel.accountID), badges: channel.qualityBadges, rating: nil, accountID: channel.accountID, source: accountName(channel.accountID)))
-            liveCount += 1
         }
-        for movie in visibleMovies where movieCount < 100 {
-            guard cachedNormalized(movie.name).contains(q) else { continue }
+        for movie in top(visibleMovies, { [cachedNormalized($0.name), cachedNormalized($0.rawName)] }) {
             hits.append(SearchHit(id: movie.id, type: .movie, title: movie.name, imageURL: movie.posterURL, subtitle: [movie.year, accountName(movie.accountID)].compactMap { $0 }.joined(separator: " · "), badges: movie.badges, rating: movie.rating, accountID: movie.accountID, source: accountName(movie.accountID)))
-            movieCount += 1
         }
-        for show in visibleSeries where seriesCount < 100 {
-            guard cachedNormalized(show.name).contains(q) else { continue }
+        for show in top(visibleSeries, { [cachedNormalized($0.name), cachedNormalized($0.rawName)] }) {
             hits.append(SearchHit(id: show.id, type: .series, title: show.name, imageURL: show.posterURL, subtitle: [show.year, accountName(show.accountID)].compactMap { $0 }.joined(separator: " · "), badges: show.badges, rating: show.rating, accountID: show.accountID, source: accountName(show.accountID)))
-            seriesCount += 1
         }
-        return hits.sorted { lhs, rhs in
-            let a = lhs.title.normalizedSearchText.hasPrefix(q)
-            let b = rhs.title.normalizedSearchText.hasPrefix(q)
-            if a != b { return a && !b }
-            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
-        }
+        return hits
     }
 
     func rememberSearch(_ query: String) {

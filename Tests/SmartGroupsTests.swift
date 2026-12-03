@@ -18,12 +18,10 @@ final class SmartGroupsTests: XCTestCase {
         for name in ["DE | Sport", "Deutschland · Nachrichten", "Türkei Kinder", "Deutschland · Filme 2025"] { XCTAssertFalse(SmartGroups.isMixedGroup(name), name) }
     }
 
-    func testKnownGermanGeneralChannel() {
-        XCTAssertEqual(SmartGroups.target(for: channel("Das Erste HD"), groupCountry: nil), "Deutschland · Vollprogramm")
-    }
-
-    func testKnownTurkishGeneralChannelInEuGroup() {
-        XCTAssertEqual(SmartGroups.target(for: channel("TRT 1 HD"), groupCountry: nil), "Türkei · Vollprogramm")
+    func testNameWithoutSignalStaysEvenIfKnownBrand() {
+        // Keine Marken-Heuristik mehr: „Das Erste HD“ trägt weder Länderkürzel noch Rubrik-Wort.
+        XCTAssertNil(SmartGroups.target(for: channel("Das Erste HD"), groupCountry: nil))
+        XCTAssertNil(SmartGroups.target(for: channel("TRT 1 HD"), groupCountry: nil))
     }
 
     func testSportKeywordUsesGroupCountry() {
@@ -39,7 +37,7 @@ final class SmartGroupsTests: XCTestCase {
     }
 
     func testNewsChannel() {
-        XCTAssertEqual(SmartGroups.target(for: channel("n-tv HD"), groupCountry: "DE"), "Deutschland · Nachrichten")
+        XCTAssertEqual(SmartGroups.target(for: channel("Euro News HD"), groupCountry: "DE"), "Deutschland · Nachrichten")
     }
 
     // Negativtests
@@ -66,18 +64,18 @@ final class SmartGroupsTests: XCTestCase {
     func testApplyMovesAndRemovesEmptyMixedGroup() {
         let account = UUID()
         var categories = [MediaCategory(id: "mixed", name: "EU", type: .live, accountID: account)]
-        var channels = [channel("Das Erste HD"), channel("TRT 1"), channel("Sky Sport 1")]
+        var channels = [channel("DE: Das Erste HD"), channel("TR: TRT 1"), channel("DE: Sky Sport 1")]
         let moved = SmartGroups.apply(accountID: account, categories: &categories, channels: &channels).movedChannels
         XCTAssertEqual(moved, 3)
         XCTAssertFalse(categories.contains { $0.id == "mixed" })
-        XCTAssertEqual(Set(categories.map(\.name)), ["Deutschland · Vollprogramm", "Türkei · Vollprogramm", "Deutschland · Sport"])
+        XCTAssertEqual(Set(categories.map(\.name)), ["Deutschland · Weitere", "Türkei · Weitere", "Deutschland · Sport"])
         XCTAssertEqual(Set(channels.map(\.categoryID)), Set(categories.map(\.id)))
     }
 
     func testApplyKeepsGroupWithRemainingChannels() {
         let account = UUID()
         var categories = [MediaCategory(id: "mixed", name: "EU", type: .live, accountID: account)]
-        var channels = [channel("Das Erste HD"), channel("Zzzqq Kanal 77")]
+        var channels = [channel("DE: Das Erste HD"), channel("Zzzqq Kanal 77")]
         SmartGroups.apply(accountID: account, categories: &categories, channels: &channels)
         XCTAssertTrue(categories.contains { $0.id == "mixed" })
         XCTAssertEqual(channels.last?.categoryID, "mixed")
