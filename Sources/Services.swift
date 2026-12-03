@@ -929,6 +929,38 @@ final class TMDBService: @unchecked Sendable {
         }.prefix(20).map { $0 }
     }
 
+    /// Titel-Logo (transparentes PNG) von TMDB: bevorzugt Deutsch, dann Englisch/ohne Sprache, innerhalb davon die beste Bewertung.
+    func logo(series: Bool, tmdbID: Int, apiKey: String) async -> String? {
+        var components = URLComponents(string: "https://api.themoviedb.org/3/\(series ? "tv" : "movie")/\(tmdbID)/images")
+        components?.queryItems = [URLQueryItem(name: "api_key", value: apiKey), URLQueryItem(name: "include_image_language", value: "de,en,null")]
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
+              data.count < 8 * 1024 * 1024,
+              let decoded = try? JSONDecoder().decode(ImagesResponse.self, from: data) else { return nil }
+        return Self.pickLogo(decoded.logos).map { "https://image.tmdb.org/t/p/w500\($0)" }
+    }
+
+    struct LogoCandidate: Decodable, Sendable {
+        var filePath: String
+        var language: String?
+        var voteAverage: Double?
+        enum CodingKeys: String, CodingKey { case language; case filePath = "file_path"; case voteAverage = "vote_average" }
+    }
+    fileprivate struct ImagesResponse: Decodable { var logos: [LogoCandidate] }
+
+    static func pickLogo(_ logos: [LogoCandidate]) -> String? {
+        func tier(_ l: LogoCandidate) -> Int {
+            switch l.language { case "de": return 0; case "en": return 1; case nil: return 2; default: return 3 }
+        }
+        let usable = logos.filter { !$0.filePath.lowercased().hasSuffix(".svg") && tier($0) < 3 }
+        return usable.enumerated().min { a, b in
+            (tier(a.element), -(a.element.voteAverage ?? 0), a.offset) < (tier(b.element), -(b.element.voteAverage ?? 0), b.offset)
+        }?.element.filePath
+    }
+
     private struct CastResponse: Decodable {
         struct Person: Decodable {
             var name: String

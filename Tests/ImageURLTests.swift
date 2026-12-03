@@ -19,3 +19,13 @@ final class ImageURLTests: XCTestCase {
         XCTAssertNil(ImageURL.clean("(\n)"))
     }
 }
+
+final class TmdbLogoPickTests: XCTestCase {
+    private func l(_ p: String, _ lang: String?, _ v: Double) -> TMDBService.LogoCandidate { .init(filePath: p, language: lang, voteAverage: v) }
+    func testGermanBeatsBetterRatedEnglish() { XCTAssertEqual(TMDBService.pickLogo([l("/en.png", "en", 9), l("/de.png", "de", 3)]), "/de.png") }
+    func testBestVoteWithinLanguage() { XCTAssertEqual(TMDBService.pickLogo([l("/a.png", "en", 3), l("/b.png", "en", 5)]), "/b.png") }
+    func testNoLanguageAfterEnglish() { XCTAssertEqual(TMDBService.pickLogo([l("/n.png", nil, 9), l("/en.png", "en", 1)]), "/en.png") }
+    func testSvgAndForeignSkipped() { XCTAssertNil(TMDBService.pickLogo([l("/x.svg", "de", 9), l("/fr.png", "fr", 9)])) }
+    func testEmpty() { XCTAssertNil(TMDBService.pickLogo([])) }
+    func testTieKeepsFirst() { XCTAssertEqual(TMDBService.pickLogo([l("/1.png", "de", 5), l("/2.png", "de", 5)]), "/1.png") }
+}

@@ -1041,7 +1041,8 @@ struct SeriesDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             Color.clear.frame(height: PlatformLayout.posterWidth > 150 ? 150 : 60)
-            Text(series.name).font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 50 : 30, relativeTo: .largeTitle)).lineLimit(1)
+            TitleLogo(name: series.name, searchTitle: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year,
+                      isSeries: true, textSize: PlatformLayout.posterWidth > 150 ? 50 : 30)
             HStack(spacing: 14) {
                 if let year = currentSeries.year { Text(year) }
                 if !seasons.isEmpty { Text("\(seasons.count) Staffel\(seasons.count == 1 ? "" : "n")") }
