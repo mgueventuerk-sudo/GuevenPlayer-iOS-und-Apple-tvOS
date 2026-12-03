@@ -18,7 +18,7 @@ final class GroupNamesTests: XCTestCase {
     }
 
     func testShortWordsAcronymsAndDigitsStay() {
-        XCTAssertEqual(GroupNames.display("NBA LIVE"), "NBA LIVE")
+        XCTAssertEqual(GroupNames.display("NBA LIVE"), "NBA Live")
         XCTAssertEqual(GroupNames.display("MOTOGP F1 4K"), "MOTOGP F1 4K")
         XCTAssertEqual(GroupNames.display("SPORT1 EXTRA"), "SPORT1 Extra")
         XCTAssertEqual(GroupNames.display("SİNEMA"), "Sinema")

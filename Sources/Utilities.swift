@@ -639,7 +639,12 @@ enum NameCleaning {
     static func clean(_ raw: String) -> Result {
         let info = MediaTitle.parse(raw)
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = scrub(info.title)
+        var name = scrub(info.title)
+        // „Full HD“: der Parser entfernt nur „HD“ und lässt „Full“ stehen.
+        if raw.range(of: "full\\s*hd", options: [.regularExpression, .caseInsensitive]) != nil,
+           let tail = name.range(of: "\\s+full$", options: [.regularExpression, .caseInsensitive]) {
+            name.removeSubrange(tail)
+        }
         return Result(name: name, original: name == trimmed ? nil : raw, resolution: info.resolution)
     }
 
