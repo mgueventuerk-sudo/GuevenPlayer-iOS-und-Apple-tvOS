@@ -1624,11 +1624,20 @@ final class AppStore: ObservableObject {
     /// Neues Passwort für einen bestehenden Zugang (Xtream wird vorher beim Server geprüft).
     func updatePassword(_ password: String, for account: PlaylistAccount) async throws {
         guard !password.isEmpty else { throw AppError.invalidInput("Passwort fehlt") }
-        if account.type == .xtream { _ = try await xtream.verify(account: account, password: password) }
+        // Erst speichern, dann prüfen: Eine fehlgeschlagene Anbieter-Prüfung (Verbindungslimit, Netz, Ablauf) darf ein richtiges Passwort nicht verwerfen.
         guard KeychainStore.set(password, key: account.credentialKey) == errSecSuccess else {
             throw AppError.network("Zugangsdaten konnten nicht sicher in der Keychain gespeichert werden")
         }
-        showNotice("Passwort für „\(account.name)“ gespeichert.", kind: .success)
+        guard account.type == .xtream else {
+            showNotice("Passwort für „\(account.name)“ gespeichert.", kind: .success)
+            return
+        }
+        do {
+            _ = try await xtream.verify(account: account, password: password)
+            showNotice("Passwort für „\(account.name)“ gespeichert.", kind: .success)
+        } catch {
+            showNotice("Passwort für „\(account.name)“ gespeichert, aber der Anbieter hat es nicht bestätigt: \(UserMessage.text(error, "Prüfung fehlgeschlagen"))", kind: .error)
+        }
     }
 
     func playbackURL(for streamURL: String, accountID: UUID) -> (url: URL, headers: [String: String])? {

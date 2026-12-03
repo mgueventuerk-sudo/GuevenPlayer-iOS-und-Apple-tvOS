@@ -14,15 +14,17 @@ enum KeychainStore {
         return dir.appendingPathComponent("credentials.fallback")
     }
 
-    private static func fallbackUpdate(_ change: (inout [String: String]) -> Void) {
+    @discardableResult
+    private static func fallbackUpdate(_ change: (inout [String: String]) -> Void) -> Bool {
         fallbackLock.lock(); defer { fallbackLock.unlock() }
-        guard var url = fallbackURL else { return }
+        guard var url = fallbackURL else { return false }
         var map = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
         change(&map)
-        guard let data = try? JSONEncoder().encode(map) else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard let data = try? JSONEncoder().encode(map) else { return false }
+        do { try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) } catch { return false }
         var values = URLResourceValues(); values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
+        return true
     }
 
     private static func fallbackGet(_ key: String) -> String? {
@@ -34,8 +36,11 @@ enum KeychainStore {
 
     @discardableResult
     static func set(_ value: String, key: String) -> OSStatus {
-        fallbackUpdate { $0[key] = value }
-        return setKeychain(value, key: key)
+        let fallbackSaved = fallbackUpdate { $0[key] = value }
+        let status = setKeychain(value, key: key)
+        if status != errSecSuccess { AppLog.shared.log("Schlüsselbund", "Schreiben fehlgeschlagen (OSStatus \(status)), Container-Kopie: \(fallbackSaved ? "ok" : "fehlgeschlagen")") }
+        // Lesbar bleibt das Passwort, wenn eine der beiden Ablagen es hält (`get` liest beide).
+        return fallbackSaved ? errSecSuccess : status
     }
 
     @discardableResult
