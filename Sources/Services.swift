@@ -605,20 +605,23 @@ final class XtreamService: @unchecked Sendable {
         }
         let started = Date()
         let label = "\(url.host ?? "?")\(url.lastPathComponent.isEmpty ? "" : "/" + url.lastPathComponent)"
-        let result: (Data, URLResponse)
+        // Auf Datei laden statt in den Speicher: Die Größe wird geprüft, bevor die Antwort im RAM landet.
+        let downloaded: (URL, URLResponse)
         do {
-            result = try await session.data(from: url)
+            downloaded = try await session.download(from: url)
         } catch {
             AppLog.shared.log("Netz", "\(label) fehlgeschlagen nach \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(error.localizedDescription)")
             throw error
         }
-        let (data, response) = result
-        AppLog.shared.log("Netz", "\(label) → HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1), \(data.count / 1024) KB, \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+        let (fileURL, response) = downloaded
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0
+        AppLog.shared.log("Netz", "\(label) → HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1), \(size / 1024) KB, \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
         guard let http = response as? HTTPURLResponse else { throw AppError.network("Keine gültige Serverantwort") }
         if http.statusCode == 401 || http.statusCode == 403 { throw AppError.credentialsRejected }
         guard (200..<300).contains(http.statusCode) else { throw AppError.network("Server antwortet mit HTTP \(http.statusCode)") }
-        guard data.count < 256 * 1024 * 1024 else { throw AppError.network("Antwort ist zu groß") }
-        return data
+        guard size < 256 * 1024 * 1024 else { throw AppError.network("Antwort ist zu groß") }
+        return try Data(contentsOf: fileURL, options: .mappedIfSafe)
     }
 
     private func stringValue(_ value: Any?) -> String {
