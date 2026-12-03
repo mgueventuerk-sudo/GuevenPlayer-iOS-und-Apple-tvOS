@@ -81,8 +81,8 @@ enum ChannelCatalogUpdate {
         directory: URL = guevenPersistedStorageFolder(),
         defaults: UserDefaults = .standard,
         check: Check = Check(),
-        clock: @Sendable () -> Date = Date.init,
-        fetch: @Sendable (URL) async throws -> Data = ChannelCatalogUpdate.download
+        clock: () -> Date = Date.init,
+        fetch: (URL) async throws -> Data = ChannelCatalogUpdate.download
     ) async -> Outcome {
         let now = clock()
         if !force {
