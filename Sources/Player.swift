@@ -42,6 +42,31 @@ final class PlaybackClock: ObservableObject {
     @Published var buffered: TimeInterval = 0
 }
 
+/// Hosts, die nur für begrenzte Zeit gemieden werden (z. B. HLS-Variante abgelehnt): ein Netz-Aussetzer sperrt nicht für immer.
+struct HostCooldown {
+    let ttl: TimeInterval
+    private var until: [String: Date] = [:]
+    init(ttl: TimeInterval) { self.ttl = ttl }
+    mutating func insert(_ host: String, now: Date = Date()) { until[host] = now.addingTimeInterval(ttl) }
+    func contains(_ host: String, now: Date = Date()) -> Bool { until[host].map { $0 > now } ?? false }
+}
+
+/// Ein eindeutiger Zustand aus den verstreuten Feldern des Players (nur lesend, steuert nichts).
+/// `retrying` umfasst auch Quellenwechsel und Wächter-Hinweise (`recoveryMessage`).
+enum PlayerPhase: Equatable, Sendable {
+    case idle, loading, playing, buffering, paused, retrying, failed
+
+    static func resolve(hasItem: Bool, hasError: Bool, isRecovering: Bool, hasEngine: Bool,
+                        firstReady: Bool, isPlaying: Bool, isBuffering: Bool) -> PlayerPhase {
+        guard hasItem else { return .idle }
+        if hasError { return .failed }
+        if isRecovering { return .retrying }
+        if !hasEngine || !firstReady { return .loading }
+        if !isPlaying { return .paused }
+        return isBuffering ? .buffering : .playing
+    }
+}
+
 @MainActor
 final class PlaybackManager: NSObject, ObservableObject {
     @Published var player: AVPlayer?
@@ -81,11 +106,15 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var playbackGeneration = 0
     private var transports: [StreamTransport] = []
     /// Hosts, deren HLS-Variante (.m3u8 statt .ts) in dieser Sitzung scheiterte.
-    private static var hlsVariantRejectedHosts = Set<String>()
+    private static var hlsVariantRejectedHosts = HostCooldown(ttl: 600)
     private var transportIndex = 0
     private var proxySessionID: String?
     private var readinessTask: Task<Void, Never>?
     private var launchedAt = Date()
+    /// Quell-Header des laufenden Starts: Transportwechsel nutzen sie weiter, statt sie aus der Primärquelle neu zu raten.
+    private var launchHeaders: [String: String] = [:]
+    private var pausedAt: Date?
+    private var liveEndReloads = 0
     private var autoIntroSkippedKey: String?
     private var audioGroup: AVMediaSelectionGroup?
     private var subtitleGroup: AVMediaSelectionGroup?
@@ -110,6 +139,12 @@ final class PlaybackManager: NSObject, ObservableObject {
     private let recoveryMemory = DefaultsRecoveryMemory()
     let pipState = PictureInPictureState()
     weak var store: AppStore?
+
+    var phase: PlayerPhase {
+        PlayerPhase.resolve(hasItem: currentItem != nil, hasError: errorMessage != nil, isRecovering: recoveryMessage != nil,
+                            hasEngine: player != nil || vlcEngine != nil, firstReady: failoverPlayedOnce,
+                            isPlaying: isPlaying, isBuffering: isBuffering)
+    }
 
     override init() {
         super.init()
@@ -216,13 +251,13 @@ final class PlaybackManager: NSObject, ObservableObject {
         guard let item = currentItem else { return false }
         switch step {
         case .reload:
-            reload(item, variant: variantIndex)
+            reload(item, variant: variantIndex, bySupervisor: true)
             return true
         case .switchVariant:
             let variants = [item.streamURL] + item.fallbackStreamURLs
             guard variants.count > 1 else { return false }
             variantIndex = warmIndex ?? (variantIndex + 1) % variants.count
-            reload(item, variant: variantIndex)
+            reload(item, variant: variantIndex, bySupervisor: true)
             return true
         case .seekToLive:
             guard let range = player?.currentItem?.seekableTimeRanges.last?.timeRangeValue else { return false }
@@ -257,12 +292,20 @@ final class PlaybackManager: NSObject, ObservableObject {
         guard let item = currentItem, !item.fallbackStreamURLs.isEmpty, lastPathSatisfied, errorMessage == nil else { return }
         let now = Date()
         if !failoverPlayedOnce {
-            if now.timeIntervalSince(failoverStartedAt) > SourceFailover.startTimeout(isLive: item.isLive) {
+            // Frist zählt ab dem Start des laufenden Abspielwegs; die Umpackung braucht mindestens zwei Segmente (≥ 4 s).
+            var repackaged = false
+            if transports.indices.contains(transportIndex), case .repackaged = transports[transportIndex] { repackaged = true }
+            let began = max(failoverStartedAt, launchedAt)
+            if now.timeIntervalSince(began) > SourceFailover.startTimeout(isLive: item.isLive, repackaged: repackaged) {
                 _ = failOver(reason: "Start-Zeitüberschreitung", remember: true)
             }
             return
         }
-        guard isBuffering, isPlaying else { failoverStallSince = nil; return }
+        // Hänger erkennt bei eingeschaltetem Wächter dessen Detektor; zwei Wechsler gegeneinander wären Doppelsprünge.
+        guard !supervisorEnabled else { failoverStallSince = nil; return }
+        // isBuffering kommt nur aus dem Zeitbeobachter, der bei stehender Zeit schweigt: Status des Players direkt prüfen.
+        let stalled = isBuffering || player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        guard stalled, isPlaying else { failoverStallSince = nil; return }
         let since = failoverStallSince ?? now
         failoverStallSince = since
         if now.timeIntervalSince(since) > SourceFailover.stallTimeout(isLive: item.isLive) {
@@ -289,7 +332,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         return true
     }
 
-    private func reload(_ item: PlaybackItem, variant: Int) {
+    /// `bySupervisor`: Maßnahme des Wächters selbst. Jeder andere Neustart (Quellenwechsel, Fortsetzen) verwirft dessen geplante Maßnahme.
+    private func reload(_ item: PlaybackItem, variant: Int, bySupervisor: Bool = false) {
         var reloaded = item
         let variants = [item.streamURL] + item.fallbackStreamURLs
         reloaded.streamURL = variants[min(max(variant, 0), variants.count - 1)]
@@ -299,6 +343,10 @@ final class PlaybackManager: NSObject, ObservableObject {
         teardownEngineOnly()
         errorMessage = nil
         resetFailoverClock()
+        selectedAudioTrackID = nil       // Spuren-IDs gelten nur für die Quelle, die sie geliefert hat
+        selectedSubtitleTrackID = nil
+        pausedAt = nil
+        if !bySupervisor, supervisorEnabled { supervisor?.onExternalRestart() }
         if adoptStandby(index: variant, item: reloaded) { return }
         start(reloaded)
     }
@@ -429,6 +477,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         held.observer?.invalidate()
         standby = nil
         proxySessionID = held.sessionID
+        launchHeaders = store?.playbackURL(for: item.streamURL, accountID: item.accountID)?.headers ?? [:]
         attachEngine(held.player, item: item)
         if let playerItem = held.player.currentItem { itemStatusChanged(playerItem) }
         AppLog.shared.log("Player", "Wechsel auf vorgeladene Ersatzquelle \(index + 1) – ohne Ladezeit")
@@ -458,6 +507,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         guard let item = currentItem else { return }
         let count = 1 + item.fallbackStreamURLs.count
         guard index >= 0, index < count, index != variantIndex else { return }
+        if supervisorEnabled { supervisor?.onUserInterrupt() }
         variantIndex = index
         reload(item, variant: index)
     }
@@ -508,6 +558,14 @@ final class PlaybackManager: NSObject, ObservableObject {
     // MARK: Health-Snapshot
 
     private func healthSnapshot() -> HealthSnapshot? {
+        if vlcEngine != nil {
+            // Externe Engine: nur Position und Puffern bekannt (Bytes, Bilder, Spuren: nil = Erkennung aus).
+            // Vor dem ersten Ton gilt die Transportfrist (20 s), nicht der Wächter.
+            guard vlcStarted else { return nil }
+            return HealthSnapshot(phase: isBuffering ? .buffering : .ready, isPlaying: isPlaying,
+                                  positionMs: Int(max(0, position) * 1_000), bytesLoaded: nil, renderedFrames: nil,
+                                  audioUnits: nil, hasVideoTrack: nil, hasAudioTrack: nil, liveOffsetMs: nil, pictureShown: nil)
+        }
         guard let player, let item = player.currentItem else { return nil }
         let phase: PlaybackPhase
         switch item.status {
@@ -629,6 +687,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         variantIndex = 0
         failoverRemember = true
         resetFailoverClock()
+        pausedAt = nil
+        liveEndReloads = 0
         autoIntroSkippedKey = nil
         autoAdvanceFired = false
         didReachEnd = false
@@ -677,6 +737,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = "Das Format \(ext) kann der Apple TV nicht abspielen (nur HLS, MP4, MOV). Bitte eine andere Quelle oder Variante wählen."
             return
         }
+        launchHeaders = source.headers
         launch(item, headers: source.headers, generation: playbackGeneration)
     }
 
@@ -836,7 +897,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .failed:
             let generation = playbackGeneration
             if let item = currentItem {
-                advanceTransport(item, headers: [:], generation: generation, reason: "Zusatz-Engine-Fehler")
+                advanceTransport(item, headers: launchHeaders, generation: generation, reason: "Zusatz-Engine-Fehler")
             }
         case .time(let newPosition, let length):
             if abs(newPosition - position) >= 0.25 { position = newPosition }
@@ -935,7 +996,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             if let group = audioSelectionGroup {
                 self.audioGroup = group
                 self.audioOptions = Dictionary(uniqueKeysWithValues: group.options.enumerated().map { (identifier(for: $0.element, index: $0.offset), $0.element) })
-                self.audioTracks = self.audioOptions.keys.sorted().map { TrackChoice(id: $0, title: trackTitle($0).isEmpty ? $0 : trackTitle($0)) }
+                self.audioTracks = Self.sortedTrackIDs(self.audioOptions.keys).map { TrackChoice(id: $0, title: trackTitle($0).isEmpty ? $0 : trackTitle($0)) }
                 let key = item.contentKey + "|audio"
                 if let remembered = self.store?.settings.trackSelections[key], self.audioOptions[remembered] != nil {
                     self.selectAudioTrack(id: remembered, persist: false)
@@ -944,13 +1005,19 @@ final class PlaybackManager: NSObject, ObservableObject {
             if let group = subtitleSelectionGroup {
                 self.subtitleGroup = group
                 self.subtitleOptions = Dictionary(uniqueKeysWithValues: group.options.enumerated().map { (identifier(for: $0.element, index: $0.offset), $0.element) })
-                self.subtitleTracks = self.subtitleOptions.keys.sorted().map { TrackChoice(id: $0, title: trackTitle($0).isEmpty ? $0 : trackTitle($0)) }
+                self.subtitleTracks = Self.sortedTrackIDs(self.subtitleOptions.keys).map { TrackChoice(id: $0, title: trackTitle($0).isEmpty ? $0 : trackTitle($0)) }
                 let key = item.contentKey + "|subtitle"
                 if let remembered = self.store?.settings.trackSelections[key] {
                     self.selectSubtitleTrack(id: remembered.isEmpty ? nil : remembered, persist: false)
                 }
             }
         }
+    }
+
+    /// Spuren-IDs beginnen mit ihrem Index („10|tr|…“): numerisch sortieren, nicht als Text („10“ vor „2“).
+    static func sortedTrackIDs(_ ids: some Sequence<String>) -> [String] {
+        func index(_ id: String) -> Int { Int(id.prefix { $0 != "|" }) ?? 0 }
+        return ids.sorted { (index($0), $0) < (index($1), $1) }
     }
 
     func selectAudioTrack(id: String, persist: Bool = true) {
@@ -994,9 +1061,39 @@ final class PlaybackManager: NSObject, ObservableObject {
         if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.pause()
         vlcEngine?.pause()
+        pausedAt = Date()
         isPlaying = false
         isBuffering = false
         recoveryMessage = nil
+    }
+
+    /// Nach der Pause neu starten, wenn Fortsetzen allein nicht reicht: Der Start wurde nie fertig (die Pause hat die
+    /// Transportfrist abgeschaltet) oder ein Live-Strom lag so lange still, dass Fenster und lokaler Server weg sind.
+    private func restartAfterPause(_ item: PlaybackItem) -> Bool {
+        let pausedFor = pausedAt.map { Date().timeIntervalSince($0) } ?? 0
+        pausedAt = nil
+        let neverStarted = !failoverPlayedOnce && !transports.isEmpty && (player != nil || vlcEngine != nil)
+        if neverStarted {
+            isPlaying = true
+            launch(item, headers: launchHeaders, generation: playbackGeneration)
+            return true
+        }
+        if item.isLive, pausedFor > 30 {
+            isPlaying = true
+            reload(item, variant: variantIndex)
+            return true
+        }
+        return false
+    }
+
+    /// App im Hintergrund (Home-Taste, Standby): Ton, Wächter-Eingriffe und Ersatzquelle dürfen nicht weiterlaufen.
+    func suspendForBackground() {
+        guard let current = currentItem else { return }
+        releaseStandby()
+        if isPlaying { pause() }
+        if !current.isLive {
+            store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
+        }
     }
 
     func resume() {
@@ -1004,6 +1101,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             didReachEnd = false
             seek(to: 0)
         }
+        if let item = currentItem, restartAfterPause(item) { return }
         if let seconds = player?.currentTime().seconds, seconds.isFinite { position = max(0, seconds) }
         player?.play()
         player?.rate = playbackRate
@@ -1101,7 +1199,12 @@ final class PlaybackManager: NSObject, ObservableObject {
         standbyFailed.removeAll()
         standbyRetryAt = .distantPast
         teardownEngineOnly()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        pausedAt = nil
+        if clearItem {
+            // Nur beim echten Verlassen: beim Zappen (clearItem == false) bleiben Audio-Session und Display-Modus stehen.
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            resetDisplayCriteria()
+        }
         if clearItem { currentItem = nil }
         if clearItem { nextItem = nil }
         presentationItem = nil
@@ -1170,7 +1273,6 @@ final class PlaybackManager: NSObject, ObservableObject {
         player?.pause()
         player?.replaceCurrentItem(with: nil)   // Decoder + Netz-Session sofort frei (schnelleres Zappen)
         player = nil
-        resetDisplayCriteria()
         vlcEngine?.stop()
         vlcEngine = nil
     }
@@ -1178,13 +1280,28 @@ final class PlaybackManager: NSObject, ObservableObject {
     private func handlePlaybackEnded() {
         guard let current = currentItem else { return }
         if current.isLive {
-            if supervisorEnabled { supervisor?.onEngineState(EngineState(phase: .ended)) }
+            if supervisorEnabled { supervisor?.onEngineState(EngineState(phase: .ended)) } else { reloadEndedLive(current) }
             return
         }
         didReachEnd = true
         isPlaying = false
         isBuffering = false
         store?.saveProgress(key: current.contentKey, position: max(duration, position), duration: duration, watched: true)
+    }
+
+    /// Wächter aus: Live-Ende nicht als Standbild stehen lassen. Höchstens 3 Neustarts je Sender, je 1 s Abstand.
+    private func reloadEndedLive(_ item: PlaybackItem) {
+        guard liveEndReloads < 3 else {
+            errorMessage = "Der Live-Stream wurde beendet – bitte erneut öffnen oder eine andere Quelle wählen."
+            return
+        }
+        liveEndReloads += 1
+        let generation = playbackGeneration
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let self, self.playbackGeneration == generation, self.currentItem != nil else { return }
+            self.reload(item, variant: self.variantIndex)
+        }
     }
 
     /// Hänger erkennt der Wächter selbst (Detektoren im Takt); die System-Meldung dient nur als Anstoß.
@@ -1195,8 +1312,7 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     private func handleFailure(_ message: String, state: EngineState = EngineState(phase: .error, errorKind: .other)) {
         if let item = currentItem, transportIndex + 1 < transports.count, position < 1 {
-            let headers = store?.playbackURL(for: item.streamURL, accountID: item.accountID)?.headers ?? [:]
-            advanceTransport(item, headers: headers, generation: playbackGeneration, reason: message)
+            advanceTransport(item, headers: launchHeaders, generation: playbackGeneration, reason: message)
             return
         }
         if lastPathSatisfied, failOver(reason: message, remember: true) { return }
@@ -1211,7 +1327,11 @@ final class PlaybackManager: NSObject, ObservableObject {
 
 enum SourceFailover {
     /// Wie Android `LiveFailover`: 3 s Live, 8 s Film/Serie (Start und Hänger).
-    static func startTimeout(isLive: Bool) -> TimeInterval { isLive ? 3 : 8 }
+    /// Umpackung (lokaler HLS-Server) liefert die Playlist erst nach zwei Segmenten: dort 10 s statt 3 s.
+    static func startTimeout(isLive: Bool, repackaged: Bool = false) -> TimeInterval {
+        if isLive && repackaged { return 10 }
+        return isLive ? 3 : 8
+    }
     static func stallTimeout(isLive: Bool) -> TimeInterval { isLive ? 3 : 8 }
 
     /// Nächste Quelle in Listenreihenfolge, ohne Umbruch (Android `nextSourceIndex`).

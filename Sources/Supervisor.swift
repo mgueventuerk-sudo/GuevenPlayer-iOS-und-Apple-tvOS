@@ -1104,6 +1104,14 @@ final class PlaybackSupervisor {
         publish(SupervisorStatus())
     }
 
+    /// Der Player wurde außerhalb des Wächters neu gestartet (Quellenwechsel, Fortsetzen): eine noch geplante Maßnahme
+    /// galt der alten Sitzung und verfällt, sonst bricht sie den gesunden Neustart ab.
+    func onExternalRestart() {
+        guard pending != nil else { return }
+        pending = nil
+        publish(SupervisorStatus())
+    }
+
     func stop() {
         pending = nil
         session = nil

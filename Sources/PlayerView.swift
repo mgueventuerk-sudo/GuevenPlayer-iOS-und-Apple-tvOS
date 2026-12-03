@@ -47,7 +47,7 @@ struct PlayerView: View {
                 #if !os(tvOS)
                 VStack {
                     HStack {
-                        Button { manager.stop(); dismiss() } label: {
+                        Button { leavePlayer() } label: {
                             Image(systemName: "xmark")
                                 .font(.title2.weight(.semibold))
                                 .padding(12)
@@ -105,7 +105,7 @@ struct PlayerView: View {
                     #if !os(tvOS)
                     VStack {
                         HStack {
-                            Button { manager.stop(); dismiss() } label: {
+                            Button { leavePlayer() } label: {
                                 Image(systemName: "xmark")
                                     .font(.title2.weight(.semibold))
                                     .padding(12)
@@ -161,11 +161,11 @@ struct PlayerView: View {
         }
         #if os(tvOS)
         .onExitCommand {
-            if useSystemPlayer { manager.stop(); dismiss() }
+            if useSystemPlayer { leavePlayer() }
             else if sidePanel != nil { sidePanel = nil }
             else if showQuickZap { showQuickZap = false }
             else if controlsVisible { controlsVisible = false }
-            else { manager.stop(); dismiss() }
+            else { leavePlayer() }
         }
         .onPlayPauseCommand {
             transportPlayPause()
@@ -275,6 +275,14 @@ struct PlayerView: View {
         }
     }
 
+    /// Verlassen gewinnt immer: ein noch wartender Zap darf nach dem Stopp nichts mehr starten.
+    private func leavePlayer() {
+        zapTask?.cancel()
+        bannerHideTask?.cancel()
+        manager.stop()
+        dismiss()
+    }
+
     private func transportPlayPause() {
         let now = Date()
         guard now.timeIntervalSince(lastTransportInteraction) > 0.35 else { return }
@@ -351,7 +359,7 @@ struct PlayerView: View {
     /// Obere Zeile wie auf Android: Zurück, Nummer, Name, Qualität, LIVE, rechts die Uhrzeit.
     private var topBar: some View {
         HStack(spacing: 18) {
-            Button { manager.stop(); dismiss() } label: { toolIcon("arrow.left") }
+            Button { leavePlayer() } label: { toolIcon("arrow.left") }
                 .accessibilityLabel("Schließen")
                 .buttonStyle(PlayerToolButtonStyle())
                 .focused($transportFocus, equals: .close)

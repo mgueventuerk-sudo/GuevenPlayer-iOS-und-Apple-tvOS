@@ -16,6 +16,8 @@ final class LocalHLSProxy: @unchecked Sendable {
         var task: URLSessionDataTask?
         var urlSession: URLSession?
         var reconnects = 0
+        /// Endgültiger Upstream-Fehler (401/403/404/410/429): wird an den Player durchgereicht statt als 504 verschluckt.
+        var failedStatus: Int?
         var lastTouch = Date()
         var closed = false
         var waiting: [NWConnection] = []
@@ -42,7 +44,7 @@ final class LocalHLSProxy: @unchecked Sendable {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 completionHandler(.cancel)
-                owner?.streamEnded(sessionID, failed: true, retry: ![401, 403, 404, 410].contains(http.statusCode))
+                owner?.streamEnded(sessionID, failed: true, retry: !LocalHLSProxy.isFinal(http.statusCode), status: http.statusCode)
             } else {
                 completionHandler(.allow)
             }
@@ -53,6 +55,22 @@ final class LocalHLSProxy: @unchecked Sendable {
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
             if (error as NSError?)?.code == NSURLErrorCancelled { return }
             owner?.streamEnded(sessionID, failed: error != nil)
+        }
+    }
+
+    /// Diese Antworten ändert ein sofortiges Wiederholen nicht: 429 und Zugangsfehler gehören dem Wächter (Backoff, Hinweis).
+    static func isFinal(_ status: Int) -> Bool { [401, 403, 404, 410, 429].contains(status) }
+
+    static func reasonPhrase(_ status: Int) -> String {
+        switch status {
+        case 200: return "OK"
+        case 401: return "Unauthorized"
+        case 403: return "Forbidden"
+        case 404: return "Not Found"
+        case 405: return "Method Not Allowed"
+        case 410: return "Gone"
+        case 429: return "Too Many Requests"
+        default: return "Gateway Timeout"
         }
     }
 
@@ -137,6 +155,7 @@ final class LocalHLSProxy: @unchecked Sendable {
             let comps = path.split(separator: "/").map(String.init)
             guard comps.count == 3, comps[0] == "s", let session = self.sessions[comps[1]] else { self.respond(conn, status: 404, body: Data()); return }
             session.lastTouch = Date()
+            if let status = session.failedStatus { self.respond(conn, status: status, body: Data()); return }
             if comps[2] == "index.m3u8" {
                 self.servePlaylist(session, conn)
             } else if comps[2].hasPrefix("seg"), comps[2].hasSuffix(".ts"),
@@ -175,7 +194,7 @@ final class LocalHLSProxy: @unchecked Sendable {
     }
 
     private func respond(_ conn: NWConnection, status: Int, body: Data, type: String = "text/plain") {
-        let reason = status == 200 ? "OK" : (status == 404 ? "Not Found" : (status == 405 ? "Method Not Allowed" : "Gateway Timeout"))
+        let reason = Self.reasonPhrase(status)
         let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
         var payload = Data(head.utf8)
         payload.append(body)
@@ -234,11 +253,14 @@ final class LocalHLSProxy: @unchecked Sendable {
         }
     }
 
-    fileprivate func streamEnded(_ id: String, failed: Bool, retry: Bool = true) {
+    fileprivate func streamEnded(_ id: String, failed: Bool, retry: Bool = true, status: Int? = nil) {
         guard let s = sessions[id], !s.closed else { return }
         s.urlSession?.invalidateAndCancel()
         s.task = nil
-        guard retry, s.reconnects < maxReconnects else { drop(id); return }
+        guard retry, s.reconnects < maxReconnects else {
+            if !retry, let status { fail(s, status: status) } else { drop(id) }
+            return
+        }
         s.reconnects += 1
         s.segmenter.restart()
         let delay = min(Double(s.reconnects), 4)
@@ -246,6 +268,14 @@ final class LocalHLSProxy: @unchecked Sendable {
             guard let self, let s = self.sessions[id] else { return }
             self.connect(s)
         }
+    }
+
+    /// Sitzung bleibt bis zum Aufräumen stehen und antwortet dem Player mit dem echten Statuscode.
+    private func fail(_ s: Session, status: Int) {
+        s.closed = true
+        s.failedStatus = status
+        for conn in s.waiting { respond(conn, status: status, body: Data()) }
+        s.waiting.removeAll()
     }
 
     private func drop(_ id: String) {

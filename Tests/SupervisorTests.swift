@@ -265,6 +265,27 @@ final class SupervisorTests: XCTestCase {
         XCTAssertFalse(supervisor.status.waitingForNetwork)
     }
 
+    func testPendingActionRunsWithoutExternalRestart() {
+        let supervisor = makeSupervisor()
+        supervisor.start(liveNoAlt)
+        supervisor.onPrepared()
+        supervisor.onEngineState(EngineState(phase: .error, errorKind: .network))
+        run(supervisor, for: 5_000, health: snapshot(.ready, playing: true, position: now))
+        XCTAssertFalse(executed.isEmpty, "Ohne externen Neustart läuft die geplante Maßnahme")
+    }
+
+    /// Nutzer oder Quellenwechsel startet neu, während der Wächter noch eine Maßnahme plant: die alte Maßnahme verfällt.
+    func testExternalRestartDropsPendingAction() {
+        let supervisor = makeSupervisor()
+        supervisor.start(liveNoAlt)
+        supervisor.onPrepared()
+        supervisor.onEngineState(EngineState(phase: .error, errorKind: .network))
+        supervisor.onExternalRestart()
+        run(supervisor, for: 5_000, health: snapshot(.ready, playing: true, position: now))
+        XCTAssertTrue(executed.isEmpty)
+        XCTAssertNil(supervisor.status.failure)
+    }
+
     func testProviderBreakerStopsLadderAcrossManyChannels() {
         let breaker = ProviderBreaker()
         let supervisor = makeSupervisor(breaker: breaker)
