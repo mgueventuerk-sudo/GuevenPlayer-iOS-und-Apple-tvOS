@@ -282,7 +282,9 @@ Section("Oberfläche") {
                     ForEach(PreloadStorage.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Alle Zugänge gemeinsam anzeigen", isOn: $store.settings.showAllAccounts)
-                Toggle("Sender in Gruppen A–Z sortieren", isOn: $store.settings.channelsAlphabetical)
+                Picker("Reihenfolge der Sender", selection: $store.settings.groupSort) {
+                    ForEach(SortPolicy.all, id: \.self) { Text($0).tag($0) }
+                }
             }
             case .system:
             #if os(tvOS)

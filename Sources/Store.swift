@@ -225,8 +225,8 @@ enum DerivedLibraryComputer {
         }
         // „Alle Zugänge“: gleiche Sender verschiedener Zugänge zu einem Eintrag zusammenführen (Android-Clusterer).
         let combined = scopedAccount == nil ? CombinedChannels.merge(result).channels : result
-        // A–Z nach Android-NameSort (ohne Länder-Vorsätze und Qualität, Zahlen als Zahl); sonst Anbieter-Reihenfolge.
-        if settings.channelsAlphabetical { return NameSort.sorted(combined, name: \.name) }
+        // A–Z nach Android-NameSort (ohne Länder-Vorsätze und Qualität, Zahlen als Zahl); sonst Anbieter-Reihenfolge (SortPolicy).
+        if SortPolicy.isAlphabetical(settings.groupSort, allAccounts: scopedAccount == nil) { return NameSort.sorted(combined, name: \.name) }
         // Schlüssel einmal berechnen statt ICU-Vergleich pro Paar (bei 100 000+ Sendern ein Vielfaches schneller).
         var keyed = combined.map { (key: $0.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil), row: $0) }
         keyed.sort { lhs, rhs in
@@ -282,7 +282,6 @@ final class AppStore: ObservableObject {
             guard oldValue.hiddenCountries != settings.hiddenCountries
                 || oldValue.showAllAccounts != settings.showAllAccounts
                 || oldValue.activePlaylistID != settings.activePlaylistID
-                || oldValue.channelsAlphabetical != settings.channelsAlphabetical
                 || oldValue.groupSort != settings.groupSort else { return }
             invalidateDerivedCaches()
         }
