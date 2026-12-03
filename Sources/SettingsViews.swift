@@ -199,8 +199,9 @@ Section("Wiedergabe") {
                 Toggle("Automatische Optimierung", isOn: $store.settings.automaticOptimization)
                 Picker("Mobile Qualität", selection: $store.settings.mobileQuality) {
                     Text("Aus").tag("Aus")
-                    Text("Daten sparen").tag("Daten sparen")
-                    Text("HD bevorzugen").tag("HD bevorzugen")
+                    Text("Hoch (bis 1080p)").tag("Hoch")
+                    Text("Mittel (bis 720p)").tag("Mittel")
+                    Text("Niedrig (bis 480p)").tag("Niedrig")
                 }
                 Picker("Intro überspringen", selection: $store.settings.introSkipMode) {
                     Text("Button einblenden").tag("Button einblenden")

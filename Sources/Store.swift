@@ -1571,7 +1571,8 @@ final class AppStore: ObservableObject {
             rows.append(row)
         }
         let order = accounts.map(\.id)
-        return PlaylistSources.order(rows, account: \.accountID) { order.firstIndex(of: $0) ?? Int.max }
+        let ordered = PlaylistSources.order(rows, account: \.accountID) { order.firstIndex(of: $0) ?? Int.max }
+        return MobileQualityOrder.order(ordered, level: mobileLevel()) { MobileQualityOrder.label(forName: $0.name) }
     }
 
     func fallbackStreamURLs(for channel: Channel) -> [String] {
@@ -1583,24 +1584,26 @@ final class AppStore: ObservableObject {
         return urls
     }
 
+    /// Mobilfunk-Schutz (Android `MobileQualityOrder`): gilt nur über Mobilfunk, entfernt nie eine Variante.
+    private func mobileLevel() -> MobileQualityLevel {
+        MobileQualityOrder.effective(MobileQualityLevel(setting: settings.mobileQuality), cellular: TransportMonitor.shared.isCellular)
+    }
+
     private func preferredVariant(for channel: Channel) -> Channel {
-        let rows = variants(for: channel)
+        var rows = variants(for: channel)
         let cutoff = Date().addingTimeInterval(-3 * 24 * 3600)
-        if let remembered = rows.first(where: { row in
+        let remembered = rows.first(where: { row in
             guard let date = settings.workingStreamURLs[row.streamURL] else { return false }
             return date > cutoff
-        }) {
-            return remembered
+        })
+        guard settings.automaticOptimization else { return remembered ?? channel }
+        let level = mobileLevel()
+        guard level != .off else { return remembered ?? channel }
+        // Gleiche Höhe behält die bisherige Reihenfolge: bewährte Adresse zuerst, dann nach Qualität.
+        if let remembered, let index = rows.firstIndex(where: { $0.id == remembered.id }) {
+            rows.insert(rows.remove(at: index), at: 0)
         }
-        guard settings.automaticOptimization else { return channel }
-        switch settings.mobileQuality {
-        case "Daten sparen":
-            return rows.min { qualityRank($0.name) < qualityRank($1.name) } ?? channel
-        case "HD bevorzugen":
-            return rows.min { abs(qualityRank($0.name) - 30) < abs(qualityRank($1.name) - 30) } ?? channel
-        default:
-            return channel
-        }
+        return MobileQualityOrder.order(rows, level: level) { MobileQualityOrder.label(forName: $0.name) }.first ?? channel
     }
 
     func recordWorkingStream(_ item: PlaybackItem) {

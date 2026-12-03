@@ -537,7 +537,9 @@ struct AppSettings: Codable, Hashable, Sendable {
         preloadImages = try container.decodeIfPresent(Bool.self, forKey: .preloadImages) ?? true
         preloadStorage = try container.decodeIfPresent(PreloadStorage.self, forKey: .preloadStorage) ?? .memory
         smartGroups = try container.decodeIfPresent(Bool.self, forKey: .smartGroups) ?? true
-        mobileQuality = try container.decodeIfPresent(String.self, forKey: .mobileQuality) ?? "Aus"
+        // Alte Werte „Daten sparen“/„HD bevorzugen“ → Niedrig/Mittel (Picker kennt nur die neuen Texte).
+        let storedQuality = try container.decodeIfPresent(String.self, forKey: .mobileQuality) ?? "Aus"
+        mobileQuality = ["Daten sparen": "Niedrig", "HD bevorzugen": "Mittel"][storedQuality] ?? storedQuality
         recentSearches = try container.decodeIfPresent([String].self, forKey: .recentSearches) ?? []
         hiddenCountries = try container.decodeIfPresent([String].self, forKey: .hiddenCountries) ?? []
         trailerInstanceURL = try container.decodeIfPresent(String.self, forKey: .trailerInstanceURL) ?? ""
