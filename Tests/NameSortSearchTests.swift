@@ -45,3 +45,24 @@ final class KeychainFallbackTests: XCTestCase {
         XCTAssertNil(KeychainStore.get(key))
     }
 }
+
+final class RecordingPathTests: XCTestCase {
+    func testResolvedPathFindsFileInCurrentRecordingsFolder() throws {
+        let fm = FileManager.default
+        let base = try XCTUnwrap(fm.urls(for: .documentDirectory, in: .userDomainMask).first)
+        let folder = base.appendingPathComponent("Recordings", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = "unittest-\(UUID().uuidString).ts"
+        let file = folder.appendingPathComponent(name)
+        try Data([0]).write(to: file)
+        defer { try? fm.removeItem(at: file) }
+        let item = RecordingItem(title: "T", channelName: "C", sourceURL: "x", localPath: "/alter-container/Documents/Recordings/\(name)", scheduledStart: Date(), scheduledEnd: Date())
+        XCTAssertEqual(item.resolvedPath, file.path)
+    }
+
+    func testResolvedPathKeepsStoredPathWhenNothingFound() {
+        let item = RecordingItem(title: "T", channelName: "C", sourceURL: "x", localPath: "/nirgends/fehlt.ts", scheduledStart: Date(), scheduledEnd: Date())
+        XCTAssertEqual(item.resolvedPath, "/nirgends/fehlt.ts")
+        XCTAssertNil(RecordingItem(title: "T", channelName: "C", sourceURL: "x", scheduledStart: Date(), scheduledEnd: Date()).resolvedPath)
+    }
+}

@@ -2016,7 +2016,7 @@ final class AppStore: ObservableObject {
 
     func deleteRecording(_ recording: RecordingItem) {
         cancelRecording(recording)
-        if let path = recording.localPath { try? FileManager.default.removeItem(atPath: path) }
+        if let path = recording.resolvedPath { try? FileManager.default.removeItem(atPath: path) }
         recordings.removeAll { $0.id == recording.id }
         save([.recordings])
     }

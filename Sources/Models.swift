@@ -345,6 +345,18 @@ struct RecordingItem: Identifiable, Codable, Hashable, Sendable {
     var createdAt: Date = Date()
     var state: String = "Geplant"
     var errorMessage: String? = nil
+
+    /// Gespeicherter Pfad, falls die Datei dort noch liegt; sonst derselbe Dateiname im aktuellen Aufnahmeordner
+    /// (der App-Container-Pfad ändert sich z. B. nach Updates oder einer Neuinstallation).
+    var resolvedPath: String? {
+        guard let localPath else { return nil }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: localPath) { return localPath }
+        guard let base = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return localPath }
+        let candidate = base.appendingPathComponent("Recordings", isDirectory: true)
+            .appendingPathComponent((localPath as NSString).lastPathComponent).path
+        return fm.fileExists(atPath: candidate) ? candidate : localPath
+    }
 }
 
 struct ReminderItem: Identifiable, Codable, Hashable, Sendable {
