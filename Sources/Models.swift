@@ -326,6 +326,8 @@ struct SportEvent: Identifiable, Codable, Hashable, Sendable {
     var awayScore: String?
     /// Quelle und Liga, z. B. „espn:soccer/ger.1“ – für die Rechte-Tabelle.
     var leagueKey: String? = nil
+    /// Ende laut Quelle (Programm-Events); sonst geschätzt.
+    var end: Date? = nil
 
     var isLive: Bool {
         let s = status.lowercased()

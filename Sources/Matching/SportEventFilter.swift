@@ -56,6 +56,20 @@ struct SportBoard<T> {
     var firstFocus: T? { sections().first?.groups.first?.events.first }
 }
 
+extension SportEvent {
+    /// Sportart im Android-Schlüssel (soccer, mma, racing, football, tennis, sonst die Quelle): ESPN liefert als „sport“ den Liga-Slug („ger.1“).
+    var kind: String {
+        switch canonicalSportGroup(sport: sport, league: league) {
+        case "soccer": return "soccer"
+        case "fighting": return sport.lowercased() == "boxing" ? "boxing" : "mma"
+        case "motorsport": return "racing"
+        case "us-sports": return sport.lowercased() == "basketball" ? "basketball" : "football"
+        case "tennis": return "tennis"
+        default: return sport.lowercased()
+        }
+    }
+}
+
 enum SportEventState { case pre, inProgress, post, unknown }
 
 enum SportEventFilter {
@@ -83,7 +97,7 @@ enum SportEventFilter {
         }
     }
 
-    static func estimatedEnd(_ e: SportEvent) -> Date { e.start.addingTimeInterval(defaultDuration(sport: e.sport)) }
+    static func estimatedEnd(_ e: SportEvent) -> Date { e.end ?? e.start.addingTimeInterval(defaultDuration(sport: e.kind)) }
 
     static func isLive(_ e: SportEvent, now: Date) -> Bool {
         switch state(of: e.status) {
@@ -106,7 +120,7 @@ enum SportEventFilter {
             let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: event(item).start)).day ?? 0
             upcoming[days == 0 ? .today : days == 1 ? .tomorrow : .thisWeek, default: []].append(item)
         }
-        return SportBoard(live: live, upcoming: upcoming, sportOf: { event($0).sport })
+        return SportBoard(live: live, upcoming: upcoming, sportOf: { event($0).kind })
     }
 }
 
