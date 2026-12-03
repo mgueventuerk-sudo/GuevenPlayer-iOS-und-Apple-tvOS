@@ -4,7 +4,7 @@ import Foundation
 /// Vorne steht die Quelle des vordersten Zugangs mit der besten Qualität; Favorit/Zuletzt-gesehen werden vereint.
 enum CombinedChannels {
     /// Kataloge sind teuer zu laden und ändern sich nicht – einmal pro Prozess.
-    private static let catalog = ChannelCatalog.loadBundled()
+    private static let catalog = ChannelCatalog.loadBest()
 
     /// Zuletzt berechnete Ausweichquellen (Eintrags-ID → Kanäle anderer Zugänge); vom Player beim Start gelesen.
     private final class Store: @unchecked Sendable {

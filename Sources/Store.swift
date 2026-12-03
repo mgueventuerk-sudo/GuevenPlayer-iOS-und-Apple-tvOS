@@ -496,6 +496,8 @@ final class AppStore: ObservableObject {
             }
         }
         Task { await refreshSportIfNeeded() }
+        // Senderkatalog (iptv-org) höchstens wöchentlich; wirksam ab dem nächsten Start.
+        if settings.onlineExtras { Task.detached(priority: .utility) { _ = await ChannelCatalogUpdate.refresh() } }
     }
 
     private func seedDemoData() {

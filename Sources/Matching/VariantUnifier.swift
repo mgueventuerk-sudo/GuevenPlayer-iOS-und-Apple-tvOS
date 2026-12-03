@@ -4,7 +4,7 @@ import Foundation
 /// („TR| BEIN SPORTS 1 FHD“, „|TR| BEINSPORT 1 (UHD)“ …) mit derselben Logik wie „Alle Zugänge“ (`ChannelClusterer`)
 /// unter einem gemeinsamen Gruppenschlüssel zusammengefasst. Liste, Quellen-Wahl und Wächter hängen am Gruppenschlüssel.
 enum VariantUnifier {
-    private static let catalog = ChannelCatalog.loadBundled()
+    private static let catalog = ChannelCatalog.loadBest()
 
     /// Liefert die Kanäle mit vereinheitlichtem `groupKey` und die Zahl der umgehängten Quellen.
     static func unify(_ channels: [Channel]) -> (channels: [Channel], moved: Int) {
