@@ -220,7 +220,9 @@ struct SportView: View {
                     ForEach(sections) { section in
                         Text(section.title).font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 14).padding(.leading, 6)
                         ForEach(section.groups, id: \.sport) { group in
-                            Text(group.sport).font(.subheadline.weight(.medium)).foregroundStyle(Color.dimText).padding(.leading, 12).padding(.top, 4)
+                            if !group.sport.isEmpty {
+                                Text(group.sport).font(.subheadline.weight(.medium)).foregroundStyle(Color.dimText).padding(.leading, 12).padding(.top, 4)
+                            }
                             ForEach(group.rows) { row in
                                 SportEventRow(row: row, live: section.live)
                             }
@@ -257,10 +259,9 @@ struct SportView: View {
 
     private func rebuild() {
         let now = Date()
-        guard let end = Calendar.current.date(byAdding: .day, value: 7, to: now) else { return }
         var found: [MatchedSportEvent] = []
         var missing: [SportEvent] = []
-        for event in store.sportEvents where event.isLive || (event.start >= now.addingTimeInterval(-3 * 3600) && event.start < end) {
+        for event in store.sportEvents where SportEventFilter.isLive(event, now: now) || SportEventFilter.isUpcoming(event, now: now) {
             if let best = store.scoredChannels(for: event).first { found.append(MatchedSportEvent(event: event, channel: best.channel, source: best.source)) }
             else { missing.append(event) }
         }
@@ -269,32 +270,10 @@ struct SportView: View {
         prepared = true
     }
 
+    /// Android-`SportEventFilter`: live (±15 Min, Status), danach Heute/Morgen/Diese Woche; Unterüberschriften nur bei mehreren Sportarten.
     private var sections: [SportSectionData] {
-        let calendar = Calendar.current
-        func build(_ title: String, live: Bool, _ rows: [MatchedSportEvent]) -> SportSectionData? {
-            guard !rows.isEmpty else { return nil }
-            let byGroup = Dictionary(grouping: rows) { Self.groupName($0.event) }
-            let groups = byGroup.keys.sorted().map { (sport: $0, rows: byGroup[$0] ?? []) }
-            return SportSectionData(title: title, live: live, groups: groups)
-        }
-        let live = matched.filter { $0.event.isLive }
-        let rest = matched.filter { !$0.event.isLive }
-        return [
-            build("Jetzt live", live: true, live),
-            build("Heute", live: false, rest.filter { calendar.isDateInToday($0.event.start) }),
-            build("Morgen", live: false, rest.filter { calendar.isDateInTomorrow($0.event.start) }),
-            build("Diese Woche", live: false, rest.filter { !calendar.isDateInToday($0.event.start) && !calendar.isDateInTomorrow($0.event.start) }),
-        ].compactMap { $0 }
-    }
-
-    static func groupName(_ event: SportEvent) -> String {
-        switch canonicalSportGroup(sport: event.sport, league: event.league) {
-        case "soccer": return "Fußball"
-        case "motorsport": return "Motorsport"
-        case "fighting": return "Kampfsport"
-        case "us-sports": return "US-Sport"
-        case "tennis": return "Tennis"
-        default: return "Weitere Sportarten"
+        SportEventFilter.categorize(matched, now: Date(), event: { $0.event }).sections().map { section in
+            SportSectionData(title: section.title, live: section.live, groups: section.groups.map { (sport: $0.sport, rows: $0.events) })
         }
     }
 
@@ -376,13 +355,22 @@ private struct SportLiveLabel: LabelStyle {
 }
 
 struct SportUnmatchedRow: View {
+    @EnvironmentObject private var store: AppStore
     let event: SportEvent
+
+    /// „läuft auf ZDF, Sky Sport 1 – nicht in deinem Zugang“ (Sender aus der Online-Senderliste, sonst der Hinweis der Quelle).
+    private var hint: String {
+        let names = StationReport.distinctNames(store.sportBroadcasters(for: event))
+        let list = names.isEmpty ? (event.channelHint.map { [$0] } ?? []) : names
+        return list.isEmpty ? "" : " · läuft auf \(list.prefix(3).joined(separator: ", ")) – nicht in deinem Zugang"
+    }
+
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "trophy").font(.title3).foregroundStyle(.secondary).frame(width: 30)
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.title).font(.headline).lineLimit(1)
-                Text("\(event.league) · \(SportView.kickoff(event.start))" + (event.channelHint.map { " · läuft auf \($0) – nicht in deinem Zugang" } ?? ""))
+                Text("\(event.league) · \(SportView.kickoff(event.start)) · \(formatCountdown(start: event.start, now: Date()))" + hint)
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
