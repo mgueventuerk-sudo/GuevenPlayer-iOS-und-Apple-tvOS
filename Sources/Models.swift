@@ -326,6 +326,8 @@ struct SportEvent: Identifiable, Codable, Hashable, Sendable {
     var awayScore: String?
     /// Quelle und Liga, z. B. „espn:soccer/ger.1“ – für die Rechte-Tabelle.
     var leagueKey: String? = nil
+    /// Ende laut Quelle (Programm-Events); sonst geschätzt.
+    var end: Date? = nil
 
     var isLive: Bool {
         let s = status.lowercased()
@@ -428,6 +430,22 @@ enum AccentChoice: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Reihenfolge der Sender in Gruppen (Android SortPolicy): „Automatisch“ = A–Z nur in „Alle Zugänge“, bei einem Zugang die Reihenfolge des Anbieters.
+enum SortPolicy {
+    static let auto = "Automatisch"
+    static let alphabetical = "A–Z"
+    static let provider = "Wie beim Anbieter"
+    static let all = [auto, alphabetical, provider]
+
+    static func isAlphabetical(_ choice: String, allAccounts: Bool) -> Bool {
+        switch choice {
+        case alphabetical: return true
+        case provider: return false
+        default: return allAccounts
+        }
+    }
+}
+
 struct AppSettings: Codable, Hashable, Sendable {
     var hideGuide: Bool = false
     var automaticOptimization: Bool = true
@@ -470,8 +488,8 @@ struct AppSettings: Codable, Hashable, Sendable {
     /// Spart Speicher: Inhalte ausgeblendeter Länder werden beim Import gar nicht erst übernommen (Anzeige erst nach erneutem Aktualisieren wieder möglich).
     var dropHiddenCountriesOnImport: Bool = false
     var showAllAccounts: Bool = false
-    /// Sender in Gruppen natürlich A–Z (wie Android „Reihenfolge in Gruppen“); aus = Reihenfolge des Anbieters.
-    var channelsAlphabetical: Bool = true
+    /// Folgen derselben Serie aus anderen Zugängen als Ersatzquelle nutzen („Alle Zugänge“); lädt dafür deren Folgenlisten mit. Standard: aus.
+    var episodeAlternates: Bool = false
     var workingStreamURLs: [String: Date] = [:]
     var trackSelections: [String: String] = [:]
     var httpWarningAccepted: Bool = false
@@ -481,7 +499,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var sportWrongChannels: [String: [String]] = [:]
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, episodeAlternates, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
     }
 
     init() {}
@@ -521,13 +539,19 @@ struct AppSettings: Codable, Hashable, Sendable {
         preloadImages = try container.decodeIfPresent(Bool.self, forKey: .preloadImages) ?? true
         preloadStorage = try container.decodeIfPresent(PreloadStorage.self, forKey: .preloadStorage) ?? .memory
         smartGroups = try container.decodeIfPresent(Bool.self, forKey: .smartGroups) ?? true
-        mobileQuality = try container.decodeIfPresent(String.self, forKey: .mobileQuality) ?? "Aus"
+        // Alte Werte „Daten sparen“/„HD bevorzugen“ → Niedrig/Mittel (Picker kennt nur die neuen Texte).
+        let storedQuality = try container.decodeIfPresent(String.self, forKey: .mobileQuality) ?? "Aus"
+        mobileQuality = ["Daten sparen": "Niedrig", "HD bevorzugen": "Mittel"][storedQuality] ?? storedQuality
         recentSearches = try container.decodeIfPresent([String].self, forKey: .recentSearches) ?? []
         hiddenCountries = try container.decodeIfPresent([String].self, forKey: .hiddenCountries) ?? []
         trailerInstanceURL = try container.decodeIfPresent(String.self, forKey: .trailerInstanceURL) ?? ""
         dropHiddenCountriesOnImport = try container.decodeIfPresent(Bool.self, forKey: .dropHiddenCountriesOnImport) ?? false
         showAllAccounts = try container.decodeIfPresent(Bool.self, forKey: .showAllAccounts) ?? false
-        channelsAlphabetical = try container.decodeIfPresent(Bool.self, forKey: .channelsAlphabetical) ?? true
+        episodeAlternates = try container.decodeIfPresent(Bool.self, forKey: .episodeAlternates) ?? false
+        // Früherer Schalter „Sender A–Z“ (aus) → „Wie beim Anbieter“, sofern die Sortierung nicht schon gewählt wurde.
+        if try container.decodeIfPresent(Bool.self, forKey: .channelsAlphabetical) == false, groupSort == SortPolicy.auto {
+            groupSort = SortPolicy.provider
+        }
         workingStreamURLs = try container.decodeIfPresent([String: Date].self, forKey: .workingStreamURLs) ?? [:]
         trackSelections = try container.decodeIfPresent([String: String].self, forKey: .trackSelections) ?? [:]
         httpWarningAccepted = try container.decodeIfPresent(Bool.self, forKey: .httpWarningAccepted) ?? false
@@ -575,7 +599,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(trailerInstanceURL, forKey: .trailerInstanceURL)
         try container.encode(dropHiddenCountriesOnImport, forKey: .dropHiddenCountriesOnImport)
         try container.encode(showAllAccounts, forKey: .showAllAccounts)
-        try container.encode(channelsAlphabetical, forKey: .channelsAlphabetical)
+        try container.encode(episodeAlternates, forKey: .episodeAlternates)
         try container.encode(workingStreamURLs, forKey: .workingStreamURLs)
         try container.encode(trackSelections, forKey: .trackSelections)
         try container.encode(httpWarningAccepted, forKey: .httpWarningAccepted)

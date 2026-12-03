@@ -937,6 +937,49 @@ extension View {
 }
 
 /// Besetzung eines Titels (TMDB), als fokussierbare Reihe wie bei Android (CastRow). Ohne TMDB-Schlüssel bleibt sie leer.
+/// Titel-Logo von TMDB statt Textüberschrift; ohne Logo (oder ohne TMDB) bleibt der Titel als Text.
+struct TitleLogo: View {
+    @EnvironmentObject private var store: AppStore
+    let name: String
+    let searchTitle: String
+    let year: String?
+    let isSeries: Bool
+    let textSize: CGFloat
+    @State private var image: UIImage?
+
+    nonisolated(unsafe) private static var cache: [String: String] = [:]
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(maxWidth: 520, maxHeight: textSize * 2.2, alignment: .leading)
+                    .accessibilityLabel(name)
+            } else {
+                Text(name).font(.guevenDisplay(textSize, relativeTo: .largeTitle)).lineLimit(1)
+            }
+        }
+        .task(id: "\(searchTitle)|\(isSeries)") { await load() }
+    }
+
+    private func load() async {
+        let key = "\(isSeries ? "s" : "m")|\(searchTitle)|\(year ?? "")"
+        var url = Self.cache[key]
+        if url == nil {
+            guard store.settings.onlineExtras, store.settings.tmdbEnabled,
+                  let apiKey = KeychainStore.get("settings.tmdb.apiKey"), !apiKey.isEmpty else { return }
+            let service = TMDBService()
+            let meta = isSeries
+                ? try? await service.searchSeries(title: searchTitle, year: year, apiKey: apiKey)
+                : try? await service.searchMovie(title: searchTitle, year: year, apiKey: apiKey)
+            guard let id = meta?.tmdbID, let found = await service.logo(series: isSeries, tmdbID: id, apiKey: apiKey) else { return }
+            Self.cache[key] = found
+            url = found
+        }
+        image = await ImageCache.shared.image(for: url, maxPixelSize: 800)
+    }
+}
+
 struct CastRow: View {
     @EnvironmentObject private var store: AppStore
     let title: String

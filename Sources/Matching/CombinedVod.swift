@@ -11,6 +11,17 @@ enum CombinedVod {
     }
     private static let lastMovieAlternates = Store()
 
+    private final class SeriesStore: @unchecked Sendable {
+        private let lock = NSLock()
+        private var series: [String: [Series]] = [:]
+        func set(_ v: [String: [Series]]) { lock.lock(); series = v; lock.unlock() }
+        func get(_ id: String) -> [Series] { lock.lock(); defer { lock.unlock() }; return series[id] ?? [] }
+    }
+    private static let lastSeriesAlternates = SeriesStore()
+
+    /// Dieselbe Serie in anderen Zugängen (nur für den Kopf eines Clusters).
+    static func alternates(forSeries id: String) -> [Series] { lastSeriesAlternates.get(id) }
+
     /// Filmquellen anderer Zugänge für denselben Film.
     static func alternates(forMovie id: String) -> [Movie] { lastMovieAlternates.get(id) }
 
@@ -32,11 +43,19 @@ enum CombinedVod {
     }
 
     static func mergeSeries(_ series: [Series]) -> [Series] {
-        guard Set(series.map(\.accountID)).count > 1 else { return series }
+        guard Set(series.map(\.accountID)).count > 1 else {
+            lastSeriesAlternates.set([:])
+            return series
+        }
         let rows = series.enumerated().map { i, s in
             VodSourceRow(id: "\(i)", playlistId: s.accountID.uuidString, categoryId: s.categoryID, name: s.name, year: s.year, tmdbId: nil, sortIndex: i, posterUrl: s.posterURL, rating: s.rating, durationSec: nil)
         }
-        return pick(VodClusterer.cluster(rows, isSeries: true), series, account: \.accountID) { _, _ in }
+        var alternates: [String: [Series]] = [:]
+        let merged = pick(VodClusterer.cluster(rows, isSeries: true), series, account: \.accountID) { head, others in
+            if !others.isEmpty { alternates[head.id] = others }
+        }
+        lastSeriesAlternates.set(alternates)
+        return merged
     }
 
     /// Je Cluster der Eintrag des vordersten Zugangs (Reihenfolge des ersten Auftretens), bei Gleichstand der frühere.

@@ -199,8 +199,9 @@ Section("Wiedergabe") {
                 Toggle("Automatische Optimierung", isOn: $store.settings.automaticOptimization)
                 Picker("Mobile Qualität", selection: $store.settings.mobileQuality) {
                     Text("Aus").tag("Aus")
-                    Text("Daten sparen").tag("Daten sparen")
-                    Text("HD bevorzugen").tag("HD bevorzugen")
+                    Text("Hoch (bis 1080p)").tag("Hoch")
+                    Text("Mittel (bis 720p)").tag("Mittel")
+                    Text("Niedrig (bis 480p)").tag("Niedrig")
                 }
                 Picker("Intro überspringen", selection: $store.settings.introSkipMode) {
                     Text("Button einblenden").tag("Button einblenden")
@@ -282,7 +283,12 @@ Section("Oberfläche") {
                     ForEach(PreloadStorage.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Alle Zugänge gemeinsam anzeigen", isOn: $store.settings.showAllAccounts)
-                Toggle("Sender in Gruppen A–Z sortieren", isOn: $store.settings.channelsAlphabetical)
+                Toggle("Folgen aus anderen Zugängen als Ersatz", isOn: $store.settings.episodeAlternates)
+                Text("Fällt eine Folge aus, spielt die App dieselbe Folge aus einem anderen Zugang. Lädt dafür auch deren Folgenlisten (mehr Datenverkehr). Wirkt nur bei „Alle Zugänge gemeinsam anzeigen“.")
+                    .font(.tvSmall).foregroundStyle(.secondary)
+                Picker("Reihenfolge der Sender", selection: $store.settings.groupSort) {
+                    ForEach(SortPolicy.all, id: \.self) { Text($0).tag($0) }
+                }
             }
             case .system:
             #if os(tvOS)
@@ -515,6 +521,20 @@ struct SportLeagueSelectionView: View {
                             }
                         ))
                     }
+                }
+            }
+            Section("TV-Programm (ohne Spielplan)") {
+                ForEach(GuideSeries.all, id: \.key) { series in
+                    Toggle(series.label, isOn: Binding(
+                        get: { SportCatalog.followed(store.settings.sportLeagues).contains(series.key) },
+                        set: { enabled in
+                            var keys = SportCatalog.followed(store.settings.sportLeagues)
+                            if enabled { keys.insert(series.key) } else { keys.remove(series.key) }
+                            store.settings.sportLeagues = SportCatalog.stored(keys)
+                            store.save([.settings])
+                            Task { await store.refreshSportIfNeeded(force: true) }
+                        }
+                    ))
                 }
             }
         }
@@ -760,13 +780,15 @@ struct CategoryManagementView: View {
         }
         .navigationTitle("Kategorien verwalten")
         .confirmationDialog("\(type.title): Reihenfolge, Favoriten und Ausblenden zurücksetzen?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Zurücksetzen", role: .destructive) { store.resetCategories(type: type) }
+            Button("Zurücksetzen", role: .destructive) { store.resetCategories(type: type, account: store.activeAccount?.id) }
             Button("Abbrechen", role: .cancel) {}
         }
     }
 
     private var rows: [MediaCategory] {
-        MediaCategory.displaySorted(store.categories.filter { $0.type == type })
+        // Wie Android: nur die Gruppen des aktiven Zugangs (sonst stehen dieselben Gruppen mehrerer Zugänge durcheinander).
+        let account = store.activeAccount?.id
+        return MediaCategory.displaySorted(store.categories.filter { $0.type == type && (account == nil || $0.accountID == account) })
     }
 
     private func row(_ category: MediaCategory, isFirst: Bool, isLast: Bool) -> some View {
@@ -774,9 +796,9 @@ struct CategoryManagementView: View {
             HStack {
                 Text(category.name).font(.headline).lineLimit(1)
                 Spacer()
-                Button { store.moveCategory(id: category.id, type: type, by: -1) } label: { Image(systemName: "chevron.up") }
+                Button { store.moveCategory(id: category.id, type: type, by: -1, account: store.activeAccount?.id) } label: { Image(systemName: "chevron.up") }
                     .detailSecondaryButton().disabled(isFirst).accessibilityLabel("Nach oben")
-                Button { store.moveCategory(id: category.id, type: type, by: 1) } label: { Image(systemName: "chevron.down") }
+                Button { store.moveCategory(id: category.id, type: type, by: 1, account: store.activeAccount?.id) } label: { Image(systemName: "chevron.down") }
                     .detailSecondaryButton().disabled(isLast).accessibilityLabel("Nach unten")
             }
             HStack(spacing: 12) {

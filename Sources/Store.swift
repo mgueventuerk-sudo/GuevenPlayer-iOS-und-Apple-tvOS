@@ -225,8 +225,8 @@ enum DerivedLibraryComputer {
         }
         // „Alle Zugänge“: gleiche Sender verschiedener Zugänge zu einem Eintrag zusammenführen (Android-Clusterer).
         let combined = scopedAccount == nil ? CombinedChannels.merge(result).channels : result
-        // A–Z nach Android-NameSort (ohne Länder-Vorsätze und Qualität, Zahlen als Zahl); sonst Anbieter-Reihenfolge.
-        if settings.channelsAlphabetical { return NameSort.sorted(combined, name: \.name) }
+        // A–Z nach Android-NameSort (ohne Länder-Vorsätze und Qualität, Zahlen als Zahl); sonst Anbieter-Reihenfolge (SortPolicy).
+        if SortPolicy.isAlphabetical(settings.groupSort, allAccounts: scopedAccount == nil) { return NameSort.sorted(combined, name: \.name) }
         // Schlüssel einmal berechnen statt ICU-Vergleich pro Paar (bei 100 000+ Sendern ein Vielfaches schneller).
         var keyed = combined.map { (key: $0.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil), row: $0) }
         keyed.sort { lhs, rhs in
@@ -282,7 +282,6 @@ final class AppStore: ObservableObject {
             guard oldValue.hiddenCountries != settings.hiddenCountries
                 || oldValue.showAllAccounts != settings.showAllAccounts
                 || oldValue.activePlaylistID != settings.activePlaylistID
-                || oldValue.channelsAlphabetical != settings.channelsAlphabetical
                 || oldValue.groupSort != settings.groupSort else { return }
             invalidateDerivedCaches()
         }
@@ -332,6 +331,8 @@ final class AppStore: ObservableObject {
     @Published var showSetup: Bool = false
     @Published var sportEvents: [SportEvent] = []
     @Published var isLoadingSport = false
+    private(set) var sportAnalysis: SportAnalysis?
+    private let guideStore = SportGuideStore()
     @Published var unlockedUntil: Date? = nil
     @Published var unlockedCategoryIDs: Set<String> = [] { didSet { invalidateDerivedCaches() } }
 
@@ -494,6 +495,8 @@ final class AppStore: ObservableObject {
             }
         }
         Task { await refreshSportIfNeeded() }
+        // Senderkatalog (iptv-org) höchstens wöchentlich; wirksam ab dem nächsten Start.
+        if settings.onlineExtras { Task.detached(priority: .utility) { _ = await ChannelCatalogUpdate.refresh() } }
     }
 
     private func seedDemoData() {
@@ -1427,6 +1430,9 @@ final class AppStore: ObservableObject {
               let index = self.series.firstIndex(where: { $0.id == series.id }),
               let metadata = try? await tmdb.searchSeries(title: searchableTitle(series.name), year: series.year, apiKey: apiKey) else { return }
         var enriched = series
+        // Alte Einträge können eine unbrauchbare Liste als Text enthalten – dann gilt das Bild als fehlend.
+        enriched.posterURL = ImageURL.clean(enriched.posterURL)
+        enriched.backdropURL = ImageURL.clean(enriched.backdropURL)
         if enriched.posterURL == nil { enriched.posterURL = metadata.posterURL }
         if enriched.backdropURL == nil { enriched.backdropURL = metadata.backdropURL }
         if enriched.plot == nil { enriched.plot = metadata.overview }
@@ -1474,6 +1480,12 @@ final class AppStore: ObservableObject {
     }
 
     func loadEpisodes(for series: Series) async throws -> [Episode] {
+        let result = try await loadOwnEpisodes(for: series)
+        prefetchAlternateEpisodes(for: series)
+        return result
+    }
+
+    private func loadOwnEpisodes(for series: Series) async throws -> [Episode] {
         if let cached = episodesForSeries(series.id), !cached.isEmpty { return cached }
         guard let account = accounts.first(where: { $0.id == series.accountID }), account.type == .xtream,
               let password = KeychainStore.get(account.credentialKey) else { return [] }
@@ -1506,33 +1518,82 @@ final class AppStore: ObservableObject {
         )
     }
 
+    /// Quellen eines Inhalts aus „Alle Zugänge“ nach Android-`SourceRanker`, danach Mobilfunk-Schutz; bei einer einzigen Quelle unverändert.
+    private func rankedByRanker<T>(_ all: [T], account: (T) -> UUID, id: (T) -> String, name: (T) -> String, streamURL: (T) -> String, preferredAccount: UUID? = nil) -> [T] {
+        guard all.count > 1 else { return all }
+        let cutoff = Date().addingTimeInterval(-3 * 24 * 3600)
+        let remembered = all.first { (settings.workingStreamURLs[streamURL($0)] ?? .distantPast) > cutoff }
+        let statuses = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, ConnectionStatus(account: $0)) })
+        var context = SourceRanker.Context()
+        context.rememberedID = remembered.map(id)
+        context.preferredAccount = preferredAccount
+        context.isFull = { statuses[$0]??.full ?? false }
+        context.freeSlots = { accountID in
+            guard let status = statuses[accountID] ?? nil else { return nil }
+            return status.max <= 0 ? 1_000 : Swift.max(0, status.max - status.active)
+        }
+        let order = accounts.map(\.id)
+        context.accountRank = { order.firstIndex(of: $0) ?? Int.max }
+        let candidates = all.map { item in
+            SourceRanker.Candidate(item: item, id: id(item), account: account(item), quality: MobileQualityOrder.label(forName: name(item)), qualityRank: -qualityRank(name(item)), language: nil)
+        }
+        let ranked = SourceRanker.rank(candidates, context)
+        return MobileQualityOrder.order(ranked, level: mobileLevel()) { MobileQualityOrder.label(forName: name($0)) }
+    }
+
+    func rankedSources(for movie: Movie) -> [Movie] {
+        let all = [movie] + CombinedVod.alternates(forMovie: movie.id).filter { $0.streamURL != movie.streamURL }
+        return rankedByRanker(all, account: \.accountID, id: \.id, name: \.name, streamURL: \.streamURL)
+    }
+
+    /// Dieselbe Folge in anderen Zugängen (nur wenn „Folgen aus anderen Zugängen“ an ist und deren Folgenlisten geladen sind).
+    func rankedSources(for episode: Episode, preferredAccount: UUID? = nil) -> [Episode] {
+        guard settings.episodeAlternates else { return [episode] }
+        let lists = CombinedVod.alternates(forSeries: episode.seriesID).compactMap { episodesForSeries($0.id) }
+        let all = [episode] + EpisodeAlternates.match(season: episode.season, episode: episode.episode, in: lists).filter { $0.streamURL != episode.streamURL }
+        return rankedByRanker(all, account: \.accountID, id: \.id, name: \.title, streamURL: \.streamURL, preferredAccount: preferredAccount)
+    }
+
+    /// Folgenlisten der Doppelgänger-Serien anderer Zugänge im Hintergrund laden (nur bei eingeschalteter Option).
+    private func prefetchAlternateEpisodes(for series: Series) {
+        guard settings.episodeAlternates else { return }
+        let others = CombinedVod.alternates(forSeries: series.id)
+        guard !others.isEmpty else { return }
+        Task { for other in others { _ = try? await loadEpisodes(for: other) } }
+    }
+
     func playbackItem(for movie: Movie) -> PlaybackItem {
         let key = PlaybackProgress.movieKey(movie.id)
+        let sources = rankedSources(for: movie)
+        let head = sources.first ?? movie
         return PlaybackItem(
             id: movie.id,
             title: movie.name,
             subtitle: movie.year,
-            streamURL: movie.streamURL,
-            accountID: movie.accountID,
+            streamURL: head.streamURL,
+            accountID: head.accountID,
             contentKey: key,
             startPosition: progress[key]?.position ?? 0,
-            headers: movie.headers,
-            fallbackStreamURLs: [].appendingMissing(CombinedVod.alternates(forMovie: movie.id).map(\.streamURL).filter { $0 != movie.streamURL })
+            headers: head.headers,
+            fallbackStreamURLs: [].appendingMissing(sources.dropFirst().map(\.streamURL).filter { $0 != head.streamURL })
         )
     }
 
-    func playbackItem(for episode: Episode) -> PlaybackItem {
+    func playbackItem(for episode: Episode, preferredAccount: UUID? = nil) -> PlaybackItem {
         let seriesName = series.first(where: { $0.id == episode.seriesID })?.name
         let key = PlaybackProgress.episodeKey(episode.id)
+        let sources = rankedSources(for: episode, preferredAccount: preferredAccount)
+        let head = sources.first ?? episode
         return PlaybackItem(
             id: episode.id,
             title: episode.title,
             subtitle: [seriesName, episode.code].compactMap { $0 }.joined(separator: " · "),
-            streamURL: episode.streamURL,
-            accountID: episode.accountID,
+            streamURL: head.streamURL,
+            accountID: head.accountID,
             contentKey: key,
             startPosition: progress[key]?.position ?? 0,
-            headers: episode.headers,
+            headers: head.headers,
+            fallbackStreamURLs: sources.dropFirst().map(\.streamURL).filter { $0 != head.streamURL },
             seriesID: episode.seriesID,
             season: episode.season,
             episode: episode.episode
@@ -1543,7 +1604,7 @@ final class AppStore: ObservableObject {
         guard let item, let seriesID = item.seriesID, let season = item.season, let episode = item.episode else { return nil }
         let rows = episodes.filter { $0.seriesID == seriesID }.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
         guard let next = rows.first(where: { ($0.season, $0.episode) > (season, episode) }) else { return nil }
-        return playbackItem(for: next)
+        return playbackItem(for: next, preferredAccount: item.accountID)
     }
 
     func variants(for channel: Channel) -> [Channel] {
@@ -1565,7 +1626,8 @@ final class AppStore: ObservableObject {
             rows.append(row)
         }
         let order = accounts.map(\.id)
-        return PlaylistSources.order(rows, account: \.accountID) { order.firstIndex(of: $0) ?? Int.max }
+        let ordered = PlaylistSources.order(rows, account: \.accountID) { order.firstIndex(of: $0) ?? Int.max }
+        return MobileQualityOrder.order(ordered, level: mobileLevel()) { MobileQualityOrder.label(forName: $0.name) }
     }
 
     func fallbackStreamURLs(for channel: Channel) -> [String] {
@@ -1577,24 +1639,26 @@ final class AppStore: ObservableObject {
         return urls
     }
 
+    /// Mobilfunk-Schutz (Android `MobileQualityOrder`): gilt nur über Mobilfunk, entfernt nie eine Variante.
+    private func mobileLevel() -> MobileQualityLevel {
+        MobileQualityOrder.effective(MobileQualityLevel(setting: settings.mobileQuality), cellular: TransportMonitor.shared.isCellular)
+    }
+
     private func preferredVariant(for channel: Channel) -> Channel {
-        let rows = variants(for: channel)
+        var rows = variants(for: channel)
         let cutoff = Date().addingTimeInterval(-3 * 24 * 3600)
-        if let remembered = rows.first(where: { row in
+        let remembered = rows.first(where: { row in
             guard let date = settings.workingStreamURLs[row.streamURL] else { return false }
             return date > cutoff
-        }) {
-            return remembered
+        })
+        guard settings.automaticOptimization else { return remembered ?? channel }
+        let level = mobileLevel()
+        guard level != .off else { return remembered ?? channel }
+        // Gleiche Höhe behält die bisherige Reihenfolge: bewährte Adresse zuerst, dann nach Qualität.
+        if let remembered, let index = rows.firstIndex(where: { $0.id == remembered.id }) {
+            rows.insert(rows.remove(at: index), at: 0)
         }
-        guard settings.automaticOptimization else { return channel }
-        switch settings.mobileQuality {
-        case "Daten sparen":
-            return rows.min { qualityRank($0.name) < qualityRank($1.name) } ?? channel
-        case "HD bevorzugen":
-            return rows.min { abs(qualityRank($0.name) - 30) < abs(qualityRank($1.name) - 30) } ?? channel
-        default:
-            return channel
-        }
+        return MobileQualityOrder.order(rows, level: level) { MobileQualityOrder.label(forName: $0.name) }.first ?? channel
     }
 
     func recordWorkingStream(_ item: PlaybackItem) {
@@ -1850,18 +1914,38 @@ final class AppStore: ObservableObject {
         categoryIndex[id]?.name ?? ""
     }
 
-    /// Eigene Reihenfolge der Favoriten (IDs, oben zuerst); neue Favoriten stehen oben.
+    /// Eigene Reihenfolge der Favoriten je Sparte (IDs, oben zuerst); neue Favoriten stehen oben (Android: je ContentType).
+    private static func favoriteOrderKey(_ type: ContentType) -> String {
+        switch type {
+        case .live: return "favorite_order"
+        case .movie: return "favorite_order_movie"
+        case .series: return "favorite_order_series"
+        }
+    }
+
+    func favoriteOrder(for type: ContentType) -> [String] {
+        UserDefaults.standard.stringArray(forKey: Self.favoriteOrderKey(type)) ?? []
+    }
+
     var favoriteOrder: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "favorite_order") ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: "favorite_order") }
+        get { favoriteOrder(for: .live) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.favoriteOrderKey(.live)) }
     }
 
     func orderedFavorites(_ channels: [Channel]) -> [Channel] {
         FavoriteOrder.apply(favoriteOrder, to: channels, id: \.id)
     }
 
-    func saveFavoriteOrder(_ ids: [String]) {
-        favoriteOrder = ids
+    func orderedFavorites(_ movies: [Movie]) -> [Movie] {
+        FavoriteOrder.apply(favoriteOrder(for: .movie), to: movies, id: \.id)
+    }
+
+    func orderedFavorites(_ series: [Series]) -> [Series] {
+        FavoriteOrder.apply(favoriteOrder(for: .series), to: series, id: \.id)
+    }
+
+    func saveFavoriteOrder(_ ids: [String], type: ContentType = .live) {
+        UserDefaults.standard.set(ids, forKey: Self.favoriteOrderKey(type))
         objectWillChange.send()
     }
 
@@ -1911,21 +1995,21 @@ final class AppStore: ObservableObject {
     }
 
     /// Gruppe in der Liste um eine Stelle verschieben (nur innerhalb von Favoriten bzw. Rest).
-    func moveCategory(id: String, type: ContentType, by delta: Int) {
-        var rows = MediaCategory.displaySorted(categories.filter { $0.type == type })
+    func moveCategory(id: String, type: ContentType, by delta: Int, account: UUID? = nil) {
+        var rows = MediaCategory.displaySorted(categories.filter { $0.type == type && (account == nil || $0.accountID == account) })
         guard let from = rows.firstIndex(where: { $0.id == id }), rows.indices.contains(from + delta),
               rows[from + delta].pinned == rows[from].pinned else { return }
         rows.swapAt(from, from + delta)
         let position = Dictionary(rows.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for index in categories.indices where categories[index].type == type {
+        for index in categories.indices where categories[index].type == type && (account == nil || categories[index].accountID == account) {
             categories[index].order = position[categories[index].id]
         }
         save([.categories])
     }
 
     /// Eigene Reihenfolge, Favorit-Gruppen und Ausblenden einer Sparte zurücksetzen (Sperre bleibt).
-    func resetCategories(type: ContentType) {
-        for index in categories.indices where categories[index].type == type {
+    func resetCategories(type: ContentType, account: UUID? = nil) {
+        for index in categories.indices where categories[index].type == type && (account == nil || categories[index].accountID == account) {
             categories[index].order = nil
             categories[index].pinned = false
             categories[index].hidden = false
@@ -2146,7 +2230,61 @@ final class AppStore: ObservableObject {
             filtered.sort { $0.start < $1.start }
         }
         sportEvents = filtered
+        await refreshSportAnalysis(followed: followed)
     }
+
+    /// Sport-Guide laden (Länder der eigenen Sportsender), Serien-Events aus dem Programm ergänzen und alle Spiele den Sendern zuordnen.
+    private func refreshSportAnalysis(followed: Set<String>) async {
+        let channels = visibleChannels
+        let categoryNames = Dictionary(categories.map { ("\($0.accountID.uuidString)|\($0.id)", $0.name) }, uniquingKeysWith: { a, _ in a })
+        let sportRows = Self.indexRows(channels, categoryNames: categoryNames) { SportChannelIndex.isSportRow($0) }
+        let countries = GuideCatalog.countriesToLoad(SportChannelIndex(rows: sportRows).sportCountries)
+        let guide = await guideStore.guide(countries: countries)
+        var events = sportEvents
+        let now = Date()
+        for series in GuideSeries.all where followed.contains(series.key) {
+            events += GuideSeries.events(series: series, guide: guide, from: now.addingTimeInterval(-12 * 3600), to: now.addingTimeInterval(8 * 86400))
+        }
+        if events.count != sportEvents.count { sportEvents = events.sorted { $0.start < $1.start } }
+        let all = sportEvents
+        let sportIDs = Set(sportRows.map(\.id))
+        sportAnalysis = await Task.detached(priority: .utility) {
+            let wanted = Self.wantedKeys(guide: guide, stations: all.flatMap { SportAnalysis.stations($0) })
+            let extra = Self.indexRows(channels, categoryNames: categoryNames) { !sportIDs.contains($0.id) && wanted.matches($0) }
+            return SportAnalysis.analyze(events: all, index: SportChannelIndex(rows: sportRows + extra), guide: guide)
+        }.value
+    }
+
+    private struct WantedKeys: Sendable {
+        let tvg: Set<String>, keys: Set<String>, loose: Set<String>
+        func matches(_ row: ChannelIndexRow) -> Bool {
+            if !row.epgChannelID.isEmpty, tvg.contains(row.epgChannelID.lowercased()) { return true }
+            let key = GuideNames.nameKey(row.name)
+            return keys.contains(key) || { let l = GuideCatalog.looseKey(key); return l.count >= 6 && loose.contains(l) }()
+        }
+    }
+
+    nonisolated private static func wantedKeys(guide: SportGuide, stations: [String]) -> WantedKeys {
+        var tvg = Set<String>(), keys = Set<String>()
+        for c in guide.channels.values { tvg.insert(c.id.lowercased()); keys.insert(GuideCatalog.idKey(c.id)); keys.insert(GuideNames.nameKey(c.name)) }
+        for s in stations { keys.insert(GuideNames.nameKey(s)) }
+        keys = keys.filter { $0.count >= 2 }
+        return WantedKeys(tvg: tvg, keys: keys, loose: Set(keys.map(GuideCatalog.looseKey)))
+    }
+
+    nonisolated private static func indexRows(_ channels: [Channel], categoryNames: [String: String], keep: (ChannelIndexRow) -> Bool) -> [ChannelIndexRow] {
+        var out: [ChannelIndexRow] = []
+        for (i, c) in channels.enumerated() {
+            let row = ChannelIndexRow(id: c.id, name: c.rawName, epgChannelID: c.epgKey, playlistID: c.accountID.uuidString,
+                                      categoryName: categoryNames["\(c.accountID.uuidString)|\(c.categoryID)"] ?? "",
+                                      qualityRank: qualityRank(c.rawName), sortIndex: c.listPosition >= 0 ? c.listPosition : i)
+            if keep(row) { out.append(row) }
+        }
+        return out
+    }
+
+    /// Sender laut Programm („Sky Sport Premier League“), auch wenn der Zugang ihn nicht hat.
+    func sportBroadcasters(for event: SportEvent) -> [String] { sportAnalysis?.broadcasters(eventID: event.id) ?? [] }
 
     nonisolated private func withTimeout<T: Sendable>(seconds: UInt64, operation: @escaping @Sendable () async -> T) async -> T? {
         let box = TimeoutResumeBox<T>()
@@ -2169,6 +2307,18 @@ final class AppStore: ObservableObject {
         let to = event.start.addingTimeInterval(SportMatching.window)
         let nearby = epgPrograms.filter { $0.start >= from && $0.start <= to }
         var scored = SportMatching.match(event: event, channels: visibleChannels, programs: nearby)
+        // Öffentliches Sport-Programm und Online-Sendernamen (Score 92–96 bzw. 85); Event-Sender (40) bleiben unter der Anzeigegrenze.
+        if let analysis = sportAnalysis {
+            for (row, score) in analysis.matches(event) where score >= MatchSource.displayMin {
+                guard let channel = visibleChannels.first(where: { $0.id == row.id }) else { continue }
+                let checked = SportMatching.rightsChecked(event, channel, score)
+                if let i = scored.firstIndex(where: { $0.channel.id == channel.id }) {
+                    if scored[i].score < checked { scored[i] = (channel, checked) }
+                } else {
+                    scored.append((channel, checked))
+                }
+            }
+        }
         let key = event.leagueKey ?? event.league
         // „Falscher Sender“ fällt für diese Liga weg; ein von Hand gewählter Ersatzsender kommt (Score 50) dazu.
         if let wrong = settings.sportWrongChannels[key], !wrong.isEmpty { scored.removeAll { wrong.contains($0.channel.id) } }

@@ -79,7 +79,7 @@ struct SystemPlayerSurface: UIViewControllerRepresentable {
 }
 
 enum PlayerControlFocus: Hashable {
-    case close, back15, playPause, forward15, channelList, previous, record, audio, more, surface
+    case close, back15, playPause, forward15, nextEpisode, channelList, previous, record, audio, more, surface
 }
 
 
