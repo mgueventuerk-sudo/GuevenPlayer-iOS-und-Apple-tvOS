@@ -13,6 +13,8 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
+    @State private var seekHUDTask: Task<Void, Never>?
+    @State private var seekHUDVisible = false
     @State private var fillScreen = false
     @State private var showQuickZap = false
     @State private var lastRemoteKey: RemoteKey?
@@ -91,6 +93,22 @@ struct PlayerView: View {
                     .allowsHitTesting(!controlsVisible)
                     .onTapGesture { revealControls() }
                 #endif
+                if seekHUDVisible, !controlsVisible, manager.currentItem?.isLive == false {
+                    VStack {
+                        Spacer()
+                        VStack(spacing: 10) {
+                            Text("\(manager.position.clockText) / \(manager.duration.clockText)")
+                                .font(.title2.weight(.semibold).monospacedDigit())
+                            ProgressBar(fraction: min(max(manager.position / max(manager.duration, 1), 0), 1)).frame(height: 6)
+                        }
+                        .padding(.horizontal, 28).padding(.vertical, 18)
+                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 16))
+                        .frame(maxWidth: 700)
+                        .padding(.bottom, 80)
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
                 if manager.isBuffering {
                     ProgressView()
                         .tint(.white)
@@ -240,8 +258,9 @@ struct PlayerView: View {
     private func handleMove(_ direction: MoveCommandDirection) {
         guard manager.currentItem?.isLive == true else {
             switch direction {
-            case .left: manager.seek(by: -10); revealControls()
-            case .right: manager.seek(by: 10); revealControls()
+            // Spulen ohne Leiste: jeder Tipp zählt sofort, der Fokus bleibt auf der Fläche (sonst wandert der nächste Tipp in die Leiste).
+            case .left: manager.seek(by: -10); showSeekHUD()
+            case .right: manager.seek(by: 10); showSeekHUD()
             default: revealControls()
             }
             return
@@ -543,6 +562,15 @@ struct PlayerView: View {
             .padding(.top, 70)
             .padding(.bottom, 36)
             .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+        }
+    }
+
+    private func showSeekHUD() {
+        seekHUDVisible = true
+        seekHUDTask?.cancel()
+        seekHUDTask = Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if !Task.isCancelled { await MainActor.run { seekHUDVisible = false } }
         }
     }
 

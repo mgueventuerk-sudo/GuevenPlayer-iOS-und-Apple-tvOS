@@ -943,7 +943,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 advanceTransport(item, headers: launchHeaders, generation: generation, reason: "Zusatz-Engine-Fehler")
             }
         case .time(let newPosition, let length):
-            if abs(newPosition - position) >= 0.25 { position = newPosition }
+            if pendingSeek == nil, abs(newPosition - position) >= 0.25 { position = newPosition }
             if length > 0 { duration = length }
             if Date().timeIntervalSince(lastProgressSave) > 5, let current = currentItem, !current.isLive {
                 lastProgressSave = Date()
@@ -1167,7 +1167,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         position = target
         seekTask?.cancel()
         seekTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled, let self, let t = self.pendingSeek else { return }
             self.pendingSeek = nil
             self.seek(to: t)
