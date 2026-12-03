@@ -845,6 +845,8 @@ final class AppStore: ObservableObject {
 
     private var epgOverrides = EpgOverrides()
     private static let epgDefaults = UserDefaults.standard
+    private var maintenanceRunning = false
+    private var lastMaintenance = Date()
 
     /// EPG nachladen, wenn es fehlt oder veraltet ist (Zeitplan wie Android, `EpgSchedule`).
     func performEpgMaintenance() async {
@@ -1002,6 +1004,10 @@ final class AppStore: ObservableObject {
     }
 
     func performStartupMaintenance() async {
+        guard !maintenanceRunning else { return }
+        maintenanceRunning = true
+        lastMaintenance = Date()
+        defer { maintenanceRunning = false }
         await migrateCleanNamesIfNeeded()
         await migrateUnifyVariantsIfNeeded()
         await performEpgMaintenance()
@@ -1011,6 +1017,15 @@ final class AppStore: ObservableObject {
                 do { try await refresh(account: account) } catch { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
             }
         }
+    }
+
+    /// Beim Zurückkehren in die App (tvOS lässt sie oft tagelang suspendiert): EPG- und Zugangs-Wartung nachholen,
+    /// wenn der letzte Lauf über 6 Stunden zurückliegt. Die Einzelschritte sind selbst zeit- bzw. altersgesteuert.
+    func performResumeMaintenanceIfDue() async {
+        guard isLibraryLoaded, !maintenanceRunning, Date().timeIntervalSince(lastMaintenance) > 6 * 3600 else { return }
+        await performStartupMaintenance()
+        processDueRecordings()
+        processDueReminders()
     }
 
     /// Letzter Ladefehler der Listen (bleibt stehen, bis ein Laden gelingt) – leere Listen zeigen ihn mit „Erneut laden“.
