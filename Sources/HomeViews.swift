@@ -116,6 +116,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal)
             }
+            .scrollClipDisabled()
         }
     }
 
@@ -152,6 +153,7 @@ struct HomeView: View {
             }
             .padding(.horizontal)
         }
+        .scrollClipDisabled()
     }
 
     private enum Featured {
@@ -298,6 +300,7 @@ struct HomeView: View {
             }
             .padding(.horizontal)
         }
+        .scrollClipDisabled()
     }
 
     @ViewBuilder
@@ -352,6 +355,7 @@ struct HomeView: View {
             }
             .padding(.horizontal)
         }
+        .scrollClipDisabled()
     }
 
     private func moviesRow(_ rows: [Movie]) -> some View {
@@ -370,6 +374,7 @@ struct HomeView: View {
             }
             .padding(.horizontal)
         }
+        .scrollClipDisabled()
     }
 
     private func seriesRow(_ rows: [Series]) -> some View {
@@ -390,6 +395,7 @@ struct HomeView: View {
             }
             .padding(.horizontal)
         }
+        .scrollClipDisabled()
     }
 
     private func playChannel(_ channel: Channel) {

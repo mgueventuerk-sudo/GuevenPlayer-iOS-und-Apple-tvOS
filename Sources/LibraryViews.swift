@@ -209,6 +209,7 @@ struct MoviesView: View {
                     }
                     .padding(.horizontal, 8).padding(.vertical, 20)
                 }
+                .scrollClipDisabled()
             }
         }
     }
@@ -811,6 +812,7 @@ struct SeriesView: View {
                     }
                     .padding(.horizontal, 8).padding(.vertical, 20)
                 }
+                .scrollClipDisabled()
             }
         }
     }
@@ -1077,6 +1079,7 @@ struct SeriesDetailView: View {
                 }
                 .padding(.horizontal)
             }
+            .scrollClipDisabled()
         }
     }
 

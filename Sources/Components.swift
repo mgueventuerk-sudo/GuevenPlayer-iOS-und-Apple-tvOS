@@ -887,6 +887,7 @@ struct CategoryChips: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
+        .scrollClipDisabled()
     }
 
     private func chip(title: String, systemImage: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -978,6 +979,7 @@ struct CastRow: View {
                         }
                         .padding(.vertical, 6)
                     }
+                    .scrollClipDisabled()
                     .tvFocusSection()
                 }
             }
@@ -1033,6 +1035,7 @@ struct SimilarRow: View {
                         }
                         .padding(.vertical, 6)
                     }
+                    .scrollClipDisabled()
                     .tvFocusSection()
                 }
             }

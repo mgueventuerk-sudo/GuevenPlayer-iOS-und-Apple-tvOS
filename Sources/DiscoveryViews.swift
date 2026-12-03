@@ -57,6 +57,7 @@ struct SearchView: View {
                             }
                             .padding(.vertical, 4)
                         }
+                        .scrollClipDisabled()
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
@@ -67,6 +68,7 @@ struct SearchView: View {
                         }
                         .padding(.vertical, 4)
                     }
+                    .scrollClipDisabled()
                 }
                 if filteredHits.isEmpty {
                     EmptyState(icon: "magnifyingglass", title: "Nichts gefunden", message: "Für „\(debouncedQuery)“ gibt es hier keine Treffer.")

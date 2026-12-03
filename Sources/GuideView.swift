@@ -148,6 +148,7 @@ struct GuideView: View {
             }
             .padding(.vertical, 6)
         }
+        .scrollClipDisabled()
         .tvFocusSection()
     }
 
