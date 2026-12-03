@@ -9,8 +9,11 @@ enum KeychainStore {
     // Zweitkopie im App-Container: Wird die App neu installiert/neu signiert (unsigniertes IPA), bleiben Zugänge im Container,
     // aber der Schlüsselbund ist für die neue Signatur leer – dann kam „Passwort fehlt“. Der Container bleibt für andere Apps unlesbar.
     private static let fallbackLock = NSLock()
+    /// tvOS erlaubt keinen dauerhaften Application-Support-Ordner: Die App legt dort alles (Zugänge, Listen) im selben Ordner ab wie
+    /// `guevenPersistedStorageFolder()`. Die Container-Kopie gehört dorthin, sonst wird sie nie geschrieben oder gelesen.
     private static var fallbackURL: URL? {
-        guard let dir = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return nil }
+        let dir = guevenPersistedStorageFolder()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("credentials.fallback")
     }
 
@@ -61,9 +64,23 @@ enum KeychainStore {
 
     static func get(_ key: String) -> String? {
         if let value = getKeychain(key), !value.isEmpty { return value }
-        guard let saved = fallbackGet(key), !saved.isEmpty else { return nil }
+        guard let saved = fallbackGet(key), !saved.isEmpty else {
+            if key.hasPrefix("account.") { logMissing(key) }
+            return nil
+        }
         if setKeychain(saved, key: key) == errSecSuccess { AppLog.shared.log("Schlüsselbund", "Passwort aus App-Container wiederhergestellt") }
         return saved
+    }
+
+    nonisolated(unsafe) private static var loggedMissing = Set<String>()  // nur unter fallbackLock
+    /// Einmal je Schlüssel: warum fehlt das Passwort? (Schlüsselbund-Status, Container-Datei vorhanden, Schlüssel darin)
+    private static func logMissing(_ key: String) {
+        fallbackLock.lock(); defer { fallbackLock.unlock() }
+        guard loggedMissing.insert(key).inserted else { return }
+        let file = fallbackURL
+        let exists = file.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        let map = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
+        AppLog.shared.log("Schlüsselbund", "Passwort fehlt: Container-Datei \(exists ? "vorhanden" : "fehlt"), \(map?.count ?? 0) Einträge, Schlüssel darin: \(map?[key] != nil ? "ja" : "nein")")
     }
 
     private static func getKeychain(_ key: String) -> String? {
