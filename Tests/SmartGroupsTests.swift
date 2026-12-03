@@ -29,7 +29,7 @@ final class SmartGroupsTests: XCTestCase {
     }
 
     func testPrefixCountryWins() {
-        XCTAssertEqual(SmartGroups.target(for: channel("TR: Show TV"), groupCountry: "DE"), "Türkei · Vollprogramm")
+        XCTAssertEqual(SmartGroups.target(for: channel("TR: Show TV"), groupCountry: "DE"), "Türkei · Weitere")
     }
 
     func testPrefixWithoutTopicIsWeitere() {
