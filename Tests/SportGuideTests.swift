@@ -180,7 +180,7 @@ final class SportGuideTests: XCTestCase {
         let back = SportGuideStore.deserialize(SportGuideStore.serialize(guide) + "P\tkaputt\n")
         XCTAssertEqual(back.channels.count, 4)
         XCTAssertEqual(back.programs.count, 1)
-        XCTAssertFalse(back.programs[0].title.contains("\t"))
+        XCTAssertFalse(back.programs.first?.title.contains("\t") ?? true)
     }
 
     func testXMLTVParsingFiltersToSport() throws {

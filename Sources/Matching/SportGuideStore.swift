@@ -157,7 +157,7 @@ actor SportGuideStore {
     static func serialize(_ guide: SportGuide) -> String {
         var out = ""
         for c in guide.channels.values { out += "C\t\(c.id)\t\(clean(c.name))\t\(c.country)\n" }
-        for p in guide.programs { out += "P\t\(p.channelID)\t\(Int(p.start.timeIntervalSince1970))\t\(Int(p.end.timeIntervalSince1970))\t\(p.title)\t\(p.text)\n" }
+        for p in guide.programs { out += "P\t\(p.channelID)\t\(Int(p.start.timeIntervalSince1970))\t\(Int(p.end.timeIntervalSince1970))\t\(clean(p.title))\t\(clean(p.text))\n" }
         return out
     }
 
