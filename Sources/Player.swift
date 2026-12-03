@@ -752,6 +752,16 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     private func start(_ item: PlaybackItem) {
         guard let source = store?.playbackURL(for: item.streamURL, accountID: item.accountID) else {
+            // Quelle nicht auflösbar (z. B. Passwort dieses Zugangs fehlt): erste auflösbare Ausweichquelle eines anderen Zugangs nehmen.
+            if let current = currentItem, !current.fallbackStreamURLs.isEmpty {
+                let variants = [current.streamURL] + current.fallbackStreamURLs
+                if let index = variants.indices.first(where: { variants[$0] != item.streamURL && store?.playbackURL(for: variants[$0], accountID: item.accountID) != nil }) {
+                    AppLog.shared.log("Player", "Quelle nicht auflösbar – wechsle zu Ausweichquelle \(index + 1)")
+                    variantIndex = index
+                    reload(current, variant: index)
+                    return
+                }
+            }
             let reason = store?.playbackURLFailureReason(for: item.streamURL, accountID: item.accountID) ?? "Stream-Adresse konnte nicht aufgelöst werden"
             AppLog.shared.log("Player", "Adresse nicht auflösbar: \(reason)")
             errorMessage = reason
