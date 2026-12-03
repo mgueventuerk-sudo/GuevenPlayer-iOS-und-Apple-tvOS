@@ -1512,18 +1512,43 @@ final class AppStore: ObservableObject {
         )
     }
 
+    /// Quellen eines Films aus „Alle Zugänge“ nach Android-`SourceRanker`, danach Mobilfunk-Schutz; bei einer einzigen Quelle unverändert.
+    func rankedSources(for movie: Movie) -> [Movie] {
+        let all = [movie] + CombinedVod.alternates(forMovie: movie.id).filter { $0.streamURL != movie.streamURL }
+        guard all.count > 1 else { return all }
+        let cutoff = Date().addingTimeInterval(-3 * 24 * 3600)
+        let remembered = all.first { (settings.workingStreamURLs[$0.streamURL] ?? .distantPast) > cutoff }
+        let statuses = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, ConnectionStatus(account: $0)) })
+        var context = SourceRanker.Context()
+        context.rememberedID = remembered?.id
+        context.isFull = { statuses[$0]??.full ?? false }
+        context.freeSlots = { id in
+            guard let status = statuses[id] ?? nil else { return nil }
+            return status.max <= 0 ? 1_000 : Swift.max(0, status.max - status.active)
+        }
+        let order = accounts.map(\.id)
+        context.accountRank = { order.firstIndex(of: $0) ?? Int.max }
+        let candidates = all.map { m in
+            SourceRanker.Candidate(item: m, id: m.id, account: m.accountID, quality: MobileQualityOrder.label(forName: m.name), qualityRank: -qualityRank(m.name), language: nil)
+        }
+        let ranked = SourceRanker.rank(candidates, context)
+        return MobileQualityOrder.order(ranked, level: mobileLevel()) { MobileQualityOrder.label(forName: $0.name) }
+    }
+
     func playbackItem(for movie: Movie) -> PlaybackItem {
         let key = PlaybackProgress.movieKey(movie.id)
+        let sources = rankedSources(for: movie)
+        let head = sources.first ?? movie
         return PlaybackItem(
             id: movie.id,
             title: movie.name,
             subtitle: movie.year,
-            streamURL: movie.streamURL,
-            accountID: movie.accountID,
+            streamURL: head.streamURL,
+            accountID: head.accountID,
             contentKey: key,
             startPosition: progress[key]?.position ?? 0,
-            headers: movie.headers,
-            fallbackStreamURLs: [].appendingMissing(CombinedVod.alternates(forMovie: movie.id).map(\.streamURL).filter { $0 != movie.streamURL })
+            headers: head.headers,
+            fallbackStreamURLs: [].appendingMissing(sources.dropFirst().map(\.streamURL).filter { $0 != head.streamURL })
         )
     }
 
