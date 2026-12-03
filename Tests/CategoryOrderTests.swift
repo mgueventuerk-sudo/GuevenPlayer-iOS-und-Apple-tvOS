@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class CategoryOrderTests: XCTestCase {
     private func cat(_ id: String, _ name: String, pinned: Bool = false, order: Int? = nil) -> MediaCategory {

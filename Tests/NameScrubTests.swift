@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import GuevenPlayerTV
+#else
 @testable import GuevenPlayer
+#endif
 
 final class NameScrubTests: XCTestCase {
     private func name(_ raw: String) -> String { NameCleaning.clean(raw).name }
