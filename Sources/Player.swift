@@ -2003,6 +2003,19 @@ struct PlayerSidePanel: View {
         }
     }
 
+    // Schriftgrößen wie die Steuerleiste (tvOS: 28 pt semibold), damit Panel und Leiste einheitlich wirken.
+    #if os(tvOS)
+    private var rowFont: Font { .system(size: 28, weight: .semibold) }
+    private var smallFont: Font { .system(size: 24, weight: .medium) }
+    private var sectionFont: Font { .system(size: 22, weight: .semibold) }
+    private var titleFont: Font { .system(size: 38, weight: .bold) }
+    #else
+    private var rowFont: Font { .title3.weight(.medium) }
+    private var smallFont: Font { .callout }
+    private var sectionFont: Font { .callout.weight(.semibold) }
+    private var titleFont: Font { .largeTitle.weight(.bold) }
+    #endif
+
     private static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0]
     private static let sleepSteps: [Int?] = [nil, 15, 30, 45, 60, 90]
 
@@ -2014,9 +2027,9 @@ struct PlayerSidePanel: View {
                 Spacer(minLength: 8)
                 if selected { Image(systemName: "checkmark").foregroundStyle(accent.primary) }
             }
-            .font(.title3.weight(.medium))
+            .font(rowFont)
             .padding(.horizontal, 18)
-            .padding(.vertical, 14)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? Color.white.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .opacity(enabled ? 1 : 0.5)
@@ -2026,7 +2039,7 @@ struct PlayerSidePanel: View {
     }
 
     private func sectionTitle(_ text: String) -> some View {
-        Text(text).font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.6)).padding(.horizontal, 18).padding(.top, 10)
+        Text(text).font(sectionFont).foregroundStyle(.white.opacity(0.6)).padding(.horizontal, 18).padding(.top, 10)
     }
 
     private var sourceCount: Int { manager.sourceLabels.count }
@@ -2063,7 +2076,7 @@ struct PlayerSidePanel: View {
             let labels = manager.sourceLabels
             if labels.count < 2 {
                 Text("Für diesen Titel gibt es nur eine Quelle.")
-                    .font(.callout).foregroundStyle(.white.opacity(0.7)).padding(18)
+                    .font(smallFont).foregroundStyle(.white.opacity(0.7)).padding(18)
             }
             ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
                 row(nil, label, selected: manager.activeVariant == index) {
@@ -2079,13 +2092,13 @@ struct PlayerSidePanel: View {
                     Spacer()
                     Text(line.1).fontWeight(.semibold)
                 }
-                .font(.callout)
+                .font(smallFont)
                 .padding(.horizontal, 18).padding(.vertical, 8)
             }
         case .audio:
             sectionTitle("Ton")
             if manager.audioTracks.isEmpty {
-                Text("Keine alternativen Tonspuren.").font(.callout).foregroundStyle(.white.opacity(0.7)).padding(18)
+                Text("Keine alternativen Tonspuren.").font(smallFont).foregroundStyle(.white.opacity(0.7)).padding(18)
             }
             ForEach(manager.audioTracks) { track in
                 row("waveform", track.title, selected: manager.selectedAudioTrackID == track.id) { manager.selectAudioTrack(id: track.id) }
@@ -2114,11 +2127,11 @@ struct PlayerSidePanel: View {
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(title).font(.largeTitle.weight(.bold))
+                    Text(title).font(titleFont)
                     Spacer()
                     Button(action: kind == .more || kind == .audio ? close : { switchTo(.more) }) {
                         Image(systemName: kind == .more || kind == .audio ? "xmark" : "chevron.left")
-                            .font(.title3.weight(.semibold))
+                            .font(.system(size: 26, weight: .semibold))
                             .frame(width: 56, height: 56)
                             .background(.white.opacity(0.16), in: Circle())
                     }
