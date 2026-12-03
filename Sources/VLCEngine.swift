@@ -96,10 +96,14 @@ final class VLCEngine: NSObject, VLCMediaPlayerDelegate, ExternalPlayerEngine {
 
     func play() { mediaPlayer.play() }
     func pause() { if mediaPlayer.isPlaying { mediaPlayer.pause() } }
+    /// `libvlc_media_player_destroy` (beim Freigeben) und `stop()` warten auf VLC-Threads und blockierten den Hauptthread bis 15 s (Watchdog-Neustart).
+    /// Darum hält ein Hintergrund-Block die letzte Referenz: Beenden und Zerstören laufen dort, nicht im Hauptthread.
+    private static let teardownQueue = DispatchQueue(label: "guevenplayer.vlc.teardown", qos: .utility)
     func stop() {
         mediaPlayer.delegate = nil
-        mediaPlayer.stop()
         mediaPlayer.drawable = nil
+        nonisolated(unsafe) let player = mediaPlayer
+        Self.teardownQueue.async { player.stop() }
     }
     func seek(to seconds: TimeInterval) { mediaPlayer.time = VLCTime(int: Int32(min(max(seconds, 0) * 1000, Double(Int32.max)))) }
     func setRate(_ rate: Float) { mediaPlayer.rate = rate }
