@@ -1156,6 +1156,19 @@ final class PlaybackManager: NSObject, ObservableObject {
         isPlaying ? pause() : resume()
     }
 
+    /// Nächste Folge der laufenden Serie (nil bei Live, Film oder letzter Folge).
+    var upcomingEpisode: PlaybackItem? {
+        guard let current = currentItem, !current.isLive, current.seriesID != nil else { return nil }
+        return nextItem ?? store?.nextPlaybackItem(after: current)
+    }
+
+    /// „Nächste Folge“ aus der Player-Leiste: Fortschritt der aktuellen Folge bleibt erhalten (nicht als gesehen markiert).
+    func playNextEpisode() {
+        guard let next = upcomingEpisode else { return }
+        nextItem = nil
+        play(next)
+    }
+
     private var pendingSeek: TimeInterval?
     private var seekTask: Task<Void, Never>?
 

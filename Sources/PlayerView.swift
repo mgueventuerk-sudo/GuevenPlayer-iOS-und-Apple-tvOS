@@ -438,6 +438,13 @@ struct PlayerView: View {
                 }
                 .focused($transportFocus, equals: .forward15)
             }
+            if manager.upcomingEpisode != nil {
+                PlayerTransportButton(systemImage: "forward.end.fill", label: "Nächste Folge", size: controlTransportSmall) {
+                    manager.playNextEpisode()
+                    revealControls()
+                }
+                .focused($transportFocus, equals: .nextEpisode)
+            }
         }
         .frame(maxWidth: .infinity)
     }
