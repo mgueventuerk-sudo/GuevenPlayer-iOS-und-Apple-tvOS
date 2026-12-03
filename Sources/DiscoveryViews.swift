@@ -168,33 +168,71 @@ struct SearchHitRow: View {
     }
 }
 
+/// Sport-Sektion wie in der Android-App: eine Liste mit Abschnitten „Jetzt live“, „Heute“, „Morgen“, „Diese Woche“,
+/// darin je Sportart eine kleine Überschrift; pro Spiel Titel, Sender · Liga · Anstoß · Quelle und rechts LIVE bzw. Countdown.
+/// Spiele ohne Sender im Zugang stehen unten in „Ohne Sender in deinem Zugang“.
 struct SportView: View {
     @EnvironmentObject private var store: AppStore
-    @State private var section: SportSection = .today
+    @EnvironmentObject private var player: PlaybackManager
     @State private var showLeagues = false
+    @State private var matched: [MatchedSportEvent] = []
+    @State private var unmatched: [SportEvent] = []
+    @State private var prepared = false
 
-    enum SportSection: String, CaseIterable, Identifiable {
-        case live = "Jetzt live"
-        case today = "Heute"
-        case tomorrow = "Morgen"
-        case week = "Woche"
-        var id: String { rawValue }
+    struct MatchedSportEvent: Identifiable {
+        let event: SportEvent
+        let channel: Channel
+        let source: MatchSource
+        var id: String { event.id }
+    }
+
+    private struct SportSectionData: Identifiable {
+        let title: String
+        let live: Bool
+        let groups: [(sport: String, rows: [MatchedSportEvent])]
+        var id: String { title }
     }
 
     var body: some View {
-        List {
-            Picker("Zeitraum", selection: $section) {
-                ForEach(SportSection.allCases) { item in Text(item.rawValue).tag(item) }
-            }
-            .pickerStyle(.segmented)
-            let grouped = groupedEvents
-            ForEach(grouped.keys.sorted(), id: \.self) { sport in
-                Section(sport) {
-                    ForEach(grouped[sport] ?? []) { event in
-                        SportEventRow(event: event)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                #if os(tvOS)
+                Text("Sport").font(.largeTitle.weight(.bold)).padding(.bottom, 8)
+                #endif
+                if !prepared || store.isLoadingSport {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Sportdaten werden geladen…").font(.subheadline).foregroundStyle(Color.dimText)
                     }
+                    .padding(.top, 24)
+                } else if matched.isEmpty && unmatched.isEmpty {
+                    if store.sportLoadFailed {
+                        EmptyState(icon: "wifi.exclamationmark", title: "Laden fehlgeschlagen", message: "Die Sport-Daten sind gerade nicht erreichbar. Prüfe die Verbindung.",
+                                   actionTitle: "Erneut laden") { Task { await store.refreshSportIfNeeded(force: true) } }
+                    } else {
+                        EmptyState(icon: "sportscourt", title: "Keine Spiele", message: "In den nächsten 7 Tagen keine Spiele der gewählten Ligen.",
+                                   actionTitle: "Ligen wählen") { showLeagues = true }
+                    }
+                } else {
+                    ForEach(sections) { section in
+                        Text(section.title).font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 14).padding(.leading, 6)
+                        ForEach(section.groups, id: \.sport) { group in
+                            Text(group.sport).font(.subheadline.weight(.medium)).foregroundStyle(Color.dimText).padding(.leading, 12).padding(.top, 4)
+                            ForEach(group.rows) { row in
+                                SportEventRow(row: row, live: section.live)
+                            }
+                        }
+                    }
+                    if !unmatched.isEmpty {
+                        Text("Ohne Sender in deinem Zugang").font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 18).padding(.leading, 6)
+                        ForEach(unmatched.prefix(40)) { event in SportUnmatchedRow(event: event) }
+                    }
+                    Button { showLeagues = true } label: { Label("Ligen wählen", systemImage: "gearshape") }
+                        .detailSecondaryButton().padding(.top, 14)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 40)
         }
         .navigationTitle("Sport")
         .navigationDestination(isPresented: $showLeagues) { SportLeagueSelectionView().detailBack() }
@@ -204,44 +242,45 @@ struct SportView: View {
                 if store.isLoadingSport { ProgressView().accessibilityLabel("Sport-Daten werden geladen") } else { Image(systemName: "arrow.clockwise") }
             }
         }
-        .overlay {
-            if store.isLoadingSport {
-                VStack(spacing: 14) {
-                    ProgressView()
-                    Text("Sportdaten werden geladen…")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.dimText)
-                }
-            } else if groupedEvents.isEmpty && store.sportLoadFailed {
-                EmptyState(icon: "wifi.exclamationmark", title: "Laden fehlgeschlagen", message: "Die Sport-Daten sind gerade nicht erreichbar. Prüfe die Verbindung.",
-                           actionTitle: "Erneut laden") { Task { await store.refreshSportIfNeeded(force: true) } }
-            } else if groupedEvents.isEmpty {
-                EmptyState(icon: "sportscourt", title: "Keine Spiele", message: "Für diesen Zeitraum wurden keine Sport-Events gefunden.",
-                           actionTitle: "Ligen wählen") { showLeagues = true }
-            }
-        }
         .task { await store.refreshSportIfNeeded() }
+        .task(id: store.sportEvents.count) { rebuild() }
+        .task(id: store.isLoadingSport) { rebuild() }
     }
 
-    private var events: [SportEvent] {
-        let calendar = Calendar.current
+    private func rebuild() {
         let now = Date()
-        switch section {
-        case .live: return store.sportEvents.filter(\.isLive)
-        case .today: return store.sportEvents.filter { calendar.isDateInToday($0.start) }
-        case .tomorrow: return store.sportEvents.filter { calendar.isDateInTomorrow($0.start) }
-        case .week:
-            guard let end = calendar.date(byAdding: .day, value: 7, to: now) else { return store.sportEvents }
-            return store.sportEvents.filter { $0.start >= now && $0.start < end }
+        guard let end = Calendar.current.date(byAdding: .day, value: 7, to: now) else { return }
+        var found: [MatchedSportEvent] = []
+        var missing: [SportEvent] = []
+        for event in store.sportEvents where event.isLive || (event.start >= now.addingTimeInterval(-3 * 3600) && event.start < end) {
+            if let best = store.scoredChannels(for: event).first { found.append(MatchedSportEvent(event: event, channel: best.channel, source: best.source)) }
+            else { missing.append(event) }
         }
+        matched = found.sorted { $0.event.start < $1.event.start }
+        unmatched = missing.sorted { $0.start < $1.start }
+        prepared = true
     }
 
-    private var groupedEvents: [String: [SportEvent]] {
-        Dictionary(grouping: events) { sportGroupKey(canonicalSportGroup(sport: $0.sport, league: $0.league)) }
+    private var sections: [SportSectionData] {
+        let calendar = Calendar.current
+        func build(_ title: String, live: Bool, _ rows: [MatchedSportEvent]) -> SportSectionData? {
+            guard !rows.isEmpty else { return nil }
+            let byGroup = Dictionary(grouping: rows) { Self.groupName($0.event) }
+            let groups = byGroup.keys.sorted().map { (sport: $0, rows: byGroup[$0] ?? []) }
+            return SportSectionData(title: title, live: live, groups: groups)
+        }
+        let live = matched.filter { $0.event.isLive }
+        let rest = matched.filter { !$0.event.isLive }
+        return [
+            build("Jetzt live", live: true, live),
+            build("Heute", live: false, rest.filter { calendar.isDateInToday($0.event.start) }),
+            build("Morgen", live: false, rest.filter { calendar.isDateInTomorrow($0.event.start) }),
+            build("Diese Woche", live: false, rest.filter { !calendar.isDateInToday($0.event.start) && !calendar.isDateInTomorrow($0.event.start) }),
+        ].compactMap { $0 }
     }
 
-    private func sportGroupKey(_ key: String) -> String {
-        switch key {
+    static func groupName(_ event: SportEvent) -> String {
+        switch canonicalSportGroup(sport: event.sport, league: event.league) {
         case "soccer": return "Fußball"
         case "motorsport": return "Motorsport"
         case "fighting": return "Kampfsport"
@@ -250,64 +289,81 @@ struct SportView: View {
         default: return "Weitere Sportarten"
         }
     }
+
+    /// „Sa 31.10. 18:30“ (Ortszeit), wie Android `kickoff`.
+    static func kickoff(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "EE dd.MM. HH:mm"
+        return f.string(from: date)
+    }
 }
 
 struct SportEventRow: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlaybackManager
-    let event: SportEvent
+    let row: SportView.MatchedSportEvent
+    let live: Bool
 
-    private var scored: [(channel: Channel, source: MatchSource)] { store.scoredChannels(for: event) }
-    private var matches: [Channel] { scored.map(\.channel) }
+    private var detail: Text {
+        var text = Text(row.channel.name).fontWeight(.medium).foregroundColor(.primary)
+        text = text + Text(" · \(row.event.league) · \(SportView.kickoff(row.event.start)) · \(row.source.label)").foregroundColor(.secondary)
+        if row.channel.accountID != store.activeAccount?.id, let name = store.accountName(row.channel.accountID) {
+            text = text + Text(" (Zugang \(name))").foregroundColor(.secondary)
+        }
+        return text
+    }
 
     var body: some View {
-        Button {
-            if let channel = matches.first { player.play(store.playbackItem(for: channel)) }
-        } label: {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text(event.league).font(.tvSmall.weight(.bold)).foregroundStyle(Color.dimText)
-                Spacer()
-                if event.isLive { Text("LIVE").font(.tvTiny.weight(.black)).padding(.horizontal, 6).padding(.vertical, 2).background(.red, in: Capsule()) }
-            }
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(event.homeTeam.isEmpty ? event.title : event.homeTeam).font(.headline)
-                    Text(event.awayTeam).font(.headline)
+        Button { player.play(store.playbackItem(for: row.channel)) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "trophy").font(.title3).foregroundStyle(Brand.yellow).frame(width: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.event.title).font(.headline).lineLimit(2)
+                    detail.font(.subheadline).lineLimit(2)
                 }
-                Spacer()
-                if let homeScore = event.homeScore, let awayScore = event.awayScore {
-                    VStack(alignment: .trailing) {
-                        Text(homeScore).font(.headline.monospacedDigit())
-                        Text(awayScore).font(.headline.monospacedDigit())
-                    }
+                Spacer(minLength: 8)
+                if live {
+                    Label("LIVE", systemImage: "circle.fill").labelStyle(SportLiveLabel())
+                } else {
+                    Text(row.event.start, style: .relative).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.yellow)
                 }
             }
-            HStack {
-                Label(event.start.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
-                if let channel = event.channelHint { Label(channel, systemImage: "tv") }
-            }
-            .font(.tvSmall)
-            .foregroundStyle(Color.dimText)
-        }
-        .padding(.vertical, 4)
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
         }
         .buttonStyle(GuevenCardButtonStyle())
-        #if !os(tvOS)
-        .disabled(matches.isEmpty)
-        #endif
-        .overlay(alignment: .bottomTrailing) {
-            if matches.isEmpty {
-                Text("Kein passender Sender im Zugang").font(.tvTiny).foregroundStyle(Color.dimText).padding(4)
-            } else {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Label(scored.first?.channel.name ?? "Sender", systemImage: "play.fill").font(.tvTiny.weight(.bold))
-                        .foregroundStyle(scored.first?.source.guessed == true ? .orange : .green)
-                    if let source = scored.first?.source { Text(source.label).font(.tvTiny).foregroundStyle(Color.dimText) }
-                }
-                .padding(4)
-            }
+    }
+}
+
+private struct SportLiveLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.system(size: 8))
+            configuration.title.font(.caption.weight(.heavy))
         }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(Capsule().fill(Color(red: 1.0, green: 0.22, blue: 0.38)))
+    }
+}
+
+struct SportUnmatchedRow: View {
+    let event: SportEvent
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "trophy").font(.title3).foregroundStyle(.secondary).frame(width: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.title).font(.headline).lineLimit(1)
+                Text("\(event.league) · \(SportView.kickoff(event.start))" + (event.channelHint.map { " · läuft auf \($0) – nicht in deinem Zugang" } ?? ""))
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
     }
 }
 
