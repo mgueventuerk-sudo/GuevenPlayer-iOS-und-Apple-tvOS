@@ -177,8 +177,25 @@ final class PlaybackManager: NSObject, ObservableObject {
                 Task { @MainActor in self?.handleAudioInterruption(note) }
             }
             .store(in: &cancellables)
+        // Speicherwarnung oder Hitze: der Wächter meldet einmal je Inhalt einen Hinweis (Leiter S18), steuert sonst nichts um.
+        NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
+            .sink { [weak self] _ in Task { @MainActor in self?.reportDevicePressure() } }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard [.serious, .critical].contains(ProcessInfo.processInfo.thermalState) else { return }
+                    self?.reportDevicePressure()
+                }
+            }
+            .store(in: &cancellables)
         configureSupervisor()
         startNetworkMonitor()
+    }
+
+    private func reportDevicePressure() {
+        guard supervisorEnabled, currentItem != nil else { return }
+        supervisor?.onDevicePressure()
     }
 
     // MARK: Wiedergabe-Wächter

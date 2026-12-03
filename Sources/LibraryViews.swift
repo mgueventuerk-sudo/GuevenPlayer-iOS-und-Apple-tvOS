@@ -550,7 +550,9 @@ struct MovieDetailView: View {
                     }
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 40)
+                SimilarRow(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false, excludeID: movie.id)
+                    .padding(.horizontal)
+                    .padding(.bottom, 40)
             }
         }
         .background {
@@ -986,6 +988,8 @@ struct SeriesDetailView: View {
                 seasonPicker
                 episodeList
                 CastRow(title: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year, isSeries: true)
+                    .padding(.horizontal)
+                SimilarRow(title: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year, isSeries: true, excludeID: series.id)
                     .padding(.horizontal)
                     .padding(.bottom, 40)
             }

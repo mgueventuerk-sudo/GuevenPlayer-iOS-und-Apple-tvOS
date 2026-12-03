@@ -2149,6 +2149,12 @@ final class AppStore: ObservableObject {
         let nearby = epgPrograms.filter { $0.start >= from && $0.start <= to }
         var scored = SportMatching.match(event: event, channels: visibleChannels, programs: nearby)
         let key = event.leagueKey ?? event.league
+        // „Falscher Sender“ fällt für diese Liga weg; ein von Hand gewählter Ersatzsender kommt (Score 50) dazu.
+        if let wrong = settings.sportWrongChannels[key], !wrong.isEmpty { scored.removeAll { wrong.contains($0.channel.id) } }
+        if let manualID = settings.sportManualChannels[key], !scored.contains(where: { $0.channel.id == manualID }),
+           let manual = visibleChannels.first(where: { $0.id == manualID }) {
+            scored.append((manual, SportScore.manual))
+        }
         // Zeitfenster-Gedächtnis: Sender, die in diesem Fenster schon zweimal bewiesen wurden (Score 88).
         for station in sourceStats.slotStations(league: key, start: event.start) {
             for c in SportMatching.stationChannels(station, in: visibleChannels) where !scored.contains(where: { $0.channel.id == c.id }) {
@@ -2176,6 +2182,22 @@ final class AppStore: ObservableObject {
                 return a != b ? a < b : $0.score > $1.score
             }
             .map { ($0.channel, MatchSource.of(score: $0.score)) }
+    }
+
+    /// Sport „Sender korrigieren“: `channelID` nil entfernt die Zuordnung der Liga.
+    func assignSportChannel(leagueKey: String, channelID: String?) {
+        if let channelID { settings.sportManualChannels[leagueKey] = channelID } else { settings.sportManualChannels[leagueKey] = nil }
+        save([.settings])
+    }
+
+    /// Sport „Falscher Sender“: Der Sender wird für diese Liga nicht mehr vorgeschlagen.
+    func markSportChannelWrong(event: SportEvent, channelID: String) {
+        let key = event.leagueKey ?? event.league
+        var list = settings.sportWrongChannels[key] ?? []
+        if !list.contains(channelID) { list.append(channelID) }
+        settings.sportWrongChannels[key] = list
+        if settings.sportManualChannels[key] == channelID { settings.sportManualChannels[key] = nil }
+        save([.settings])
     }
 
     /// Bestätigtes Spiel (Programm nennt es zur Anstoßzeit) in die Trefferquote und das Zeitfenster-Gedächtnis eintragen.

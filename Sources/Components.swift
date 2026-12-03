@@ -981,6 +981,93 @@ struct CastRow: View {
 }
 
 
+/// Wie Android `SimilarRow`: von TMDB als ähnlich geführte Titel, die es auch in der eigenen Bibliothek gibt (höchstens 10).
+struct SimilarRow: View {
+    @EnvironmentObject private var store: AppStore
+    let title: String
+    let year: String?
+    let isSeries: Bool
+    let excludeID: String
+    @State private var movies: [Movie] = []
+    @State private var shows: [Series] = []
+
+    nonisolated(unsafe) private static var titleCache: [String: [String]] = [:]
+
+    var body: some View {
+        Group {
+            if !movies.isEmpty || !shows.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Ähnliche Titel in deiner Playlist").font(.headline)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 18) {
+                            ForEach(movies) { movie in
+                                NavigationLink { MovieDetailView(movie: movie).detailBack() } label: { MovieCard(movie: movie) }
+                                    .buttonStyle(GuevenCardButtonStyle())
+                                    .frame(width: PlatformLayout.posterWidth)
+                            }
+                            ForEach(shows) { show in
+                                NavigationLink { SeriesDetailView(series: show).detailBack() } label: { SeriesCard(series: show) }
+                                    .buttonStyle(GuevenCardButtonStyle())
+                                    .frame(width: PlatformLayout.posterWidth)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .tvFocusSection()
+                }
+            }
+        }
+        .task(id: "\(title)|\(isSeries)|\(store.movies.count)|\(store.series.count)") { await load() }
+    }
+
+    private func load() async {
+        let key = "\(isSeries ? "s" : "m")|\(title)|\(year ?? "")"
+        var similar = Self.titleCache[key]
+        if similar == nil {
+            guard store.settings.tmdbEnabled, let apiKey = KeychainStore.get("settings.tmdb.apiKey"), !apiKey.isEmpty else { return }
+            let service = TMDBService()
+            let meta = isSeries
+                ? try? await service.searchSeries(title: title, year: year, apiKey: apiKey)
+                : try? await service.searchMovie(title: title, year: year, apiKey: apiKey)
+            guard let id = meta?.tmdbID else { return }
+            let found = await service.similarTitles(series: isSeries, tmdbID: id, apiKey: apiKey)
+            Self.titleCache[key] = found
+            similar = found
+        }
+        guard let similar, !similar.isEmpty else { return }
+        let exclude = excludeID
+        if isSeries {
+            let library = store.series
+            shows = await Task.detached(priority: .utility) { SimilarRow.match(similar, in: library, exclude: exclude, name: \.name, id: \.id, raw: \.rawName) }.value
+            movies = []
+        } else {
+            let library = store.movies
+            movies = await Task.detached(priority: .utility) { SimilarRow.match(similar, in: library, exclude: exclude, name: \.name, id: \.id, raw: \.rawName) }.value
+            shows = []
+        }
+    }
+
+    /// Je TMDB-Titel der beste Bibliothekstreffer (Wortanfang oder besser), ohne den geöffneten Titel, ohne Doppelte.
+    nonisolated static func match<T: Sendable>(_ titles: [String], in library: [T], exclude: String,
+                                               name: (T) -> String, id: (T) -> String, raw: (T) -> String) -> [T] {
+        var seen: Set<String> = [exclude]
+        var hits: [T] = []
+        for title in titles {
+            if hits.count >= 10 { break }
+            guard title.count >= 3 else { continue }
+            let tokens = SearchMatch.tokens(title)
+            var best: (score: Int, item: T)?
+            for item in library where !seen.contains(id(item)) {
+                let score = [NameIndex.key(name(item)), NameIndex.key(raw(item))].compactMap { SearchMatch.score(tokens, in: $0) }.min()
+                if let score, score <= 1, best == nil || score < best!.score { best = (score, item) }
+            }
+            if let best, seen.insert(id(best.item)).inserted { hits.append(best.item) }
+        }
+        return hits
+    }
+}
+
+
 extension View {
     /// Rechtes Seitenpanel (Android: PanelFrame) statt Vollbild-Sheet; Menü/Zurück schließt es.
     func sidePanel<Panel: View>(isPresented: Binding<Bool>, width: CGFloat = 640, @ViewBuilder content: @escaping () -> Panel) -> some View {

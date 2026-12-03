@@ -463,9 +463,13 @@ struct AppSettings: Codable, Hashable, Sendable {
     var workingStreamURLs: [String: Date] = [:]
     var trackSelections: [String: String] = [:]
     var httpWarningAccepted: Bool = false
+    /// Sport „Sender korrigieren“: Liga (`leagueKey`) → von Hand gewählter Ersatzsender (Kanal-ID).
+    var sportManualChannels: [String: String] = [:]
+    /// Sport „Falscher Sender“: Liga → Kanal-IDs, die für diese Liga nicht mehr vorgeschlagen werden.
+    var sportWrongChannels: [String: [String]] = [:]
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
     }
 
     init() {}
@@ -515,6 +519,8 @@ struct AppSettings: Codable, Hashable, Sendable {
         workingStreamURLs = try container.decodeIfPresent([String: Date].self, forKey: .workingStreamURLs) ?? [:]
         trackSelections = try container.decodeIfPresent([String: String].self, forKey: .trackSelections) ?? [:]
         httpWarningAccepted = try container.decodeIfPresent(Bool.self, forKey: .httpWarningAccepted) ?? false
+        sportManualChannels = try container.decodeIfPresent([String: String].self, forKey: .sportManualChannels) ?? [:]
+        sportWrongChannels = try container.decodeIfPresent([String: [String]].self, forKey: .sportWrongChannels) ?? [:]
     }
 
     func encode(to encoder: Encoder) throws {
@@ -561,6 +567,8 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(workingStreamURLs, forKey: .workingStreamURLs)
         try container.encode(trackSelections, forKey: .trackSelections)
         try container.encode(httpWarningAccepted, forKey: .httpWarningAccepted)
+        try container.encode(sportManualChannels, forKey: .sportManualChannels)
+        try container.encode(sportWrongChannels, forKey: .sportWrongChannels)
     }
 }
 

@@ -175,6 +175,7 @@ struct SportView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlaybackManager
     @State private var showLeagues = false
+    @State private var showAssign = false
     @State private var matched: [MatchedSportEvent] = []
     @State private var unmatched: [SportEvent] = []
     @State private var prepared = false
@@ -229,6 +230,8 @@ struct SportView: View {
                     }
                     Button { showLeagues = true } label: { Label("Ligen wählen", systemImage: "gearshape") }
                         .detailSecondaryButton().padding(.top, 14)
+                    Button { showAssign = true } label: { Label("Sender korrigieren", systemImage: "tv") }
+                        .detailSecondaryButton()
                 }
             }
             .padding(.horizontal, 20)
@@ -236,6 +239,7 @@ struct SportView: View {
         }
         .navigationTitle("Sport")
         .navigationDestination(isPresented: $showLeagues) { SportLeagueSelectionView().detailBack() }
+        .navigationDestination(isPresented: $showAssign) { SportAssignView(unmatched: unmatched).detailBack() }
         .tvHideNavigationBar()
         .toolbar {
             Button { Task { await store.refreshSportIfNeeded(force: true) } } label: {
@@ -245,6 +249,8 @@ struct SportView: View {
         .task { await store.refreshSportIfNeeded() }
         .task(id: store.sportEvents.count) { rebuild() }
         .task(id: store.isLoadingSport) { rebuild() }
+        .onChange(of: store.settings.sportManualChannels) { _, _ in rebuild() }
+        .onChange(of: store.settings.sportWrongChannels) { _, _ in rebuild() }
     }
 
     private func rebuild() {
@@ -314,6 +320,15 @@ struct SportEventRow: View {
         return text
     }
 
+    private var reminder: ReminderItem? {
+        store.reminders.first { $0.channelID == row.channel.id && abs($0.fireDate.timeIntervalSince(row.event.start)) < 1 }
+    }
+
+    private func toggleReminder() {
+        if let reminder { store.deleteReminder(reminder); return }
+        Task { await store.scheduleReminder(title: row.event.title, channelID: row.channel.id, date: row.event.start) }
+    }
+
     var body: some View {
         Button { player.play(store.playbackItem(for: row.channel)) } label: {
             HStack(spacing: 14) {
@@ -334,6 +349,15 @@ struct SportEventRow: View {
             .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
         }
         .buttonStyle(GuevenCardButtonStyle())
+        .contextMenu {
+            if !live {
+                Button(reminder == nil ? "Erinnerung setzen" : "Erinnerung löschen", systemImage: "clock") { toggleReminder() }
+            }
+            Button("Sender jetzt ansehen", systemImage: "play.fill") { player.play(store.playbackItem(for: row.channel)) }
+            Button("Falscher Sender", systemImage: "xmark", role: .destructive) {
+                store.markSportChannelWrong(event: row.event, channelID: row.channel.id)
+            }
+        }
     }
 }
 

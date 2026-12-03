@@ -1205,6 +1205,31 @@ extension TMDBService {
               data.count < 2 * 1024 * 1024 else { return nil }
         return Self.pickTrailerKey(from: data)
     }
+
+    /// Titel der von TMDB als „ähnlich“ geführten Einträge (wie Android `TmdbApi.details`, `similar`, bis 20); leer bei Fehlern.
+    func similarTitles(series: Bool, tmdbID: Int, apiKey: String) async -> [String] {
+        var components = URLComponents(string: "https://api.themoviedb.org/3/\(series ? "tv" : "movie")/\(tmdbID)/similar")
+        components?.queryItems = [URLQueryItem(name: "api_key", value: apiKey), URLQueryItem(name: "language", value: "de-DE")]
+        guard let url = components?.url else { return [] }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
+              data.count < 2 * 1024 * 1024 else { return [] }
+        return Self.similarTitles(from: data, series: series)
+    }
+
+    static func similarTitles(from data: Data, series: Bool) -> [String] {
+        struct Response: Decodable {
+            struct Item: Decodable { var title: String?; var name: String? }
+            var results: [Item]
+        }
+        guard let decoded = try? JSONDecoder().decode(Response.self, from: data) else { return [] }
+        return decoded.results.prefix(20).compactMap { item in
+            let title = (series ? item.name : item.title)?.trimmingCharacters(in: .whitespaces)
+            return title?.isEmpty == false ? title : nil
+        }
+    }
 }
 
 enum TrailerResolver {
