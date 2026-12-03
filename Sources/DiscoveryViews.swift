@@ -447,7 +447,7 @@ struct RecordingsView: View {
                                 .detailSecondaryButton()
                         }
                         #endif
-                        if let path = recording.localPath {
+                        if let path = recording.resolvedPath {
                             Button {
                                 player.play(PlaybackItem(id: recording.id.uuidString, title: recording.title, subtitle: recording.channelName, streamURL: path, accountID: recording.accountID ?? UUID(), contentKey: "recording:\(recording.id.uuidString)"))
                             } label: {
