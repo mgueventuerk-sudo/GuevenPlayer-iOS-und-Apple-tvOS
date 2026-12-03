@@ -354,8 +354,10 @@ enum M3UImportWorker {
 
 final class XtreamService: @unchecked Sendable {
     private let session: URLSession
+    private let retryDelays: [TimeInterval]
 
-    init(protocolClasses: [AnyClass]? = nil) {
+    init(protocolClasses: [AnyClass]? = nil, retryDelays: [TimeInterval] = [1, 3]) {
+        self.retryDelays = retryDelays
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = protocolClasses
         config.timeoutIntervalForRequest = 25
@@ -605,23 +607,40 @@ final class XtreamService: @unchecked Sendable {
         }
         let started = Date()
         let label = "\(url.host ?? "?")\(url.lastPathComponent.isEmpty ? "" : "/" + url.lastPathComponent)"
-        // Auf Datei laden statt in den Speicher: Die Größe wird geprüft, bevor die Antwort im RAM landet.
-        let downloaded: (URL, URLResponse)
-        do {
-            downloaded = try await session.download(from: url)
-        } catch {
-            AppLog.shared.log("Netz", "\(label) fehlgeschlagen nach \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(error.localizedDescription)")
-            throw error
+        var attempt = 0
+        while true {
+            // Auf Datei laden statt in den Speicher: Die Größe wird geprüft, bevor die Antwort im RAM landet.
+            let downloaded: (URL, URLResponse)
+            do {
+                downloaded = try await session.download(from: url)
+            } catch {
+                AppLog.shared.log("Netz", "\(label) fehlgeschlagen nach \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(error.localizedDescription)")
+                throw error
+            }
+            let (fileURL, response) = downloaded
+            defer { try? FileManager.default.removeItem(at: fileURL) }
+            let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0
+            AppLog.shared.log("Netz", "\(label) → HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1), \(size / 1024) KB, \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+            if let wait = Self.retryWait(response: response, attempt: attempt, delays: retryDelays) {
+                attempt += 1
+                AppLog.shared.log("Netz", "\(label): neuer Versuch \(attempt)/\(retryDelays.count) in \(String(format: "%.1f", wait)) s")
+                try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                continue
+            }
+            guard let http = response as? HTTPURLResponse else { throw AppError.network("Keine gültige Serverantwort") }
+            if http.statusCode == 401 || http.statusCode == 403 { throw AppError.credentialsRejected }
+            guard (200..<300).contains(http.statusCode) else { throw AppError.network("Server antwortet mit HTTP \(http.statusCode)") }
+            guard size < 256 * 1024 * 1024 else { throw AppError.network("Antwort ist zu groß") }
+            return try Data(contentsOf: fileURL, options: .mappedIfSafe)
         }
-        let (fileURL, response) = downloaded
-        defer { try? FileManager.default.removeItem(at: fileURL) }
-        let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0
-        AppLog.shared.log("Netz", "\(label) → HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1), \(size / 1024) KB, \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
-        guard let http = response as? HTTPURLResponse else { throw AppError.network("Keine gültige Serverantwort") }
-        if http.statusCode == 401 || http.statusCode == 403 { throw AppError.credentialsRejected }
-        guard (200..<300).contains(http.statusCode) else { throw AppError.network("Server antwortet mit HTTP \(http.statusCode)") }
-        guard size < 256 * 1024 * 1024 else { throw AppError.network("Antwort ist zu groß") }
-        return try Data(contentsOf: fileURL, options: .mappedIfSafe)
+    }
+
+    /// Wartezeit bis zum nächsten Versuch bei 429/5xx (Retry-After gedeckelt auf 10 s); nil = nicht wiederholen.
+    static func retryWait(response: URLResponse, attempt: Int, delays: [TimeInterval]) -> TimeInterval? {
+        guard let http = response as? HTTPURLResponse, attempt < delays.count,
+              http.statusCode == 429 || (500...599).contains(http.statusCode) else { return nil }
+        let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? 0
+        return max(delays[attempt], min(max(retryAfter, 0), 10))
     }
 
     private func stringValue(_ value: Any?) -> String {

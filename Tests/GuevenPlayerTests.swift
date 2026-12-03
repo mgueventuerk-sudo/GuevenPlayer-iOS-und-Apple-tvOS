@@ -487,6 +487,8 @@ final class ChunkedM3UURLProtocol: URLProtocol {
 final class MockURLProtocol: URLProtocol {
     nonisolated(unsafe) static var responses: [String: (Int, Data)] = [:]
     nonisolated(unsafe) static var requests: [String] = []
+    /// Optionale Antwortfolge je Schlüssel (wird von vorn verbraucht, danach gilt `responses`).
+    nonisolated(unsafe) static var sequences: [String: [(Int, Data)]] = [:]
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -495,7 +497,11 @@ final class MockURLProtocol: URLProtocol {
         let url = request.url?.absoluteString ?? ""
         MockURLProtocol.requests.append(url)
         let key = Self.key(for: url)
-        let response = MockURLProtocol.responses[key] ?? (404, Data("missing".utf8))
+        var response = MockURLProtocol.responses[key] ?? (404, Data("missing".utf8))
+        if var queued = MockURLProtocol.sequences[key], !queued.isEmpty {
+            response = queued.removeFirst()
+            MockURLProtocol.sequences[key] = queued
+        }
         let http = HTTPURLResponse(url: request.url!, statusCode: response.0, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: response.1)
@@ -541,6 +547,43 @@ final class XtreamServiceTests: XCTestCase {
         XCTAssertEqual(status.active, 1)
         XCTAssertEqual(status.max, 2)
         XCTAssertNotNil(status.expires)
+    }
+
+    func testRequestRetriesOnServerErrorThenSucceeds() async throws {
+        MockURLProtocol.requests = []
+        MockURLProtocol.sequences["base"] = [(503, Data("busy".utf8)), (429, Data("slow".utf8))]
+        MockURLProtocol.responses["base"] = (200, Data(#"{"user_info":{"auth":"1","active_cons":"0","max_connections":"1"}}"#.utf8))
+        defer { MockURLProtocol.sequences["base"] = nil }
+        let service = XtreamService(protocolClasses: [MockURLProtocol.self], retryDelays: [0.01, 0.01])
+        let account = PlaylistAccount(name: "Test", type: .xtream, serverURL: "https://example.com", username: "u", allowInsecureHTTP: true)
+        let status = try await service.verify(account: account, password: "p")
+        XCTAssertEqual(status.max, 1)
+        XCTAssertEqual(MockURLProtocol.requests.count, 3)
+    }
+
+    func testRequestGivesUpAfterRetryLimitAndNeverRetriesAuthErrors() async {
+        MockURLProtocol.requests = []
+        MockURLProtocol.responses["base"] = (500, Data("down".utf8))
+        let service = XtreamService(protocolClasses: [MockURLProtocol.self], retryDelays: [0.01, 0.01])
+        let account = PlaylistAccount(name: "Test", type: .xtream, serverURL: "https://example.com", username: "u", allowInsecureHTTP: true)
+        do { _ = try await service.verify(account: account, password: "p"); XCTFail("expected error") } catch {}
+        XCTAssertEqual(MockURLProtocol.requests.count, 3)   // 1 Versuch + 2 Wiederholungen
+        MockURLProtocol.requests = []
+        MockURLProtocol.responses["base"] = (403, Data("no".utf8))
+        do { _ = try await service.verify(account: account, password: "p"); XCTFail("expected rejection") } catch {}
+        XCTAssertEqual(MockURLProtocol.requests.count, 1)
+    }
+
+    func testRetryWaitHonorsRetryAfterWithCap() {
+        func response(_ code: Int, _ retryAfter: String?) -> URLResponse {
+            HTTPURLResponse(url: URL(string: "https://x")!, statusCode: code, httpVersion: nil, headerFields: retryAfter.map { ["Retry-After": $0] })!
+        }
+        XCTAssertEqual(XtreamService.retryWait(response: response(503, nil), attempt: 0, delays: [1, 3]), 1)
+        XCTAssertEqual(XtreamService.retryWait(response: response(429, "5"), attempt: 1, delays: [1, 3]), 5)
+        XCTAssertEqual(XtreamService.retryWait(response: response(429, "999"), attempt: 0, delays: [1, 3]), 10)
+        XCTAssertNil(XtreamService.retryWait(response: response(503, nil), attempt: 2, delays: [1, 3]))
+        XCTAssertNil(XtreamService.retryWait(response: response(404, nil), attempt: 0, delays: [1, 3]))
+        XCTAssertNil(XtreamService.retryWait(response: response(403, nil), attempt: 0, delays: [1, 3]))
     }
 
     func testVerifyRejectsAuthFailure() async {
