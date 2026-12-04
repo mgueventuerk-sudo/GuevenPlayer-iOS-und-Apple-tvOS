@@ -108,6 +108,8 @@ struct MoviesView: View {
             .padding(.trailing, 56)
             #endif
             }
+            // Der Bereich über die ganze Breite: „Hinunter“ vom mittig sitzenden Suchknopf erreicht so das Raster.
+            .tvFocusSection()
             .onChange(of: jumpTarget) { _, id in
                 guard let id else { return }
                 proxy.scrollTo(id, anchor: .top)
@@ -306,8 +308,9 @@ struct TVLibrarySidebar: View {
     var counts: [String: Int] = [:]
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 9) {
+        // „Alle“ und „Favoriten“ stehen fest über der Liste: so bleiben sie auch tief in langen Kategorielisten erreichbar.
+        VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 9) {
                 Button {
                     selectedID = nil
                     favoritesOnly = false
@@ -318,6 +321,11 @@ struct TVLibrarySidebar: View {
                     selectedID = nil
                 } label: { Label("Favoriten", systemImage: "heart.fill") }
                 .buttonStyle(TVRowButtonStyle(selected: favoritesOnly, onFocus: { favoritesOnly = true; selectedID = nil }))
+            }
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, 8).padding(.top, 8)
+            ScrollView {
+            LazyVStack(alignment: .leading, spacing: 9) {
                 ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
                     let group = category.name.countryHint
                     if index == 0 || group != categories[index - 1].name.countryHint {
@@ -343,8 +351,8 @@ struct TVLibrarySidebar: View {
             }
             .padding(8)
             .font(.body.weight(.semibold))
+            }
         }
-        
     }
 }
 #endif
@@ -711,6 +719,8 @@ struct SeriesView: View {
             .padding(.trailing, 56)
             #endif
             }
+            // Der Bereich über die ganze Breite: „Hinunter“ vom mittig sitzenden Suchknopf erreicht so das Raster.
+            .tvFocusSection()
             .onChange(of: jumpTarget) { _, id in
                 guard let id else { return }
                 proxy.scrollTo(id, anchor: .top)

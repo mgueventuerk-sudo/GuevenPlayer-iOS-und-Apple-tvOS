@@ -250,8 +250,9 @@ struct LiveView: View {
     }
 
     private var tvLiveSidebar: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 9) {
+        // „Alle Sender“ und „Favoriten“ stehen fest über der Liste und bleiben so immer erreichbar.
+        VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 9) {
                 Button {
                     selectedCategoryID = nil
                     showFavoritesOnly = false
@@ -270,6 +271,11 @@ struct LiveView: View {
                 }
                 .buttonStyle(TVRowButtonStyle(selected: showFavoritesOnly && specialFilter == .none, onFocus: { showFavoritesOnly = true; selectedCategoryID = nil; specialFilter = .none }))
                 .prefersDefaultFocus(showFavoritesOnly && specialFilter == .none, in: liveScope)
+            }
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, 8).padding(.top, 8)
+            ScrollView {
+            LazyVStack(alignment: .leading, spacing: 9) {
                 Button {
                     specialFilter = .recent
                     showFavoritesOnly = false
@@ -321,8 +327,8 @@ struct LiveView: View {
             }
             .padding(8)
             .font(.body.weight(.semibold))
+            }
         }
-        
     }
 
     private func schedulePreview(channelID: String) {

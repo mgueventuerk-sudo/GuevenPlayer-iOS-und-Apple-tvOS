@@ -1032,7 +1032,11 @@ final class TMDBService: @unchecked Sendable {
         guard (200..<300).contains(http.statusCode) else { throw AppError.network("TMDB antwortet mit HTTP \(http.statusCode)") }
         guard data.count < 8 * 1024 * 1024 else { throw AppError.network("TMDB-Antwort ist zu groß") }
         let decoded = try JSONDecoder().decode(TMDBSearchResponse.self, from: data)
-        guard let first = Self.bestMatch(decoded.results, libraryTitle: title) else { return nil }
+        guard let first = Self.bestMatch(decoded.results, libraryTitle: title) else {
+            // Das Jahr des Anbieters passt bei Serien oft nicht zum Erstausstrahlungsjahr: ohne Jahr noch einmal suchen.
+            if let year, !year.isEmpty { return try await search(kind: kind, title: title, year: nil, apiKey: apiKey) }
+            return nil
+        }
         return TMDBMetadata(
             tmdbID: first.id,
             posterURL: first.posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },

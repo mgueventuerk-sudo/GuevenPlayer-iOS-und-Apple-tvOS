@@ -283,10 +283,14 @@ struct GuevenCardButtonStyle: ButtonStyle {
         #if os(tvOS)
         configuration.label
             // Rahmen und Schatten VOR dem Skalieren: sonst bleibt der Rahmen in der unskalierten Größe, der Inhalt ragt heraus.
+            // Der Rahmen sitzt 10 pt außerhalb des Inhalts (Innenabstand und gleich großer negativer Außenabstand), damit Text
+            // und Plakat nicht an der Linie kleben; die Layoutgröße der Karte bleibt unverändert.
+            .padding(10)
             .overlay {
-                RoundedRectangle(cornerRadius: Studio.radius, style: .continuous)
+                RoundedRectangle(cornerRadius: Studio.radius + 6, style: .continuous)
                     .stroke(Color.white, lineWidth: isFocused ? 4 : 0)
             }
+            .padding(-10)
             .shadow(color: Brand.violet.opacity(isFocused ? 0.55 : 0), radius: isFocused ? 34 : 0, y: 10)
             .scaleEffect((isFocused ? TV.Focus.cardScale : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
             .animation(.easeOut(duration: 0.14), value: isFocused)
