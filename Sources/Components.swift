@@ -23,6 +23,11 @@ extension View {
 enum PlatformLayout {
     #if os(tvOS)
     static let posterWidth: CGFloat = 220
+    /// Plakatbreite in den Raster-Listen (Filme, Serien): kleiner als in den Reihen, damit mehr Titel auf einen Blick passen.
+    static let gridPosterWidth: CGFloat = 150
+    static let gridSpacing: CGFloat = 22
+    static let cardTitleFont: Font = .callout.weight(.semibold)
+    static let cardMetaFont: Font = .footnote
     static let episodeCardWidth: CGFloat = 320
     static let channelCardWidth: CGFloat = 270
     static let channelCardHeight: CGFloat = 200
@@ -31,6 +36,10 @@ enum PlatformLayout {
     static let primaryActionUsesWhite = true
     #else
     static let posterWidth: CGFloat = 120
+    static let gridPosterWidth: CGFloat = 120
+    static let gridSpacing: CGFloat = 14
+    static let cardTitleFont: Font = .caption.weight(.semibold)
+    static let cardMetaFont: Font = .caption2
     static let episodeCardWidth: CGFloat = 180
     static let channelCardWidth: CGFloat = 150
     static let channelCardHeight: CGFloat = 130

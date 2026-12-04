@@ -23,7 +23,7 @@ struct MoviesView: View {
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
 
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth, maximum: PlatformLayout.posterWidth + 60), spacing: PlatformLayout.posterWidth > 150 ? 36 : 14, alignment: .top)] }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridPosterWidth + 40), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
         false
@@ -85,7 +85,7 @@ struct MoviesView: View {
             ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 20) {
             movieContinueRow
-            LazyVGrid(columns: columns, spacing: PlatformLayout.posterWidth > 150 ? 44 : 16) {
+            LazyVGrid(columns: columns, spacing: PlatformLayout.gridSpacing + 6) {
                 ForEach(Array(displayedMovies.enumerated()), id: \.element.id) { index, movie in
                     #if os(tvOS)
                     Button { lastOpenedID = movie.id; selectedMovie = movie } label: { MovieCard(movie: movie) }
@@ -371,7 +371,7 @@ struct MovieCard: View {
             }
             VStack(alignment: .leading, spacing: 7) {
                 Text(movie.name)
-                    .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                    .font(PlatformLayout.cardTitleFont)
                     .lineLimit(2, reservesSpace: true)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -380,7 +380,7 @@ struct MovieCard: View {
                     if let rating = movie.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
                     if movie.year == nil && (movie.rating ?? 0) <= 0 { Text(" ") }
                 }
-                .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+                .font(PlatformLayout.cardMetaFont)
                 .lineLimit(1)
                 BadgeRow(badges: movie.badges)
                     .frame(minHeight: 28, alignment: .leading)
@@ -636,7 +636,7 @@ struct SeriesView: View {
     @State private var filteredState: [Series] = []
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.posterWidth, maximum: PlatformLayout.posterWidth + 60), spacing: PlatformLayout.posterWidth > 150 ? 36 : 14, alignment: .top)] }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridPosterWidth + 40), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
         false
@@ -696,7 +696,7 @@ struct SeriesView: View {
             ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 20) {
             seriesContinueRow
-            LazyVGrid(columns: columns, spacing: PlatformLayout.posterWidth > 150 ? 44 : 16) {
+            LazyVGrid(columns: columns, spacing: PlatformLayout.gridSpacing + 6) {
                 ForEach(Array(displayedSeries.enumerated()), id: \.element.id) { index, show in
                     #if os(tvOS)
                     Button { lastOpenedID = show.id; selectedSeries = show } label: { SeriesCard(series: show) }
@@ -917,7 +917,7 @@ struct SeriesCard: View {
             PosterImage(urlString: series.posterURL, title: series.name)
             VStack(alignment: .leading, spacing: 7) {
                 Text(series.name)
-                    .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                    .font(PlatformLayout.cardTitleFont)
                     .lineLimit(2, reservesSpace: true)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -926,7 +926,7 @@ struct SeriesCard: View {
                     if let rating = series.rating, rating > 0 { Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow).fixedSize() }
                     if series.year == nil && (series.rating ?? 0) <= 0 { Text(" ") }
                 }
-                .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+                .font(PlatformLayout.cardMetaFont)
                 .lineLimit(1)
                 BadgeRow(badges: series.badges)
                     .frame(minHeight: 28, alignment: .leading)
