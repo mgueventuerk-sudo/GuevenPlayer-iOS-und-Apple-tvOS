@@ -166,7 +166,7 @@ struct MoviesView: View {
                 .padding(.top, 8)
             }
           }
-          .background(.ultraThinMaterial)
+          .background(.regularMaterial)
         }
         #else
         .searchable(text: $searchText, prompt: "Filme suchen")
@@ -777,7 +777,7 @@ struct SeriesView: View {
                 .padding(.top, 8)
             }
           }
-          .background(.ultraThinMaterial)
+          .background(.regularMaterial)
         }
         #else
         .searchable(text: $searchText, prompt: "Serien suchen")

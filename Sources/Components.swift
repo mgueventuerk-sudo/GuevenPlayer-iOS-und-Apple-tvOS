@@ -1419,6 +1419,10 @@ struct ListStatusBar: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
+        #if os(tvOS)
+        // Das Raster scrollt unter dieser Leiste durch: ohne Fläche liegen Titel, Zähler und Sterne über dem Text.
+        .background(.regularMaterial)
+        #endif
         .accessibilityElement(children: .contain)
         .appSheet(isPresented: $showCountries) { NavigationStack { CountryFilterView() } }
     }
