@@ -302,7 +302,7 @@ struct GuevenCardButtonStyle: ButtonStyle {
             .padding(-10)
             .shadow(color: Brand.violet.opacity(isFocused ? 0.55 : 0), radius: isFocused ? 34 : 0, y: 10)
             .scaleEffect((isFocused ? TV.Focus.cardScale : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
-            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .animation(.spring(response: 0.36, dampingFraction: 0.74), value: isFocused)
         #else
         configuration.label
             .opacity(configuration.isPressed ? 0.78 : 1)
@@ -686,12 +686,7 @@ struct TVInlineActionButtonStyle: ButtonStyle {
             .fixedSize()
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
-            .background {
-                ZStack {
-                    Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(isFocused ? Color.white : GlassStyle.fill)
-                }
-            }
+            .glassSurface(in: Capsule(), solid: isFocused)
             .overlay(Capsule().strokeBorder(GlassStyle.stroke, lineWidth: isFocused ? 0 : 1))
             .foregroundStyle(isFocused ? GlassStyle.ink : .white)
             .scaleEffect(isFocused ? 1.045 : 1)
@@ -773,6 +768,8 @@ struct GlassPillButtonStyle: ButtonStyle {
     var prominent = false
     var selected = false
     var compact = false
+    /// Liegt der Knopf schon auf einer Glasfläche (Tab-Leiste): kein zweites Glas darauf, nur eine leichte Aufhellung.
+    var flat = false
     var onFocus: (() -> Void)? = nil
 
     func makeBody(configuration: Configuration) -> some View {
@@ -782,21 +779,27 @@ struct GlassPillButtonStyle: ButtonStyle {
             .padding(.horizontal, compact ? 24 : 30)
             .padding(.vertical, compact ? 10 : 15)
             .foregroundStyle(solid ? GlassStyle.ink : .white)
-            .background {
-                ZStack {
-                    Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(solid ? Color.white : (selected ? Color.white.opacity(0.24) : GlassStyle.fill))
-                }
-            }
+            .modifier(PillSurface(solid: solid, flat: flat, selected: selected))
             .overlay(Capsule().strokeBorder(GlassStyle.stroke, lineWidth: solid ? 0 : 1))
             .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: isFocused ? 18 : 0, y: 8)
             .scaleEffect((isFocused ? 1.07 : 1) * (configuration.isPressed ? 0.97 : 1))
-            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: isFocused)
             .task(id: isFocused) {
                 guard isFocused, let onFocus else { return }
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 if !Task.isCancelled { onFocus() }
             }
+    }
+}
+
+private struct PillSurface: ViewModifier {
+    let solid: Bool, flat: Bool, selected: Bool
+    func body(content: Content) -> some View {
+        if flat && !solid {
+            content.background(Color.white.opacity(selected ? 0.16 : 0), in: Capsule())
+        } else {
+            content.glassSurface(in: Capsule(), solid: solid, lift: selected ? 0.16 : 0)
+        }
     }
 }
 
@@ -810,16 +813,11 @@ struct GlassIconButtonStyle: ButtonStyle {
             .font(.title3.weight(.semibold))
             .frame(width: 60, height: 60)
             .foregroundStyle(isFocused ? GlassStyle.ink : .white)
-            .background {
-                ZStack {
-                    Circle().fill(.ultraThinMaterial)
-                    Circle().fill(isFocused ? Color.white : GlassStyle.fill)
-                }
-            }
+            .glassSurface(in: Circle(), solid: isFocused)
             .overlay(Circle().strokeBorder(GlassStyle.stroke, lineWidth: isFocused ? 0 : 1))
             .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: isFocused ? 18 : 0, y: 8)
             .scaleEffect((isFocused ? 1.1 : 1) * (configuration.isPressed ? 0.97 : 1))
-            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: isFocused)
     }
 }
 
@@ -1421,7 +1419,8 @@ struct ListStatusBar: View {
         .padding(.vertical, 6)
         #if os(tvOS)
         // Das Raster scrollt unter dieser Leiste durch: ohne Fläche liegen Titel, Zähler und Sterne über dem Text.
-        .background(.regularMaterial)
+        .glassSurface(in: Capsule())
+        .padding(.horizontal, 24)
         #endif
         .accessibilityElement(children: .contain)
         .appSheet(isPresented: $showCountries) { NavigationStack { CountryFilterView() } }
@@ -1536,6 +1535,31 @@ extension View {
     }
 }
 
+
+extension View {
+    /// Schwebende Glasfläche (tvOS/iOS 26) für Bedienelemente. `solid` = volle weiße Fläche (Fokus, Hauptaktion) statt Glas.
+    /// `dim` dunkelt die Fläche ab, damit weiße Schrift über hellen Postern lesbar bleibt; `lift` hellt sie leicht auf (gewählt).
+    /// Davor: bisheriges Material mit Fläche.
+    @ViewBuilder
+    func glassSurface<S: Shape>(in shape: S, solid: Bool = false, dim: Double = 0.32, lift: Double = 0) -> some View {
+        if solid {
+            self.background(Color.white, in: shape)
+        } else {
+            #if compiler(>=6.2)
+            if #available(tvOS 26.0, iOS 26.0, *) {
+                self
+                    .background(Color.black.opacity(dim), in: shape)
+                    .background(Color.white.opacity(lift), in: shape)
+                    .glassEffect(.regular, in: shape)
+            } else {
+                self.background(.ultraThinMaterial, in: shape).background(Color.white.opacity(lift > 0 ? 0.24 : 0.10), in: shape)
+            }
+            #else
+            self.background(.ultraThinMaterial, in: shape).background(Color.white.opacity(lift > 0 ? 0.24 : 0.10), in: shape)
+            #endif
+        }
+    }
+}
 
 /// A–Z-Hilfen für lange, alphabetisch sortierte Listen.
 enum AZ {
