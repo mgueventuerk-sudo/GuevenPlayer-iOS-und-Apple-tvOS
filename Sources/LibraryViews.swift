@@ -8,7 +8,6 @@ struct MoviesView: View {
     @State private var searchText = ""
     @State private var favoritesOnly = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var showSearch = false
     @State private var selectedMovie: Movie?
     @State private var letters: [String] = []
     @State private var filterDone = false
@@ -21,7 +20,6 @@ struct MoviesView: View {
     @State private var visibleLimit = 120
     @State private var filteredState: [Movie] = []
     @State private var filterTask: Task<Void, Never>?
-    @FocusState private var searchFieldFocused: Bool
 
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridCellMax), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
     private var useSplitNavigation: Bool {
@@ -136,39 +134,7 @@ struct MoviesView: View {
         }
         .navigationDestination(item: $selectedMovie) { movie in MovieDetailView(movie: movie).detailBack() }
         #endif
-        #if os(tvOS)
-        .safeAreaInset(edge: .top) {
-          VStack(spacing: 0) {
-            if showSearch {
-                HStack {
-                    TextField("Filme suchen", text: $searchText)
-                        .compatibleRoundedTextField()
-                        .focused($searchFieldFocused)
-                        .frame(width: 520)
-                        .padding(.leading, PlatformLayout.screenPadding)
-                        .padding(.top, 8)
-                    QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
-                    Spacer(minLength: 0)
-                }
-            } else {
-                Button {
-                    showSearch = true
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 120_000_000)
-                        searchFieldFocused = true
-                    }
-                } label: {
-                    Label("Filme suchen", systemImage: "magnifyingglass")
-                        .lineLimit(1)
-                }
-                .buttonStyle(GlassPillButtonStyle(compact: true))
-                .padding(.horizontal, PlatformLayout.screenPadding)
-                .padding(.top, 8)
-            }
-          }
-          .background(scrollEdgeFade)
-        }
-        #else
+        #if !os(tvOS)
         .searchable(text: $searchText, prompt: "Filme suchen")
         #endif
         .navigationTitle(selectedCategoryName)
@@ -622,7 +588,6 @@ struct SeriesView: View {
     @State private var searchText = ""
     @State private var favoritesOnly = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var showSearch = false
     @State private var selectedSeries: Series?
     @State private var letters: [String] = []
     @State private var filterDone = false
@@ -635,7 +600,6 @@ struct SeriesView: View {
     @State private var visibleLimit = 120
     @State private var filteredState: [Series] = []
     @State private var filterTask: Task<Void, Never>?
-    @FocusState private var searchFieldFocused: Bool
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridCellMax), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
@@ -747,39 +711,7 @@ struct SeriesView: View {
         }
         .navigationDestination(item: $selectedSeries) { series in SeriesDetailView(series: series).detailBack() }
         #endif
-        #if os(tvOS)
-        .safeAreaInset(edge: .top) {
-          VStack(spacing: 0) {
-            if showSearch {
-                HStack {
-                    TextField("Serien suchen", text: $searchText)
-                        .compatibleRoundedTextField()
-                        .focused($searchFieldFocused)
-                        .frame(width: 520)
-                        .padding(.leading, PlatformLayout.screenPadding)
-                        .padding(.top, 8)
-                    QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
-                    Spacer(minLength: 0)
-                }
-            } else {
-                Button {
-                    showSearch = true
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 120_000_000)
-                        searchFieldFocused = true
-                    }
-                } label: {
-                    Label("Serien suchen", systemImage: "magnifyingglass")
-                        .lineLimit(1)
-                }
-                .buttonStyle(GlassPillButtonStyle(compact: true))
-                .padding(.horizontal, PlatformLayout.screenPadding)
-                .padding(.top, 8)
-            }
-          }
-          .background(scrollEdgeFade)
-        }
-        #else
+        #if !os(tvOS)
         .searchable(text: $searchText, prompt: "Serien suchen")
         #endif
         .navigationTitle(selectedCategoryName)

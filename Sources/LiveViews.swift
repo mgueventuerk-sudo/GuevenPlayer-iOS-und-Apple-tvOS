@@ -18,7 +18,6 @@ struct LiveView: View {
     @State private var searchText = ""
     @State private var showFavoritesOnly = false
     @State private var specialFilter: TVLiveSpecialFilter = .none
-    @State private var showSearch = false
     @State private var recordingChannel: Channel?
     /// Auswahl der Vorschau liegt in eigenem Objekt: Fokuswechsel sollen nicht die ganze Senderliste neu berechnen.
     @State private var selection = LivePreviewSelection()
@@ -33,7 +32,6 @@ struct LiveView: View {
     @State private var filtersReady = false
     @State private var playerReturnToken = 0
     @State private var filterTask: Task<Void, Never>?
-    @FocusState private var searchFieldFocused: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var useSplitNavigation: Bool {
@@ -114,30 +112,7 @@ struct LiveView: View {
             }
             .contextMenu { channelMenu(channel) }
         }
-        #if os(tvOS)
-        .safeAreaInset(edge: .top) {
-            if showSearch {
-                TextField("Sender suchen", text: $searchText)
-                    .compatibleRoundedTextField()
-                    .focused($searchFieldFocused)
-                    .padding(.horizontal, 80)
-                    .padding(.top, 8)
-            } else {
-                Button {
-                    showSearch = true
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 120_000_000)
-                        searchFieldFocused = true
-                    }
-                } label: {
-                    Label("Sender suchen", systemImage: "magnifyingglass")
-                }
-                .buttonStyle(GlassPillButtonStyle())
-                .padding(.horizontal, 80)
-                .padding(.top, 8)
-            }
-        }
-        #else
+        #if !os(tvOS)
         .searchable(text: $searchText, prompt: "Sender suchen")
         .onChange(of: selectedCategoryID) { _, _ in visibleLimit = 120; refreshFilteredChannels() }
         .onChange(of: searchText) { _, _ in visibleLimit = 120; scheduleSearchRefresh() }
@@ -174,29 +149,6 @@ struct LiveView: View {
                         .font(.headline)
                         .foregroundStyle(Color.dimText)
                     Spacer()
-                    if showSearch {
-                        HStack(spacing: 8) {
-                            TextField("Sender suchen", text: $searchText)
-                                .compatibleRoundedTextField()
-                                .focused($searchFieldFocused)
-                            QRFieldButton(title: "Suchbegriff", text: $searchText)
-                        }
-                        .frame(width: 360)
-                    } else {
-                        Button {
-                            showSearch = true
-                            Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 120_000_000)
-                                searchFieldFocused = true
-                            }
-                        } label: {
-                            Label("Suche", systemImage: "magnifyingglass")
-                            .lineLimit(1)
-                            .fixedSize()
-                        }
-                        .buttonStyle(TVRowButtonStyle())
-                        .frame(width: 215)
-                    }
                 }
                 if filtersReady && filteredChannels.isEmpty {
                     liveEmptyState
