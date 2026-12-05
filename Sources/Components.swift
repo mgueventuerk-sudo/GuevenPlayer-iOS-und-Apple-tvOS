@@ -35,7 +35,7 @@ enum PlatformLayout {
     static let episodeCardWidth: CGFloat = 320
     static let channelCardWidth: CGFloat = 512   // CardSize.LandscapeWidth 256 dp
     static let channelCardHeight: CGFloat = 288  // 16:9
-    static let heroHeight: CGFloat = 800   // Hero 440 dp (+80 Rahmen im Aufruf = 880 pt)
+    static let heroHeight: CGFloat = 680   // Hero 440 dp wären 880 pt; ab y≈274 (unter Kopfzeile) passen 760 pt auf den Schirm
     static let detailPosterWidth: CGFloat = 250
     static let primaryActionUsesWhite = true
     #else
@@ -1394,6 +1394,11 @@ extension View {
 
 
 /// „X von Y“ über Listen + sichtbarer Hinweis auf ausgeblendete Länder (kein versteckter Filter).
+/// Kopfzeilen über scrollenden Rastern: weicher Verlauf statt Rechteck-Material, damit nichts hart abgeschnitten wirkt.
+let scrollEdgeFade = LinearGradient(
+    stops: [.init(color: .black.opacity(0.8), location: 0), .init(color: .black.opacity(0.8), location: 0.7), .init(color: .clear, location: 1)],
+    startPoint: .top, endPoint: .bottom)
+
 struct ListStatusBar: View {
     @EnvironmentObject private var store: AppStore
     let shown: Int
@@ -1429,7 +1434,7 @@ struct ListStatusBar: View {
         .padding(.vertical, 6)
         #if os(tvOS)
         // Das Raster scrollt unter dieser Leiste durch: ohne Fläche liegen Titel, Zähler und Sterne über dem Text.
-        .background(.regularMaterial)
+        .background(scrollEdgeFade)
         #endif
         .accessibilityElement(children: .contain)
         .appSheet(isPresented: $showCountries) { NavigationStack { CountryFilterView() } }

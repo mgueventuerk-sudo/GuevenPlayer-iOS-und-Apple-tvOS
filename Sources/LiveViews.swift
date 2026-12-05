@@ -482,7 +482,7 @@ struct LiveView: View {
                     .foregroundStyle(.white)
                     .padding(16)
                 }
-                .frame(width: 720, height: 405)
+                .frame(width: 568, height: 320)
                 .background(Color.black, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
             }
             .buttonStyle(TVPreviewButtonStyle())
