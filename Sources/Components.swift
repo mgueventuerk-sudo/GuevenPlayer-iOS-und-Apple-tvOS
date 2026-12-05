@@ -22,9 +22,9 @@ extension View {
 
 enum PlatformLayout {
     #if os(tvOS)
-    static let posterWidth: CGFloat = 220
+    static let posterWidth: CGFloat = 264   // Android CardSize.PosterWidth (132 dp bei 2× Dichte): Reihen auf Start, Weiterschauen, Ähnliche Titel
     /// Plakatbreite in den Raster-Listen (Filme, Serien): kleiner als in den Reihen, damit mehr Titel auf einen Blick passen.
-    static let gridPosterWidth: CGFloat = 264   // Android CardSize.PosterWidth 132 dp bei 2× Dichte = 264 px, Verhältnis 2:3 (396 hoch)
+    static let gridPosterWidth: CGFloat = 264   // wie posterWidth: 2:3, 396 pt hoch
     static let gridSpacing: CGFloat = 24        // Android CardGap 12 dp
     static let cardTitleFont: Font = .callout.weight(.semibold)
     static let cardMetaFont: Font = .footnote
