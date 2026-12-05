@@ -194,17 +194,17 @@ struct HomeView: View {
             }
             LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.72), .black.opacity(0.96)], startPoint: .leading, endPoint: .trailing)
             LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: PlatformLayout.isTV ? 20 : 10) {
                 Text("Für dich").font(.headline.weight(.semibold)).foregroundStyle(accent.primary)
                 heroTexts
                 heroButtons
             }
-            .padding(PlatformLayout.isTV ? 34 : 18)
+            .padding(PlatformLayout.isTV ? 68 : 18)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: PlatformLayout.heroHeight + 80)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .padding(.horizontal, PlatformLayout.screenPadding)
+        .clipShape(RoundedRectangle(cornerRadius: PlatformLayout.isTV ? 0 : 24, style: .continuous))
+        .padding(.horizontal, PlatformLayout.isTV ? 0 : PlatformLayout.screenPadding)
     }
 
     private var heroImage: String? {
@@ -242,7 +242,7 @@ struct HomeView: View {
                 .font(.guevenDisplay(PlatformLayout.isTV ? 54 : 30, relativeTo: .largeTitle))
                 .lineLimit(2)
             if let body, !body.isEmpty {
-                Text(body).font(PlatformLayout.isTV ? .title3 : .subheadline).foregroundStyle(Color.dimText).lineLimit(3)
+                Text(body).font(PlatformLayout.isTV ? .system(size: 28) : .subheadline).foregroundStyle(Color.dimText).lineLimit(3)
             }
         }
         .frame(maxWidth: 900, alignment: .leading)

@@ -30,12 +30,12 @@ enum PlatformLayout {
     static let cardGap: CGFloat = 24            // Spacing.CardGap 12 dp
     static let screenPadding: CGFloat = 96      // Dimens.ScreenPadding 48 dp
     static let gridSpacing: CGFloat = 36        // PosterGrid spacing 18 dp
-    static let cardTitleFont: Font = .callout.weight(.semibold)
-    static let cardMetaFont: Font = .footnote
+    static let cardTitleFont: Font = .system(size: 28, weight: .semibold)   // labelLarge 14 sp
+    static let cardMetaFont: Font = .system(size: 22)                       // labelSmall 11 sp
     static let episodeCardWidth: CGFloat = 320
     static let channelCardWidth: CGFloat = 512   // CardSize.LandscapeWidth 256 dp
     static let channelCardHeight: CGFloat = 288  // 16:9
-    static let heroHeight: CGFloat = 420
+    static let heroHeight: CGFloat = 800   // Hero 440 dp (+80 Rahmen im Aufruf = 880 pt)
     static let detailPosterWidth: CGFloat = 250
     static let primaryActionUsesWhite = true
     #else
@@ -527,7 +527,7 @@ struct SectionHeader: View {
     var action: (() -> Void)? = nil
     var body: some View {
         HStack {
-            Text(title).font(.guevenDisplay(PlatformLayout.isTV ? 34 : 24, weight: "SemiBold", relativeTo: .title2))
+            Text(title).font(.guevenDisplay(PlatformLayout.isTV ? 32 : 24, weight: "SemiBold", relativeTo: .title2))
             Spacer()
             if let actionTitle, let action {
                 Button(actionTitle, action: action).font(.subheadline.weight(.semibold))
