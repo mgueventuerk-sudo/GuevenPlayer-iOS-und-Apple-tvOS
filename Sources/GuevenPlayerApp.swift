@@ -270,7 +270,7 @@ struct RootView: View {
     @ViewBuilder
     private func tabContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         #if os(tvOS)
-        VStack(spacing: 0) {
+        VStack(spacing: 12) {   // Inhalt ab y≈168 pt = Dimens.ContentTop 84 dp
             TVTabBar(tabs: AppTab.allCases.filter { $0 != .guide || !store.settings.hideGuide }, selection: $selection, focusScope: tabFocusScope, icon: icon)
             tvTabContent
                 .id(selection)
