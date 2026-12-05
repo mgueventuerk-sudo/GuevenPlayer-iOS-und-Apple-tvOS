@@ -49,7 +49,8 @@ struct MoviesView: View {
                     #if os(tvOS)
                     HStack(alignment: .top, spacing: PlatformLayout.columnGap) {
                         TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
-                            .frame(width: 440)
+                            .frame(width: 448)
+                            .padding(.leading, -8)
                         movieGrid
                     }
                     .padding(.horizontal, PlatformLayout.screenPadding)
@@ -104,6 +105,7 @@ struct MoviesView: View {
             .padding()
             #if os(tvOS)
             .padding(.trailing, 56)
+            .padding(.bottom, 48)
             #endif
             }
             // Der Bereich über die ganze Breite: „Hinunter“ vom mittig sitzenden Suchknopf erreicht so das Raster.
@@ -626,9 +628,10 @@ struct SeriesView: View {
                 }
             } else {
                 #if os(tvOS)
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: PlatformLayout.columnGap) {
                     TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
-                        .frame(width: 440)
+                        .frame(width: 448)
+                        .padding(.leading, -8)
                     seriesGrid
                 }
                 .padding(.horizontal, PlatformLayout.screenPadding)
@@ -682,6 +685,7 @@ struct SeriesView: View {
             .padding()
             #if os(tvOS)
             .padding(.trailing, 56)
+            .padding(.bottom, 48)
             #endif
             }
             // Der Bereich über die ganze Breite: „Hinunter“ vom mittig sitzenden Suchknopf erreicht so das Raster.

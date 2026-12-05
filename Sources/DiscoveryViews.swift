@@ -218,10 +218,10 @@ struct SportView: View {
                     }
                 } else {
                     ForEach(sections) { section in
-                        Text(section.title).font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 14).padding(.leading, 6)
+                        Text(section.title).font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 14).padding(.leading, PlatformLayout.isTV ? 0 : 6)
                         ForEach(section.groups, id: \.sport) { group in
                             if !group.sport.isEmpty {
-                                Text(group.sport).font(.subheadline.weight(.medium)).foregroundStyle(Color.dimText).padding(.leading, 12).padding(.top, 4)
+                                Text(group.sport).font(.subheadline.weight(.medium)).foregroundStyle(Color.dimText).padding(.leading, PlatformLayout.isTV ? 0 : 12).padding(.top, 4)
                             }
                             ForEach(group.rows) { row in
                                 SportEventRow(row: row, live: section.live)
@@ -229,7 +229,7 @@ struct SportView: View {
                         }
                     }
                     if !unmatched.isEmpty {
-                        Text("Ohne Sender in deinem Zugang").font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 18).padding(.leading, 6)
+                        Text("Ohne Sender in deinem Zugang").font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 18).padding(.leading, PlatformLayout.isTV ? 0 : 6)
                         ForEach(unmatched.prefix(40)) { event in SportUnmatchedRow(event: event) }
                     }
                     Button { showLeagues = true } label: { Label("Ligen wählen", systemImage: "gearshape") }
@@ -238,8 +238,8 @@ struct SportView: View {
                         .detailSecondaryButton()
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 40)
+            .padding(.horizontal, PlatformLayout.isTV ? PlatformLayout.screenPadding : 20)
+            .padding(.bottom, PlatformLayout.isTV ? 48 : 40)
         }
         .navigationTitle("Sport")
         .navigationDestination(isPresented: $showLeagues) { SportLeagueSelectionView().detailBack() }
@@ -312,8 +312,8 @@ struct SportEventRow: View {
 
     var body: some View {
         Button { player.play(store.playbackItem(for: row.channel)) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "trophy").font(.title3).foregroundStyle(Brand.yellow).frame(width: 30)
+            HStack(spacing: PlatformLayout.isTV ? 24 : 14) {
+                Image(systemName: "trophy").font(.title3).foregroundStyle(Brand.yellow).frame(width: PlatformLayout.isTV ? 48 : 30)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.event.title).font(.headline).lineLimit(2)
                     detail.font(.subheadline).lineLimit(2)
