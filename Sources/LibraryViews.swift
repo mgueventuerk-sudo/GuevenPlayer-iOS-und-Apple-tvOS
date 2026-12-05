@@ -23,7 +23,7 @@ struct MoviesView: View {
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
 
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridPosterWidth), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridCellMax), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
         false
@@ -51,10 +51,10 @@ struct MoviesView: View {
                     #if os(tvOS)
                     HStack(alignment: .top, spacing: 12) {
                         TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
-                            .frame(width: 260)
+                            .frame(width: 440)
                         movieGrid
                     }
-                    .padding(.horizontal, 48)
+                    .padding(.horizontal, PlatformLayout.screenPadding)
                     .rootBack("Filme")
                     #else
                     VStack(spacing: 0) {
@@ -145,7 +145,7 @@ struct MoviesView: View {
                         .compatibleRoundedTextField()
                         .focused($searchFieldFocused)
                         .frame(width: 520)
-                        .padding(.leading, 28)
+                        .padding(.leading, PlatformLayout.screenPadding)
                         .padding(.top, 8)
                     QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
                     Spacer(minLength: 0)
@@ -162,7 +162,7 @@ struct MoviesView: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(GlassPillButtonStyle(compact: true))
-                .padding(.horizontal, 28)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 .padding(.top, 8)
             }
           }
@@ -636,7 +636,7 @@ struct SeriesView: View {
     @State private var filteredState: [Series] = []
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridPosterWidth), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridCellMax), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
         false
@@ -663,10 +663,10 @@ struct SeriesView: View {
                 #if os(tvOS)
                 HStack(alignment: .top, spacing: 12) {
                     TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
-                        .frame(width: 260)
+                        .frame(width: 440)
                     seriesGrid
                 }
-                .padding(.horizontal, 48)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 #else
                 VStack(spacing: 0) {
                     CategoryChips(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
@@ -756,7 +756,7 @@ struct SeriesView: View {
                         .compatibleRoundedTextField()
                         .focused($searchFieldFocused)
                         .frame(width: 520)
-                        .padding(.leading, 28)
+                        .padding(.leading, PlatformLayout.screenPadding)
                         .padding(.top, 8)
                     QRFieldButton(title: "Suchbegriff", secret: false, text: $searchText)
                     Spacer(minLength: 0)
@@ -773,7 +773,7 @@ struct SeriesView: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(GlassPillButtonStyle(compact: true))
-                .padding(.horizontal, 28)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 .padding(.top, 8)
             }
           }

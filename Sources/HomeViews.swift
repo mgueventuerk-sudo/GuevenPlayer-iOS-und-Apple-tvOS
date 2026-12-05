@@ -8,14 +8,14 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: PlatformLayout.isTV ? 28 : 24) {
                 #if os(tvOS)
                 HStack {
                     Text("Start").font(.largeTitle.weight(.bold))
                     Spacer()
                     AccountSwitcher()
                 }
-                .padding(.horizontal, 48)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 #endif
                 hero
                 if store.isImporting {
@@ -23,7 +23,7 @@ struct HomeView: View {
                         ProgressView()
                         Text(store.importMessage).font(.subheadline)
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, PlatformLayout.screenPadding)
                 }
                 // Reihenfolge wie Android (StreamingHomeScreen): Jetzt live → Heute Abend → Weiterschauen → TMDB → Bibliothek → Meine Liste.
                 if !store.visibleChannels.isEmpty {
@@ -111,10 +111,10 @@ struct HomeView: View {
         if let rows = tmdbRows[key], !rows.isEmpty {
             SectionHeader(title: title)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: PlatformLayout.cardGap) {
                     ForEach(rows) { rec in tmdbCard(rec) }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, PlatformLayout.screenPadding)
             }
             .scrollClipDisabled()
         }
@@ -141,7 +141,7 @@ struct HomeView: View {
 
     private var tonightRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(spacing: PlatformLayout.cardGap) {
                 ForEach(tonight, id: \.channel.id) { pick in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(pick.start.formatted(date: .omitted, time: .shortened)).font(.tvSmall.weight(.bold)).foregroundStyle(accent.primary)
@@ -151,7 +151,7 @@ struct HomeView: View {
                     .frame(maxWidth: 260, alignment: .leading)
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, PlatformLayout.screenPadding)
         }
         .scrollClipDisabled()
     }
@@ -204,7 +204,7 @@ struct HomeView: View {
         }
         .frame(height: PlatformLayout.heroHeight + 80)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .padding(.horizontal)
+        .padding(.horizontal, PlatformLayout.screenPadding)
     }
 
     private var heroImage: String? {
@@ -298,7 +298,7 @@ struct HomeView: View {
                     continueCard(key: item.key, progress: item.progress)
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, PlatformLayout.screenPadding)
         }
         .scrollClipDisabled()
     }
@@ -346,21 +346,21 @@ struct HomeView: View {
 
     private func channelsRow(_ rows: [Channel]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(spacing: PlatformLayout.cardGap) {
                 ForEach(rows) { channel in
                     ChannelCard(channel: channel) {
                         playChannel(channel)
                     }
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, PlatformLayout.screenPadding)
         }
         .scrollClipDisabled()
     }
 
     private func moviesRow(_ rows: [Movie]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(spacing: PlatformLayout.cardGap) {
                 ForEach(rows) { movie in
                     Button { playMovie(movie) } label: {
                         VStack(alignment: .leading, spacing: 6) {
@@ -372,14 +372,14 @@ struct HomeView: View {
                     .buttonStyle(GuevenCardButtonStyle())
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, PlatformLayout.screenPadding)
         }
         .scrollClipDisabled()
     }
 
     private func seriesRow(_ rows: [Series]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(spacing: PlatformLayout.cardGap) {
                 ForEach(rows) { show in
                     NavigationLink {
                         SeriesDetailView(series: show)
@@ -393,7 +393,7 @@ struct HomeView: View {
                     .buttonStyle(GuevenCardButtonStyle())
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, PlatformLayout.screenPadding)
         }
         .scrollClipDisabled()
     }

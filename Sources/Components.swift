@@ -23,20 +23,26 @@ extension View {
 enum PlatformLayout {
     #if os(tvOS)
     static let isTV = true
-    static let posterWidth: CGFloat = 132   // Android CardSize.PosterWidth 132 dp; UI ist auf beiden Geräten 1920×1080 → 1 dp = 1 pt
+    static let posterWidth: CGFloat = 264   // Android CardSize.PosterWidth 132 dp; Android-TV-UI = 960×540 dp (1080p, 2,0×), tvOS = 1920×1080 pt → 1 dp = 2 pt
     /// Plakatbreite in den Raster-Listen (Filme, Serien): kleiner als in den Reihen, damit mehr Titel auf einen Blick passen.
-    static let gridPosterWidth: CGFloat = 132   // wie posterWidth: 2:3, 198 pt hoch
-    static let gridSpacing: CGFloat = 12        // Android CardGap 12 dp
+    static let gridPosterWidth: CGFloat = 208   // Android PosterGrid minCellWidth 104 dp (Adaptive: Zellen füllen die Breite)
+    static let gridCellMax: CGFloat = 400
+    static let cardGap: CGFloat = 24            // Spacing.CardGap 12 dp
+    static let screenPadding: CGFloat = 96      // Dimens.ScreenPadding 48 dp
+    static let gridSpacing: CGFloat = 36        // PosterGrid spacing 18 dp
     static let cardTitleFont: Font = .callout.weight(.semibold)
     static let cardMetaFont: Font = .footnote
     static let episodeCardWidth: CGFloat = 320
-    static let channelCardWidth: CGFloat = 270
-    static let channelCardHeight: CGFloat = 200
+    static let channelCardWidth: CGFloat = 512   // CardSize.LandscapeWidth 256 dp
+    static let channelCardHeight: CGFloat = 288  // 16:9
     static let heroHeight: CGFloat = 420
     static let detailPosterWidth: CGFloat = 250
     static let primaryActionUsesWhite = true
     #else
     static let isTV = false
+    static let gridCellMax: CGFloat = 120
+    static let cardGap: CGFloat = 12
+    static let screenPadding: CGFloat = 16
     static let posterWidth: CGFloat = 120
     static let gridPosterWidth: CGFloat = 120
     static let gridSpacing: CGFloat = 14
@@ -527,7 +533,7 @@ struct SectionHeader: View {
                 Button(actionTitle, action: action).font(.subheadline.weight(.semibold))
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, PlatformLayout.screenPadding)
     }
 }
 
