@@ -28,7 +28,7 @@ enum PlatformLayout {
     static let gridPosterWidth: CGFloat = 208   // Android PosterGrid minCellWidth 104 dp (Adaptive: Zellen füllen die Breite)
     static let gridCellMax: CGFloat = 400
     static let cardGap: CGFloat = 24            // Spacing.CardGap 12 dp
-    static let screenPadding: CGFloat = 96      // Dimens.ScreenPadding 48 dp
+    static let screenPadding: CGFloat = 16      // Dimens.ScreenPadding 48 dp = 96 pt ab Bildschirmrand: 80 pt tvOS-Sicherheitsrand + 16 (im Screenshot gemessen: Inhalt begann bei x=176)
     static let gridSpacing: CGFloat = 36        // PosterGrid spacing 18 dp
     static let cardTitleFont: Font = .system(size: 28, weight: .semibold)   // labelLarge 14 sp
     static let cardMetaFont: Font = .system(size: 22)                       // labelSmall 11 sp

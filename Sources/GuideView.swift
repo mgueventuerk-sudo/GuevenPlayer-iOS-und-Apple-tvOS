@@ -65,7 +65,7 @@ struct GuideView: View {
                 }
             }
         }
-        .padding(.horizontal, 48)
+        .padding(.horizontal, PlatformLayout.isTV ? PlatformLayout.screenPadding : 48)
         .task(id: ReloadKey(category: selectedCategoryID, start: windowStart, limit: limit, epgCount: store.epgPrograms.count, channelCount: store.channels.count)) {
             reload()
         }

@@ -203,8 +203,8 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: PlatformLayout.heroHeight + 80)
-        .clipShape(RoundedRectangle(cornerRadius: PlatformLayout.isTV ? 0 : 24, style: .continuous))
-        .padding(.horizontal, PlatformLayout.isTV ? 0 : PlatformLayout.screenPadding)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, PlatformLayout.screenPadding)
     }
 
     private var heroImage: String? {

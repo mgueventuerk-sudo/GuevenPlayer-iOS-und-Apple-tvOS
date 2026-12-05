@@ -53,7 +53,7 @@ struct SettingsView: View {
         .navigationTitle("Einstellungen")
         #if os(tvOS)
         .navigationBarHidden(true)
-        .padding(.horizontal, 42)
+        .padding(.horizontal, PlatformLayout.screenPadding)
         .padding(.top, 8)
         #endif
         .onChange(of: store.settings) { _, _ in store.save([.settings]) }
