@@ -473,6 +473,7 @@ final class AppStore: ObservableObject {
             seedDemoData()
             if ProcessInfo.processInfo.arguments.contains("-demoDataLarge") { seedLargeDemoData() }
             if ProcessInfo.processInfo.arguments.contains("-demoDataStress") { seedStressDemoData() }
+            if ProcessInfo.processInfo.arguments.contains("-demoGrid") { seedGridDemoData() }
             if let base = ProcessInfo.processInfo.environment["UITEST_MOCK_BASE"] { seedMockStreams(base: base) }
             isLibraryLoaded = true
         } else if StoredLibrarySnapshot.persistedLibraryByteSize() < 2_000_000 {
@@ -536,6 +537,17 @@ final class AppStore: ObservableObject {
         let items: [(String, String)] = [("mock-ok", "ok"), ("mock-404", "404"), ("mock-empty", "empty"), ("mock-garbage", "garbage"), ("mock-slow", "slow"), ("mock-flap", "flap")]
         for (index, item) in items.enumerated() {
             channels.insert(Channel(id: item.0, accountID: account.id, name: "Mock \(item.1)", originalName: "Mock \(item.1)", logoURL: nil, streamURL: "\(base)/\(item.1).m3u8", categoryID: "live.news", epgKey: "", listPosition: -10 + index), at: index)
+        }
+    }
+
+    /// Nur für Screenshots (`-demoGrid`): 20 Filme und 12 Serien, damit Raster, Spalten und Ränder mit echter Füllung prüfbar sind.
+    private func seedGridDemoData() {
+        guard let account = accounts.first, let url = movies.first?.streamURL else { return }
+        for i in 2...20 {
+            movies.append(Movie(id: "demo-movie-\(i)", accountID: account.id, name: "Demo Film \(i)", posterURL: nil, backdropURL: nil, rating: 5 + Double(i % 5), year: "\(2000 + i)", streamURL: url, plot: "", durationSec: 10, remoteID: "", categoryID: "movie.demo", badges: i % 2 == 0 ? ["HD"] : []))
+        }
+        for i in 2...12 {
+            series.append(Series(id: "demo-series-\(i)", accountID: account.id, name: "Demo Serie \(i)", posterURL: nil, backdropURL: nil, rating: 5 + Double(i % 5), year: "\(2010 + i)", plot: "", remoteID: "", categoryID: "series.demo", badges: i % 2 == 0 ? ["HD"] : [], favorite: false))
         }
     }
 

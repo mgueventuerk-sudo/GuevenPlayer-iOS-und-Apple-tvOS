@@ -47,7 +47,7 @@ struct MoviesView: View {
             } else {
                 NavigationStack {
                     #if os(tvOS)
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: PlatformLayout.columnGap) {
                         TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
                             .frame(width: 440)
                         movieGrid
@@ -139,7 +139,7 @@ struct MoviesView: View {
         #endif
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
-        .safeAreaInset(edge: .top) { ListStatusBar(shown: filtered.count, total: store.visibleMovies.count) }
+        .listStatusBar(shown: filtered.count, total: store.visibleMovies.count)
         .overlay {
             if filtered.isEmpty && !filterDone { ScrollView { SkeletonPosterGrid() } }
             else if filtered.isEmpty { ListEmptyView(icon: "film", title: "Keine Filme", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
@@ -497,6 +497,7 @@ struct MovieDetailView: View {
                             .font(.tvSmall)
                         ProgressBar(fraction: progress.fraction)
                     }
+                    .frame(maxWidth: PlatformLayout.detailColumnWidth, alignment: .leading)
                     .padding(.horizontal, PlatformLayout.screenPadding)
                 }
                 // Streaming-Stil: Reiter unter den Knöpfen wechseln zwischen Besetzung und Details.
@@ -716,7 +717,7 @@ struct SeriesView: View {
         #endif
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
-        .safeAreaInset(edge: .top) { ListStatusBar(shown: filtered.count, total: store.visibleSeries.count) }
+        .listStatusBar(shown: filtered.count, total: store.visibleSeries.count)
         .overlay {
             if filtered.isEmpty && !filterDone { ScrollView { SkeletonPosterGrid() } }
             else if filtered.isEmpty { ListEmptyView(icon: "tv.inset.filled", title: "Keine Serien", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }

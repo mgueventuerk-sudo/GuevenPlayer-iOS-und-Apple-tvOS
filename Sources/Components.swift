@@ -30,6 +30,8 @@ enum PlatformLayout {
     static let cardGap: CGFloat = 24            // Spacing.CardGap 12 dp
     static let screenPadding: CGFloat = 16      // Dimens.ScreenPadding 48 dp = 96 pt ab Bildschirmrand: 80 pt tvOS-Sicherheitsrand + 16 (im Screenshot gemessen: Inhalt begann bei x=176)
     static let gridSpacing: CGFloat = 36        // PosterGrid spacing 18 dp
+    static let columnGap: CGFloat = 32          // Abstand Sidebar ↔ Inhalt, überall gleich (Live, Filme, Serien)
+    static let detailColumnWidth: CGFloat = 1100 // Detailseiten: Fortschritt, Reiter und Infos teilen eine Spalte
     static let cardTitleFont: Font = .system(size: 28, weight: .semibold)   // labelLarge 14 sp
     static let cardMetaFont: Font = .system(size: 22)                       // labelSmall 11 sp
     static let episodeCardWidth: CGFloat = 320
@@ -46,6 +48,8 @@ enum PlatformLayout {
     static let posterWidth: CGFloat = 120
     static let gridPosterWidth: CGFloat = 120
     static let gridSpacing: CGFloat = 14
+    static let columnGap: CGFloat = 12
+    static let detailColumnWidth: CGFloat = .infinity
     static let cardTitleFont: Font = .caption.weight(.semibold)
     static let cardMetaFont: Font = .caption2
     static let episodeCardWidth: CGFloat = 180
@@ -1390,6 +1394,20 @@ extension View {
     }
 }
 
+
+extension View {
+    /// Statusleiste „X Einträge“ als feste Zeile über der Liste (tvOS): nichts scrollt mehr darunter durch.
+    @ViewBuilder func listStatusBar(shown: Int, total: Int) -> some View {
+        #if os(tvOS)
+        VStack(spacing: 12) {
+            ListStatusBar(shown: shown, total: total)
+            self
+        }
+        #else
+        safeAreaInset(edge: .top) { ListStatusBar(shown: shown, total: total) }
+        #endif
+    }
+}
 
 /// „X von Y“ über Listen + sichtbarer Hinweis auf ausgeblendete Länder (kein versteckter Filter).
 struct ListStatusBar: View {

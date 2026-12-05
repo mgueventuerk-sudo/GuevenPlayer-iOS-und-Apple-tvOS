@@ -121,7 +121,7 @@ struct LiveView: View {
         #endif
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
-        .safeAreaInset(edge: .top) { ListStatusBar(shown: filteredChannels.count, total: store.visibleChannels.count) }
+        .listStatusBar(shown: filteredChannels.count, total: store.visibleChannels.count)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 HStack {
@@ -138,7 +138,7 @@ struct LiveView: View {
 
 #if os(tvOS)
     private var tvLiveLayout: some View {
-        HStack(alignment: .top, spacing: 32) {
+        HStack(alignment: .top, spacing: PlatformLayout.columnGap) {
             tvLiveSidebar
                 .frame(width: 472)
                 .focusScope(liveScope)

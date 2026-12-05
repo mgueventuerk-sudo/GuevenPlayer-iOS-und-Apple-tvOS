@@ -8,7 +8,7 @@ final class GuevenPlayerTVScreenshots: XCTestCase {
     @MainActor
     private func launch(tab: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-demoData"]
+        app.launchArguments = ["-demoData", "-demoGrid"]
         if let tab { app.launchEnvironment["UITEST_INITIAL_TAB"] = tab }
         app.launch()
         return app
