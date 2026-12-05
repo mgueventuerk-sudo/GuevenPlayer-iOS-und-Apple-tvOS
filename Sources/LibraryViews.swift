@@ -23,7 +23,7 @@ struct MoviesView: View {
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
 
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridPosterWidth + 40), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridPosterWidth), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
         false
@@ -636,7 +636,7 @@ struct SeriesView: View {
     @State private var filteredState: [Series] = []
     @State private var filterTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridPosterWidth + 40), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: PlatformLayout.gridPosterWidth, maximum: PlatformLayout.gridPosterWidth), spacing: PlatformLayout.gridSpacing, alignment: .top)] }
     private var useSplitNavigation: Bool {
         #if os(tvOS)
         false
