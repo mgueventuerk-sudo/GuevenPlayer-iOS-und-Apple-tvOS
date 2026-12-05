@@ -451,11 +451,11 @@ struct MovieDetailView: View {
                     ExpandableText(text: currentMovie.plot?.isEmpty == false ? currentMovie.plot! : "Keine Beschreibung verfügbar.")
                 }
                 .frame(maxWidth: PlatformLayout.isTV ? 1000 : .infinity, alignment: .leading)
-                .padding(.horizontal)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 HStack(spacing: 12) {
                     Button { play() } label: {
                         Label(resumeLabel ?? "Abspielen", systemImage: "play.fill")
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: PlatformLayout.isTV ? nil : .infinity)
                     }
                     .detailPrimaryButton(tint: PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
                     .focused($focus, equals: .play)
@@ -490,14 +490,14 @@ struct MovieDetailView: View {
                         .detailSecondaryButton()
                         #endif
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 if let progress = store.progress[PlaybackProgress.movieKey(movie.id)], progress.fraction > 0.02 {
                     VStack(alignment: .leading) {
                         Text("Fortschritt: \(Int(progress.fraction * 100)) %")
                             .font(.tvSmall)
                         ProgressBar(fraction: progress.fraction)
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, PlatformLayout.screenPadding)
                 }
                 // Streaming-Stil: Reiter unter den Knöpfen wechseln zwischen Besetzung und Details.
                 HStack(spacing: 12) {
@@ -510,7 +510,7 @@ struct MovieDetailView: View {
                             #endif
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 Group {
                     if infoTab == 0 {
                         CastRow(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false)
@@ -524,9 +524,9 @@ struct MovieDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 SimilarRow(title: TitleCleaner.clean(MediaTitle.parse(movie.name).title).title, year: currentMovie.year, isSeries: false, excludeID: movie.id)
-                    .padding(.horizontal)
+                    .padding(.horizontal, PlatformLayout.screenPadding)
                     .padding(.bottom, 40)
             }
         }
@@ -897,7 +897,7 @@ struct SeriesDetailView: View {
                     if let first = nextEpisode ?? episodes.first {
                         Button { play(first) } label: {
                             Label(continueLabel(first), systemImage: "play.fill")
-                                .frame(maxWidth: .infinity)
+                                .frame(maxWidth: PlatformLayout.isTV ? nil : .infinity)
                         }
                         .detailPrimaryButton(tint: PlatformLayout.primaryActionUsesWhite ? Color.white : accent.primary)
                         .focused($focus, equals: .play)
@@ -924,7 +924,7 @@ struct SeriesDetailView: View {
                         .detailSecondaryButton()
                         #endif
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, PlatformLayout.screenPadding)
                 if isLoading {
                     SkeletonRows(count: 4, rowHeight: 64).accessibilityLabel("Folgen werden geladen")
                 }
@@ -932,9 +932,9 @@ struct SeriesDetailView: View {
                 seasonPicker
                 episodeList
                 CastRow(title: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year, isSeries: true)
-                    .padding(.horizontal)
+                    .padding(.horizontal, PlatformLayout.screenPadding)
                 SimilarRow(title: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year, isSeries: true, excludeID: series.id)
-                    .padding(.horizontal)
+                    .padding(.horizontal, PlatformLayout.screenPadding)
                     .padding(.bottom, 40)
             }
         }
@@ -997,7 +997,7 @@ struct SeriesDetailView: View {
             }
         }
         .frame(maxWidth: PlatformLayout.isTV ? 1000 : .infinity, alignment: .leading)
-        .padding(.horizontal)
+        .padding(.horizontal, PlatformLayout.screenPadding)
     }
 
     private var seasons: [Int] {
@@ -1020,7 +1020,7 @@ struct SeriesDetailView: View {
                             #endif
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, PlatformLayout.screenPadding)
             }
             .scrollClipDisabled()
         }
@@ -1036,14 +1036,14 @@ struct SeriesDetailView: View {
                 EpisodeRow(episode: episode) { play(episode) }
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, PlatformLayout.screenPadding)
         #else
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 24, alignment: .top)], spacing: 24) {
             ForEach(rows) { episode in
                 EpisodeRow(episode: episode) { play(episode) }
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, PlatformLayout.screenPadding)
         #endif
     }
 
