@@ -452,7 +452,7 @@ struct MovieDetailView: View {
                 }
                 .frame(maxWidth: PlatformLayout.isTV ? 1000 : .infinity, alignment: .leading)
                 .padding(.horizontal, PlatformLayout.screenPadding)
-                HStack(spacing: 12) {
+                HStack(spacing: PlatformLayout.cardGap) {
                     Button { play() } label: {
                         Label(resumeLabel ?? "Abspielen", systemImage: "play.fill")
                             .frame(maxWidth: PlatformLayout.isTV ? nil : .infinity)
@@ -501,7 +501,7 @@ struct MovieDetailView: View {
                     .padding(.horizontal, PlatformLayout.screenPadding)
                 }
                 // Streaming-Stil: Reiter unter den Knöpfen wechseln zwischen Besetzung und Details.
-                HStack(spacing: 12) {
+                HStack(spacing: PlatformLayout.cardGap) {
                     ForEach(Array(["Besetzung", "Details"].enumerated()), id: \.offset) { index, name in
                         Button(name) { infoTab = index }
                             #if os(tvOS)
@@ -894,7 +894,7 @@ struct SeriesDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
-                HStack(spacing: 12) {
+                HStack(spacing: PlatformLayout.cardGap) {
                     if let first = nextEpisode ?? episodes.first {
                         Button { play(first) } label: {
                             Label(continueLabel(first), systemImage: "play.fill")
