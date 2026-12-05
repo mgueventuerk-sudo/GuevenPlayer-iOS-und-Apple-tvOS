@@ -49,12 +49,12 @@ struct MoviesView: View {
             } else {
                 NavigationStack {
                     #if os(tvOS)
-                    HStack(alignment: .top, spacing: 24) {
+                    HStack(alignment: .top, spacing: 12) {
                         TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
-                            .frame(width: 360)
+                            .frame(width: 260)
                         movieGrid
                     }
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, 48)
                     .rootBack("Filme")
                     #else
                     VStack(spacing: 0) {
@@ -471,9 +471,9 @@ struct MovieDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 // Wie Android (MovieDetailScreen): Bild füllt den Hintergrund, Titel und Angaben stehen im unteren Teil.
-                Color.clear.frame(height: PlatformLayout.posterWidth > 150 ? 260 : 120)
+                Color.clear.frame(height: PlatformLayout.isTV ? 260 : 120)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(movie.name).font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 54 : 32, relativeTo: .largeTitle)).lineLimit(2)
+                    Text(movie.name).font(.guevenDisplay(PlatformLayout.isTV ? 54 : 32, relativeTo: .largeTitle)).lineLimit(2)
                     HStack(spacing: 14) {
                         if let year = currentMovie.year { Text(year) }
                         if let duration = mediaDurationText(seconds: currentMovie.durationSec) { Text(duration) }
@@ -484,7 +484,7 @@ struct MovieDetailView: View {
                     .foregroundStyle(Color.dimText)
                     ExpandableText(text: currentMovie.plot?.isEmpty == false ? currentMovie.plot! : "Keine Beschreibung verfügbar.")
                 }
-                .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1000 : .infinity, alignment: .leading)
+                .frame(maxWidth: PlatformLayout.isTV ? 1000 : .infinity, alignment: .leading)
                 .padding(.horizontal)
                 HStack(spacing: 12) {
                     Button { play() } label: {
@@ -661,12 +661,12 @@ struct SeriesView: View {
                 }
             } else {
                 #if os(tvOS)
-                HStack(alignment: .top, spacing: 24) {
+                HStack(alignment: .top, spacing: 12) {
                     TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
-                        .frame(width: 360)
+                        .frame(width: 260)
                     seriesGrid
                 }
-                .padding(.horizontal, 42)
+                .padding(.horizontal, 48)
                 #else
                 VStack(spacing: 0) {
                     CategoryChips(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly)
@@ -1050,9 +1050,9 @@ struct SeriesDetailView: View {
     /// Wie Android (SeriesDetailScreen): Titel, Meta-Zeile und Beschreibung links über dem Backdrop.
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Color.clear.frame(height: PlatformLayout.posterWidth > 150 ? 150 : 60)
+            Color.clear.frame(height: PlatformLayout.isTV ? 150 : 60)
             TitleLogo(name: series.name, searchTitle: TitleCleaner.clean(MediaTitle.parse(series.name).title).title, year: currentSeries.year,
-                      isSeries: true, textSize: PlatformLayout.posterWidth > 150 ? 50 : 30)
+                      isSeries: true, textSize: PlatformLayout.isTV ? 50 : 30)
             HStack(spacing: 14) {
                 if let year = currentSeries.year { Text(year) }
                 if !seasons.isEmpty { Text("\(seasons.count) Staffel\(seasons.count == 1 ? "" : "n")") }
@@ -1064,7 +1064,7 @@ struct SeriesDetailView: View {
                 ExpandableText(text: plot)
             }
         }
-        .frame(maxWidth: PlatformLayout.posterWidth > 150 ? 1000 : .infinity, alignment: .leading)
+        .frame(maxWidth: PlatformLayout.isTV ? 1000 : .infinity, alignment: .leading)
         .padding(.horizontal)
     }
 

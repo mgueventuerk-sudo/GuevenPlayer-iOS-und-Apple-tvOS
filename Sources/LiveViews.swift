@@ -163,9 +163,9 @@ struct LiveView: View {
 
 #if os(tvOS)
     private var tvLiveLayout: some View {
-        HStack(alignment: .top, spacing: 28) {
+        HStack(alignment: .top, spacing: 18) {
             tvLiveSidebar
-                .frame(width: 400)
+                .frame(width: 236)
                 .focusScope(liveScope)
                 .tvFocusSection()
             VStack(alignment: .leading, spacing: 14) {
@@ -218,11 +218,11 @@ struct LiveView: View {
             // Menü: Liste → Kategorien; ein zweites Menü verlässt über den Root-Handler den Bereich.
             .onExitCommand { resetFocus(in: liveScope) }
             TVLivePreviewPanel(channels: filteredChannels, selection: selection, player: player)
-                .frame(width: 720)
+                .frame(width: 740)
                 .tvFocusSection()
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 0)
+        .padding(.leading, 48)
+        .padding(.trailing, 48)
         .padding(.top, 12)
         .onDisappear {
             previewTask?.cancel()

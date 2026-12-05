@@ -341,7 +341,7 @@ struct MoreView: View {
                     .buttonStyle(TVMoreCardButtonStyle())
                 }
             }
-            .padding(.horizontal, 42)
+            .padding(.horizontal, 48)
             .padding(.vertical, 18)
         }
         .navigationTitle("Mehr")

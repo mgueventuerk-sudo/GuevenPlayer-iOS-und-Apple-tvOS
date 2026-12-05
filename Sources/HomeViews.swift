@@ -199,7 +199,7 @@ struct HomeView: View {
                 heroTexts
                 heroButtons
             }
-            .padding(PlatformLayout.posterWidth > 150 ? 34 : 18)
+            .padding(PlatformLayout.isTV ? 34 : 18)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: PlatformLayout.heroHeight + 80)
@@ -239,10 +239,10 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.subheadline.weight(.semibold)).foregroundStyle(accent.primary) }
             Text(title)
-                .font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 54 : 30, relativeTo: .largeTitle))
+                .font(.guevenDisplay(PlatformLayout.isTV ? 54 : 30, relativeTo: .largeTitle))
                 .lineLimit(2)
             if let body, !body.isEmpty {
-                Text(body).font(PlatformLayout.posterWidth > 150 ? .title3 : .subheadline).foregroundStyle(Color.dimText).lineLimit(3)
+                Text(body).font(PlatformLayout.isTV ? .title3 : .subheadline).foregroundStyle(Color.dimText).lineLimit(3)
             }
         }
         .frame(maxWidth: 900, alignment: .leading)
@@ -427,31 +427,31 @@ struct ChannelCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    LogoImage(urlString: channel.logoURL, size: PlatformLayout.posterWidth > 150 ? 74 : 52)
+                    LogoImage(urlString: channel.logoURL, size: PlatformLayout.isTV ? 74 : 52)
                     Spacer()
                     if channel.favorite { Image(systemName: "heart.fill").foregroundStyle(.red) }
                 }
                 Text(channel.name)
-                    .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.bold) : .subheadline.weight(.semibold))
+                    .font(PlatformLayout.isTV ? .headline.weight(.bold) : .subheadline.weight(.semibold))
                     .lineLimit(1)
                 if let now = store.nowNext(for: channel).now {
                     Text(now.title)
-                        .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+                        .font(PlatformLayout.isTV ? .subheadline : .caption2)
                         .foregroundStyle(Color.dimText)
                         .lineLimit(1)
                 } else {
                     Text(store.categoryName(for: channel.categoryID))
-                        .font(PlatformLayout.posterWidth > 150 ? .subheadline : .caption2)
+                        .font(PlatformLayout.isTV ? .subheadline : .caption2)
                         .foregroundStyle(Color.dimText)
                         .lineLimit(1)
                 }
                 BadgeRow(badges: channel.qualityBadges)
             }
-            .padding(PlatformLayout.posterWidth > 150 ? 14 : 10)
+            .padding(PlatformLayout.isTV ? 14 : 10)
             .frame(width: PlatformLayout.channelCardWidth, height: PlatformLayout.channelCardHeight, alignment: .topLeading)
             .background(
                 LinearGradient(colors: [Brand.panelLight.opacity(0.82), Brand.panel], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: PlatformLayout.posterWidth > 150 ? 24 : 16, style: .continuous)
+                in: RoundedRectangle(cornerRadius: PlatformLayout.isTV ? 24 : 16, style: .continuous)
             )
         }
         .buttonStyle(GuevenCardButtonStyle())

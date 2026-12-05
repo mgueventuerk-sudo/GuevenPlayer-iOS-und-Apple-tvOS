@@ -22,10 +22,11 @@ extension View {
 
 enum PlatformLayout {
     #if os(tvOS)
-    static let posterWidth: CGFloat = 264   // Android CardSize.PosterWidth (132 dp bei 2× Dichte): Reihen auf Start, Weiterschauen, Ähnliche Titel
+    static let isTV = true
+    static let posterWidth: CGFloat = 132   // Android CardSize.PosterWidth 132 dp; UI ist auf beiden Geräten 1920×1080 → 1 dp = 1 pt
     /// Plakatbreite in den Raster-Listen (Filme, Serien): kleiner als in den Reihen, damit mehr Titel auf einen Blick passen.
-    static let gridPosterWidth: CGFloat = 264   // wie posterWidth: 2:3, 396 pt hoch
-    static let gridSpacing: CGFloat = 24        // Android CardGap 12 dp
+    static let gridPosterWidth: CGFloat = 132   // wie posterWidth: 2:3, 198 pt hoch
+    static let gridSpacing: CGFloat = 12        // Android CardGap 12 dp
     static let cardTitleFont: Font = .callout.weight(.semibold)
     static let cardMetaFont: Font = .footnote
     static let episodeCardWidth: CGFloat = 320
@@ -35,6 +36,7 @@ enum PlatformLayout {
     static let detailPosterWidth: CGFloat = 250
     static let primaryActionUsesWhite = true
     #else
+    static let isTV = false
     static let posterWidth: CGFloat = 120
     static let gridPosterWidth: CGFloat = 120
     static let gridSpacing: CGFloat = 14
@@ -469,10 +471,10 @@ struct BadgeRow: View {
                 ForEach(badges.prefix(4), id: \.self) { badge in
                     let tone = colors(for: badge)
                     Text(badge)
-                        .font(.system(size: PlatformLayout.posterWidth > 150 ? 16 : 9, weight: .heavy))
-                        .padding(.horizontal, PlatformLayout.posterWidth > 150 ? 9 : 5)
-                        .padding(.vertical, PlatformLayout.posterWidth > 150 ? 4 : 2)
-                        .background(tone.0, in: RoundedRectangle(cornerRadius: PlatformLayout.posterWidth > 150 ? 7 : 4, style: .continuous))
+                        .font(.system(size: PlatformLayout.isTV ? 16 : 9, weight: .heavy))
+                        .padding(.horizontal, PlatformLayout.isTV ? 9 : 5)
+                        .padding(.vertical, PlatformLayout.isTV ? 4 : 2)
+                        .background(tone.0, in: RoundedRectangle(cornerRadius: PlatformLayout.isTV ? 7 : 4, style: .continuous))
                         .foregroundStyle(tone.1)
                 }
             }
@@ -519,7 +521,7 @@ struct SectionHeader: View {
     var action: (() -> Void)? = nil
     var body: some View {
         HStack {
-            Text(title).font(.guevenDisplay(PlatformLayout.posterWidth > 150 ? 34 : 24, weight: "SemiBold", relativeTo: .title2))
+            Text(title).font(.guevenDisplay(PlatformLayout.isTV ? 34 : 24, weight: "SemiBold", relativeTo: .title2))
             Spacer()
             if let actionTitle, let action {
                 Button(actionTitle, action: action).font(.subheadline.weight(.semibold))
@@ -907,10 +909,10 @@ struct CategoryChips: View {
         Button(action: action) {
             Label(title, systemImage: systemImage ?? "tag")
                 .labelStyle(.titleAndIcon)
-                .font(PlatformLayout.posterWidth > 150 ? .headline.weight(.semibold) : .caption.weight(.semibold))
-                .padding(.horizontal, PlatformLayout.posterWidth > 150 ? 18 : 11)
-                .padding(.vertical, PlatformLayout.posterWidth > 150 ? 13 : 8)
-                .frame(minHeight: PlatformLayout.posterWidth > 150 ? 58 : 44)
+                .font(PlatformLayout.isTV ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                .padding(.horizontal, PlatformLayout.isTV ? 18 : 11)
+                .padding(.vertical, PlatformLayout.isTV ? 13 : 8)
+                .frame(minHeight: PlatformLayout.isTV ? 58 : 44)
                 .contentShape(Capsule())
                 .background(selected ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Brand.panel), in: Capsule())
                 .foregroundStyle(selected ? .black : .primary)
