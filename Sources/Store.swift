@@ -187,7 +187,7 @@ enum DerivedLibraryComputer {
         )
     }
 
-    static func visibleChannels(channels: [Channel], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>, favoriteKeys: Set<String>) -> [Channel] {
+    static func visibleChannels(channels: [Channel], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>, favoriteKeys: Set<String>, epgPrograms: [EpgProgram] = []) -> [Channel] {
         let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs, favoriteKeys: favoriteKeys)
         let scopedAccount = settings.showAllAccounts ? nil : activeAccount
         struct GroupAggregate {
@@ -224,7 +224,7 @@ enum DerivedLibraryComputer {
             return copy
         }
         // „Alle Zugänge“: gleiche Sender verschiedener Zugänge zu einem Eintrag zusammenführen (Android-Clusterer).
-        let combined = scopedAccount == nil ? CombinedChannels.merge(result).channels : result
+        let combined = scopedAccount == nil ? CombinedChannels.merge(result, epg: epgPrograms).channels : result
         // A–Z nach Android-NameSort (ohne Länder-Vorsätze und Qualität, Zahlen als Zahl); sonst Anbieter-Reihenfolge (SortPolicy).
         if SortPolicy.isAlphabetical(settings.groupSort, allAccounts: scopedAccount == nil) { return NameSort.sorted(combined, name: \.name) }
         // Schlüssel einmal berechnen statt ICU-Vergleich pro Paar (bei 100 000+ Sendern ein Vielfaches schneller).
@@ -422,6 +422,7 @@ final class AppStore: ObservableObject {
         let snapshotAccount = activeAccount
         let snapshotUnlocked = unlockedCategoryIDs
         let snapshotFavorites = favoriteKeys
+        let snapshotEpg = settings.showAllAccounts ? epgPrograms : []
         let accountCount = accounts.count
         let warmStart = Date()
         AppLog.shared.log("Listen", "Aufbau startet: \(snapshotChannels.count) Sender, \(snapshotMovies.count) Filme, \(snapshotSeries.count) Serien")
@@ -432,7 +433,8 @@ final class AppStore: ObservableObject {
                 settings: snapshotSettings,
                 activeAccount: snapshotAccount,
                 unlockedCategoryIDs: snapshotUnlocked,
-                favoriteKeys: snapshotFavorites
+                favoriteKeys: snapshotFavorites,
+                epgPrograms: snapshotEpg
             )
             let visibleMovies = DerivedLibraryComputer.visibleMovies(
                 movies: snapshotMovies,
@@ -662,7 +664,8 @@ final class AppStore: ObservableObject {
                 settings: settings,
                 activeAccount: activeAccount,
                 unlockedCategoryIDs: unlockedCategoryIDs,
-                favoriteKeys: favoriteKeys
+                favoriteKeys: favoriteKeys,
+                epgPrograms: settings.showAllAccounts ? epgPrograms : []
             )
         }
         visibleChannelsCache = result
@@ -864,6 +867,19 @@ final class AppStore: ObservableObject {
             try await refresh(account: account)
             showNotice("„\(account.name)“ ist aktualisiert.", kind: .success)
         } catch { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
+    }
+
+    /// „Neu zuordnen“ (Android `rebuildCombined`): erst den Senderkatalog abgleichen, dann „Alle Zugänge“ neu zusammenführen.
+    func rebuildCombined() async {
+        showNotice("Senderkatalog wird abgeglichen …", kind: .info)
+        let outcome = await ChannelCatalogUpdate.refresh(force: true)
+        CombinedChannels.reloadCatalog()
+        invalidateDerivedCaches()
+        switch outcome {
+        case .updated(let count): showNotice("Katalog aktuell (\(count.formatted()) Sender) – alle Zugänge werden neu zusammengeführt", kind: .success)
+        case .failed: showNotice("Internetabgleich nicht möglich – es wird mit dem bisherigen Katalog zusammengeführt", kind: .info)
+        case .notDue: showNotice("Alle Zugänge werden neu zusammengeführt", kind: .info)
+        }
     }
 
     func refreshAllAccounts() async {

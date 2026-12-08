@@ -39,6 +39,7 @@ enum CombinedVod {
             if !others.isEmpty { alternates[head.id] = others }
         }
         lastMovieAlternates.set(alternates)
+        CombinedStatsBox.update { $0.movies = merged.count }
         return merged
     }
 
@@ -55,6 +56,7 @@ enum CombinedVod {
             if !others.isEmpty { alternates[head.id] = others }
         }
         lastSeriesAlternates.set(alternates)
+        CombinedStatsBox.update { $0.series = merged.count }
         return merged
     }
 
