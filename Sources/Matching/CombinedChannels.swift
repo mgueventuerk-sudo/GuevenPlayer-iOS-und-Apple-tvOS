@@ -3,8 +3,21 @@ import Foundation
 /// „Alle Zugänge“: derselbe Sender aus mehreren Zugängen wird zu einem Eintrag (wie bei Android).
 /// Vorne steht die Quelle des vordersten Zugangs mit der besten Qualität; Favorit/Zuletzt-gesehen werden vereint.
 enum CombinedChannels {
-    /// Kataloge sind teuer zu laden und ändern sich nicht – einmal pro Prozess.
-    private static let catalog = ChannelCatalog.loadBest()
+    /// Kataloge sind teuer zu laden: einmal pro Prozess, nach einem Internetabgleich per `reloadCatalog()` neu.
+    private final class CatalogBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: ChannelCatalog?
+        func get() -> ChannelCatalog {
+            lock.lock(); defer { lock.unlock() }
+            if let value { return value }
+            let loaded = ChannelCatalog.loadBest(); value = loaded; return loaded
+        }
+        func reload() { lock.lock(); value = nil; lock.unlock() }
+    }
+    private static let catalogBox = CatalogBox()
+
+    /// Nach einem Katalog-Update: beim nächsten Aufbau den neuen Katalog laden.
+    static func reloadCatalog() { catalogBox.reload() }
 
     /// Zuletzt berechnete Ausweichquellen (Eintrags-ID → Kanäle anderer Zugänge); vom Player beim Start gelesen.
     private final class Store: @unchecked Sendable {
@@ -18,13 +31,16 @@ enum CombinedChannels {
     /// Quellen anderer Zugänge für denselben Sender, beste Qualität zuerst; leer, wenn nichts zusammengeführt wurde.
     static func alternates(for id: String) -> [Channel] { lastAlternates.get(id) }
 
+    /// Abstand zwischen den Zugängen in der Reihenfolge (größer als jede Senderliste).
+    static let rankStep = 10_000_000
+
     struct Result: Sendable {
         var channels: [Channel]
         /// Eintrags-ID → übrige Quellen (beste Qualität zuerst), z. B. als Ausweichquellen beim Abspielen.
         var alternates: [String: [Channel]]
     }
 
-    static func merge(_ channels: [Channel]) -> Result {
+    static func merge(_ channels: [Channel], epg: [EpgProgram] = [], now: Date = Date()) -> Result {
         guard Set(channels.map(\.accountID)).count > 1 else {
             lastAlternates.set([:])
             return Result(channels: channels, alternates: [:])
@@ -39,7 +55,8 @@ enum CombinedChannels {
                 epgChannelId: c.epgKey, epgKey: c.epgKey, sortIndex: c.listPosition, catchupDays: c.catchupDays
             )
         }
-        let clusters = ChannelClusterer.cluster(rows, catalog: catalog)
+        let prints = EpgFingerprints.of(rows: rows, programs: epg, now: now)
+        let (clusters, stats) = ChannelClusterer.clusterWithStats(rows, prints: prints, catalog: catalogBox.get())
         var merged: [Channel] = []
         var alternates: [String: [Channel]] = [:]
         merged.reserveCapacity(clusters.count)
@@ -51,6 +68,11 @@ enum CombinedChannels {
                 return lhs.1 < rhs.1
             }
             guard var head = sorted.first?.0 else { continue }
+            // Logo und Catchup von der besten Quelle, die sie hat (Android `CombinedRows`).
+            if head.logoURL == nil { head.logoURL = sorted.lazy.compactMap { $0.0.logoURL }.first }
+            head.catchupDays = sorted.map { $0.0.catchupDays }.max() ?? head.catchupDays
+            // Vorderer Zugang zuerst, darin die Reihenfolge des Anbieters (Android: Rang × RANK_STEP + sortIndex).
+            if head.listPosition >= 0 { head.listPosition += (order[head.accountID] ?? 0) * rankStep }
             head.favorite = sorted.contains { $0.0.favorite }
             head.lastWatchedAt = sorted.compactMap { $0.0.lastWatchedAt }.max()
             let byQuality = sorted.sorted { $0.1 < $1.1 }.map(\.0).filter { $0.id != head.id }
@@ -62,6 +84,11 @@ enum CombinedChannels {
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
         lastAlternates.set(alternates)
+        CombinedStatsBox.update {
+            $0.accounts = order.count; $0.channels = merged.count
+            $0.identified = stats.identified; $0.refused = stats.refused; $0.sources = stats.sources
+            $0.catalogSize = stats.catalogSize; $0.merged = stats.merged; $0.confirmed = stats.confirmed
+        }
         return Result(channels: merged, alternates: alternates)
     }
 }

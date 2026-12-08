@@ -6,6 +6,7 @@ struct SettingsView: View {
     @AppStorage("sportmonks.leagues") private var sportmonksLeagues = ""
     /// Schlüsselbund-Werte lösen kein SwiftUI-Update aus; dieser Zähler zwingt das Feld nach dem Schreiben zum Neuzeichnen.
     @State private var keychainRefresh = 0
+    @State private var matchStats: CombinedStats?
     @State private var showPINSetup = false
     @State private var showBackup = false
     @State private var showPhoneBackup = false
@@ -288,6 +289,21 @@ Section("Oberfläche") {
                     .font(.tvSmall).foregroundStyle(.secondary)
                 Picker("Reihenfolge der Sender", selection: $store.settings.groupSort) {
                     ForEach(SortPolicy.all, id: \.self) { Text($0).tag($0) }
+                }
+            }
+            if store.settings.showAllAccounts, store.accounts.count > 1 {
+                Section {
+                    Button {
+                        Task { await store.rebuildCombined(); matchStats = CombinedStatsBox.latest }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack { Text("Automatische Zuordnung"); Spacer(); Text("Neu zuordnen").foregroundStyle(.secondary) }
+                            Text(matchStats?.summary ?? CombinedStats.idleText).font(.tvSmall).foregroundStyle(.secondary)
+                        }
+                    }
+                    .onAppear { matchStats = CombinedStatsBox.latest }
+                } footer: {
+                    Text("Kein Prüfen von Hand nötig: Die Zuordnung läuft nach jeder Aktualisierung von selbst. Der Senderkatalog (iptv-org) wird wöchentlich mit dem Internet abgeglichen – nur die öffentliche Liste wird geladen, nichts gesendet. " + CombinedStats.catalogLine(ChannelCatalogUpdate.lastUpdate()))
                 }
             }
             case .system:
