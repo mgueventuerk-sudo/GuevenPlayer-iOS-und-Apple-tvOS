@@ -688,6 +688,17 @@ enum ZapOrder {
     }
 }
 
+/// Trennzeilen, die Anbieter als „Sender“ in die Liste legen („##### ULUSAL #####“, „=== SPORT ===“): keine abspielbaren Sender.
+enum ChannelNoise {
+    private static let decoration = try! NSRegularExpression(pattern: #"^([#*=_~+|•\-])\1{2,}|([#*=_~+|•\-])\2{2,}$"#)
+
+    static func isSeparator(_ name: String) -> Bool {
+        let text = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count >= 3 else { return false }
+        return decoration.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+}
+
 /// Saubere Namen und native Qualität (SD/HD/FHD/4K) für Sender, Filme und Serien.
 enum NameCleaning {
     struct Result: Sendable {

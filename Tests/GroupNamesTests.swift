@@ -29,3 +29,17 @@ final class GroupNamesTests: XCTestCase {
         XCTAssertEqual(GroupNames.display("   "), "")
     }
 }
+
+final class ChannelNoiseTests: XCTestCase {
+    func testSeparatorLinesAreDetected() {
+        for name in ["##### ULUSAL #####", "=== SPORT ===", "*** HD ***", "----------", "  ##### ULUSAL #####  ", "▬ X ___"] where name != "▬ X ___" {
+            XCTAssertTrue(ChannelNoise.isSeparator(name), name)
+        }
+    }
+
+    func testRealChannelsAreKept() {
+        for name in ["TRT 1", "A&E", "Sky Sport 1", "TR| TRT 1", "24/7 Kanal", "Das Erste -", "#1 Hits", "ATV HD"] {
+            XCTAssertFalse(ChannelNoise.isSeparator(name), name)
+        }
+    }
+}

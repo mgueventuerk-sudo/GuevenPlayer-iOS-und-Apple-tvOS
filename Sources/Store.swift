@@ -1186,7 +1186,32 @@ final class AppStore: ObservableObject {
                 newEpisodes.removeAll { $0.accountID == accountID && !keptSeries.contains($0.seriesID) }
                 keptCategories.removeAll { category in hidden.contains(category.name.countryHint ?? CountryFilter.other) }
             }
+            newChannels.removeAll { ChannelNoise.isSeparator($0.rawName) }
             newChannels = VariantUnifier.unify(newChannels).channels
+            // Reihenfolge stabil halten: Anbieter liefern die Liste bei jeder Aktualisierung anders sortiert.
+            // Bekannte Sender behalten ihre bisherige Position, neue kommen in Anbieter-Reihenfolge ans Ende.
+            func orderKey(_ c: Channel) -> String { c.categoryID + "|" + (c.groupKey.isEmpty ? c.name.normalizedChannelGroupKey : c.groupKey) }
+            var knownPosition: [String: Int] = [:]
+            for old in oldChannels where old.accountID == accountID && old.listPosition >= 0 {
+                let key = orderKey(old)
+                if let existing = knownPosition[key], existing <= old.listPosition { continue }
+                knownPosition[key] = old.listPosition
+            }
+            if !knownPosition.isEmpty {
+                let base = (knownPosition.values.max() ?? 0) + 1
+                for index in newChannels.indices {
+                    newChannels[index].listPosition = knownPosition[orderKey(newChannels[index])] ?? (base + max(newChannels[index].listPosition, 0))
+                }
+            }
+            // Leere Gruppen (ohne einen einzigen Eintrag) gar nicht erst anlegen.
+            let usedLive = Set(newChannels.map(\.categoryID)), usedMovie = Set(newMovies.map(\.categoryID)), usedSeries = Set(newSeries.map(\.categoryID))
+            keptCategories.removeAll { category in
+                switch category.type {
+                case .live: return !usedLive.contains(category.id)
+                case .movie: return !usedMovie.contains(category.id)
+                case .series: return !usedSeries.contains(category.id)
+                }
+            }
             var channels = oldChannels.filter { $0.accountID != accountID }
             channels.reserveCapacity(channels.count + newChannels.count)
             for var c in newChannels { c.favorite = oldFavoriteChannels.contains(c.id) || favorites.contains(c.id); channels.append(c) }
