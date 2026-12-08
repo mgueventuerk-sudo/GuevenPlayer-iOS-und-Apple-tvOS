@@ -324,7 +324,6 @@ struct LiveView: View {
                         }
                         .buttonStyle(TVRowButtonStyle())
                         .focused($focusedID, equals: channel.id)
-                        .prefersDefaultFocus(channel.id == memory.id, in: listScope)
                         .contextMenu { menu(channel) }
                         .onAppear {
                             if index >= channels.count - 4, visibleLimit < total { visibleLimit += 120 }
@@ -334,6 +333,9 @@ struct LiveView: View {
                 .padding(.vertical, 2)
             }
             .focusScope(listScope)
+            // Neue Gruppe/Auswahl: alten Merkzettel verwerfen. Sonst zieht der Fokus beim Durchklicken der Gruppen auf einen früher
+            // fokussierten Sender weiter unten, statt in der Gruppenliste zu bleiben. Rückkehr aus dem Player setzt den Fokus über `restoreToken`.
+            .onChange(of: channels.first?.id) { _, _ in memory.id = nil }
             .onChange(of: restoreToken) { _, _ in
                 guard let id = memory.id else { return }
                 Task { @MainActor in
