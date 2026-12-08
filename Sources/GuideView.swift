@@ -249,7 +249,7 @@ struct GuideView: View {
     private func open(_ channel: Channel, _ program: EpgProgram) {
         let now = Date()
         if program.isLive || program.start <= now && program.end > now {
-            player.play(store.playbackItem(for: channel))
+            player.playLive(channel, store: store, zap: channelPool.map(\.id))
         } else if channel.hasArchive && program.end < now {
             player.play(PlaybackItem(id: program.id, title: program.title, subtitle: channel.name, streamURL: catchupURL(streamURL: channel.streamURL, start: program.start, end: program.end, type: channel.catchupType, source: channel.catchupSource), accountID: channel.accountID, contentKey: "catchup:\(program.id)", headers: channel.headers))
         } else if program.start > now {

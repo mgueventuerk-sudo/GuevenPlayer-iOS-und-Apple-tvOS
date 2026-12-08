@@ -215,7 +215,7 @@ struct PlayerView: View {
             RecordingScheduleView(channel: channel)
                 .environmentObject(store)
         }
-        .onDisappear { hideTask?.cancel(); zapTask?.cancel(); bannerHideTask?.cancel() }
+        .onDisappear { hideTask?.cancel(); zapTask?.cancel(); bannerHideTask?.cancel(); seekHUDTask?.cancel() }
         .alert("Wiedergabeproblem", isPresented: Binding(get: { manager.errorMessage != nil }, set: { if !$0 { manager.errorMessage = nil } })) {
             Button("Schließen") { manager.errorMessage = nil }
             Button("Erneut versuchen") {

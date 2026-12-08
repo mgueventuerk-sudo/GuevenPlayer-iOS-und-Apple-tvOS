@@ -228,7 +228,7 @@ struct QuickZapPanel: View {
         let manager = self.manager
         let accent = self.accent
         let currentID = manager.currentItem?.id
-        let windowChannels = Self.window(store.visibleChannels, around: currentID)
+        let windowChannels = Self.window(store.quickZapChannels(current: currentID), around: currentID)
         HStack {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {

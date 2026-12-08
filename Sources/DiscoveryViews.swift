@@ -124,7 +124,7 @@ struct SearchView: View {
         switch hit.type {
         case .live:
             if let channel = store.channels.first(where: { $0.id == hit.id }) {
-                player.play(store.playbackItem(for: channel))
+                player.playLive(channel, store: store)
             }
         case .movie:
             openedMovie = store.movies.first(where: { $0.id == hit.id })
@@ -311,7 +311,7 @@ struct SportEventRow: View {
     }
 
     var body: some View {
-        Button { player.play(store.playbackItem(for: row.channel)) } label: {
+        Button { player.playLive(row.channel, store: store) } label: {
             HStack(spacing: PlatformLayout.isTV ? 24 : 14) {
                 Image(systemName: "trophy").font(.title3).foregroundStyle(Brand.yellow).frame(width: PlatformLayout.isTV ? 48 : 30)
                 VStack(alignment: .leading, spacing: 3) {
@@ -334,7 +334,7 @@ struct SportEventRow: View {
             if !live {
                 Button(reminder == nil ? "Erinnerung setzen" : "Erinnerung löschen", systemImage: "clock") { toggleReminder() }
             }
-            Button("Sender jetzt ansehen", systemImage: "play.fill") { player.play(store.playbackItem(for: row.channel)) }
+            Button("Sender jetzt ansehen", systemImage: "play.fill") { player.playLive(row.channel, store: store) }
             Button("Falscher Sender", systemImage: "xmark", role: .destructive) {
                 store.markSportChannelWrong(event: row.event, channelID: row.channel.id)
             }

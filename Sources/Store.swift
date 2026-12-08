@@ -618,6 +618,12 @@ final class AppStore: ObservableObject {
         return (channel, target + 1)
     }
 
+    /// Liste des Schnellzappers: genau die Reihenfolge, in der Hoch/Runter springt (`zapIDs`), sonst alle sichtbaren Sender.
+    func quickZapChannels(current: String?) -> [Channel] {
+        guard let current, zapIDs.contains(current) else { return visibleChannels }
+        return zapIDs.compactMap { channel(withID: $0) }
+    }
+
     func channel(withID id: String) -> Channel? {
         if channelLookupCache == nil {
             channelLookupCache = Dictionary(channels.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

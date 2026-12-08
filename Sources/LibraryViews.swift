@@ -187,10 +187,15 @@ struct MoviesView: View {
     private func refreshContinue() {
         var result: [Movie] = []
         var fractions: [String: Double] = [:]
-        for entry in store.continueWatching.prefix(40) where entry.key.hasPrefix("movie:") {
-            if let m = store.movies.first(where: { PlaybackProgress.movieKey($0.id) == entry.key }) {
-                result.append(m); fractions[m.id] = entry.progress.fraction
-            }
+        let entries = store.continueWatching.prefix(40).filter { $0.key.hasPrefix("movie:") }
+        let wanted = Set(entries.map(\.key))
+        var byKey: [String: Movie] = [:]   // ein Durchlauf statt first(where:) je Eintrag
+        for m in store.movies {
+            let key = PlaybackProgress.movieKey(m.id)
+            if wanted.contains(key), byKey[key] == nil { byKey[key] = m }
+        }
+        for entry in entries {
+            if let m = byKey[entry.key] { result.append(m); fractions[m.id] = entry.progress.fraction }
             if result.count == 12 { break }
         }
         continueItems = result
@@ -767,9 +772,22 @@ struct SeriesView: View {
     private func refreshContinue() {
         var result: [Series] = []
         var fractions: [String: Double] = [:]
-        for entry in store.continueWatching.prefix(40) where entry.key.hasPrefix("episode:") {
-            guard let ep = store.episodes.first(where: { PlaybackProgress.episodeKey($0.id) == entry.key }),
-                  let show = store.series.first(where: { $0.id == ep.seriesID && $0.accountID == ep.accountID }),
+        let entries = store.continueWatching.prefix(40).filter { $0.key.hasPrefix("episode:") }
+        let wanted = Set(entries.map(\.key))
+        var episodeByKey: [String: Episode] = [:]
+        for ep in store.episodes {
+            let key = PlaybackProgress.episodeKey(ep.id)
+            if wanted.contains(key), episodeByKey[key] == nil { episodeByKey[key] = ep }
+        }
+        let showKeys = Set(episodeByKey.values.map { "\($0.accountID)|\($0.seriesID)" })
+        var showByKey: [String: Series] = [:]
+        for show in store.series {
+            let key = "\(show.accountID)|\(show.id)"
+            if showKeys.contains(key), showByKey[key] == nil { showByKey[key] = show }
+        }
+        for entry in entries {
+            guard let ep = episodeByKey[entry.key],
+                  let show = showByKey["\(ep.accountID)|\(ep.seriesID)"],
                   !result.contains(where: { $0.id == show.id }) else { continue }
             result.append(show); fractions[show.id] = entry.progress.fraction
             if result.count == 12 { break }

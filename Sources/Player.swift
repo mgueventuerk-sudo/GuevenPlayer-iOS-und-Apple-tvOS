@@ -1407,3 +1407,15 @@ enum SourceFailover {
 private final class WeakEngineBox: @unchecked Sendable {
     weak var engine: (any ExternalPlayerEngine)?
 }
+
+extension PlaybackManager {
+    /// Einziger Einstieg für Live-Sender aus Liste, Guide, Suche, Start und Sport: Verlauf, Zap-Reihenfolge und
+    /// Wiedereinstieg in laufende Wiedergabe sind überall gleich. `zap` = Reihenfolge, in der Hoch/Runter springt.
+    @MainActor
+    func playLive(_ channel: Channel, store: AppStore, zap: [String]? = nil) {
+        store.markChannelWatched(channel)
+        if let zap, zap.contains(channel.id) { store.zapIDs = zap }
+        let item = store.playbackItem(for: channel)
+        if hasActivePlayback(for: item) { presentCurrentPlayback() } else { play(item) }
+    }
+}

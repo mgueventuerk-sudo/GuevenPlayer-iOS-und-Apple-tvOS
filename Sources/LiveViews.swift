@@ -632,14 +632,7 @@ struct LiveView: View {
     }
 
     private func play(_ channel: Channel) {
-        store.markChannelWatched(channel)
-        store.zapIDs = filteredChannels.map(\.id)
-        let item = store.playbackItem(for: channel)
-        if player.hasActivePlayback(for: item) {
-            player.presentCurrentPlayback()
-        } else {
-            player.play(item)
-        }
+        player.playLive(channel, store: store, zap: filteredChannels.map(\.id))
     }
 }
 

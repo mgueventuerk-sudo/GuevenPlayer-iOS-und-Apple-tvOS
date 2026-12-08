@@ -399,8 +399,7 @@ struct HomeView: View {
     }
 
     private func playChannel(_ channel: Channel) {
-        store.markChannelWatched(channel)
-        player.play(store.playbackItem(for: channel))
+        player.playLive(channel, store: store)
     }
 
     private func playMovie(_ movie: Movie, position: TimeInterval? = nil) {

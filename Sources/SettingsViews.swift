@@ -796,13 +796,13 @@ struct CategoryManagementView: View {
             HStack {
                 Text(category.name).font(.headline).lineLimit(1)
                 Spacer()
-                Button { store.moveCategory(id: category.id, type: type, by: -1, account: store.activeAccount?.id) } label: { Image(systemName: "chevron.up") }
-                    .detailSecondaryButton().disabled(isFirst).accessibilityLabel("Nach oben")
-                Button { store.moveCategory(id: category.id, type: type, by: 1, account: store.activeAccount?.id) } label: { Image(systemName: "chevron.down") }
-                    .detailSecondaryButton().disabled(isLast).accessibilityLabel("Nach unten")
+                Button { if !isFirst { store.moveCategory(id: category.id, type: type, by: -1, account: store.activeAccount?.id) } } label: { Image(systemName: "chevron.up") }
+                    .detailSecondaryButton().opacity(isFirst ? 0.4 : 1).accessibilityLabel("Nach oben")
+                Button { if !isLast { store.moveCategory(id: category.id, type: type, by: 1, account: store.activeAccount?.id) } } label: { Image(systemName: "chevron.down") }
+                    .detailSecondaryButton().opacity(isLast ? 0.4 : 1).accessibilityLabel("Nach unten")
             }
             HStack(spacing: 12) {
-                Button { toggle(category, \.pinned) } label: {
+                Button { store.togglePinned(category: category) } label: {
                     Label(category.pinned ? "Angeheftet" : "Anheften", systemImage: category.pinned ? "star.fill" : "star")
                 }
                 .detailSecondaryButton().tint(category.pinned ? Brand.violet : nil)
