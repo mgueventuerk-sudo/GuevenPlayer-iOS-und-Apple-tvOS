@@ -40,13 +40,12 @@ enum CombinedChannels {
         var alternates: [String: [Channel]]
     }
 
-    static func merge(_ channels: [Channel], epg: [EpgProgram] = [], now: Date = Date()) -> Result {
+    static func merge(_ channels: [Channel], epg: [EpgProgram] = [], now: Date = Date(), accountOrder: [UUID] = []) -> Result {
         guard Set(channels.map(\.accountID)).count > 1 else {
             lastAlternates.set([:])
             return Result(channels: channels, alternates: [:])
         }
-        var order: [UUID: Int] = [:]
-        for c in channels where order[c.accountID] == nil { order[c.accountID] = order.count }
+        let order = CombinedConfig.ranks(order: accountOrder, present: channels.map(\.accountID))
 
         let rows: [ChannelSourceRow] = channels.enumerated().map { index, c in
             ChannelSourceRow.make(
