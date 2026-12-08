@@ -190,6 +190,7 @@ enum DerivedLibraryComputer {
     static func visibleChannels(channels: [Channel], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>, favoriteKeys: Set<String>, epgPrograms: [EpgProgram] = []) -> [Channel] {
         let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs, favoriteKeys: favoriteKeys)
         let scopedAccount = settings.showAllAccounts ? nil : activeAccount
+        let excluded = Set(settings.combinedExcluded)
         struct GroupAggregate {
             var representative: Channel
             var favorite: Bool
@@ -198,7 +199,7 @@ enum DerivedLibraryComputer {
         var grouped: [String: GroupAggregate] = [:]
         grouped.reserveCapacity(min(channels.count, 20_000))
         for channel in channels {
-            guard scopedAccount == nil || channel.accountID == scopedAccount?.id else { continue }
+            guard scopedAccount == nil ? !excluded.contains(channel.accountID) : channel.accountID == scopedAccount?.id else { continue }
             guard context.categoryAccessible(channel.categoryID) else { continue }
             guard context.countryVisible(name: channel.rawName, categoryID: channel.categoryID) else { continue }
             let groupKey = channel.groupKey.isEmpty ? channel.name.normalizedChannelGroupKey : channel.groupKey
@@ -224,7 +225,7 @@ enum DerivedLibraryComputer {
             return copy
         }
         // „Alle Zugänge“: gleiche Sender verschiedener Zugänge zu einem Eintrag zusammenführen (Android-Clusterer).
-        let combined = scopedAccount == nil ? CombinedChannels.merge(result, epg: epgPrograms).channels : result
+        let combined = scopedAccount == nil ? CombinedChannels.merge(result, epg: epgPrograms, accountOrder: settings.combinedOrder).channels : result
         // A–Z nach Android-NameSort (ohne Länder-Vorsätze und Qualität, Zahlen als Zahl); sonst Anbieter-Reihenfolge (SortPolicy).
         if SortPolicy.isAlphabetical(settings.groupSort, allAccounts: scopedAccount == nil) { return NameSort.sorted(combined, name: \.name) }
         // Schlüssel einmal berechnen statt ICU-Vergleich pro Paar (bei 100 000+ Sendern ein Vielfaches schneller).
@@ -241,7 +242,8 @@ enum DerivedLibraryComputer {
         if let account = settings.showAllAccounts ? nil : activeAccount {
             return movies.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) }
         }
-        return CombinedVod.mergeMovies(movies.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) })
+        let excluded = Set(settings.combinedExcluded)
+        return CombinedVod.mergeMovies(movies.filter { !excluded.contains($0.accountID) && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) }, accountOrder: settings.combinedOrder)
     }
 
     static func visibleSeries(series: [Series], categories: [MediaCategory], settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>) -> [Series] {
@@ -249,15 +251,18 @@ enum DerivedLibraryComputer {
         if let account = settings.showAllAccounts ? nil : activeAccount {
             return series.filter { $0.accountID == account.id && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) }
         }
-        return CombinedVod.mergeSeries(series.filter { context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) })
+        let excluded = Set(settings.combinedExcluded)
+        return CombinedVod.mergeSeries(series.filter { !excluded.contains($0.accountID) && context.categoryAccessible($0.categoryID) && context.countryVisible(name: $0.rawName, categoryID: $0.categoryID) }, accountOrder: settings.combinedOrder)
     }
 
     static func categories(_ categories: [MediaCategory], type: ContentType, settings: AppSettings, activeAccount: PlaylistAccount?, unlockedCategoryIDs: Set<String>, accountCount: Int) -> [MediaCategory] {
         let context = context(settings: settings, activeAccount: activeAccount, categories: categories, unlockedCategoryIDs: unlockedCategoryIDs)
         let scopedAccount = settings.showAllAccounts ? nil : activeAccount
         guard scopedAccount != nil || settings.showAllAccounts else { return [] }
-        let visible = categories.filter { $0.type == type && (scopedAccount == nil || $0.accountID == scopedAccount?.id) && !$0.hidden && context.categoryCountryVisible($0) }
-        let combined = scopedAccount == nil ? CategoryMerge.merge(visible, accountCount: accountCount) : visible
+        let excluded = Set(settings.combinedExcluded)
+        let visible = categories.filter { $0.type == type && (scopedAccount == nil ? !excluded.contains($0.accountID) : $0.accountID == scopedAccount?.id) && !$0.hidden && context.categoryCountryVisible($0) }
+        // „Kategorien nach Zugang trennen“ (Android `byAccount`): Gruppen bleiben je Zugang.
+        let combined = scopedAccount == nil && !settings.combinedByAccount ? CategoryMerge.merge(visible, accountCount: max(1, accountCount - excluded.count)) : visible
         return MediaCategory.displaySorted(combined)
     }
 }
@@ -281,6 +286,9 @@ final class AppStore: ObservableObject {
             // Nur Felder, aus denen die gefilterten Listen entstehen (sonst rechnet z. B. jedes "zuletzt funktionierte URL" alles neu).
             guard oldValue.hiddenCountries != settings.hiddenCountries
                 || oldValue.showAllAccounts != settings.showAllAccounts
+                || oldValue.combinedByAccount != settings.combinedByAccount
+                || oldValue.combinedExcluded != settings.combinedExcluded
+                || oldValue.combinedOrder != settings.combinedOrder
                 || oldValue.activePlaylistID != settings.activePlaylistID
                 || oldValue.groupSort != settings.groupSort else { return }
             invalidateDerivedCaches()
@@ -1591,7 +1599,7 @@ final class AppStore: ObservableObject {
             guard let status = statuses[accountID] ?? nil else { return nil }
             return status.max <= 0 ? 1_000 : Swift.max(0, status.max - status.active)
         }
-        let order = accounts.map(\.id)
+        let order = combinedAccountOrder
         context.accountRank = { order.firstIndex(of: $0) ?? Int.max }
         let candidates = all.map { item in
             SourceRanker.Candidate(item: item, id: id(item), account: account(item), quality: MobileQualityOrder.label(forName: name(item)), qualityRank: -qualityRank(name(item)), language: nil)
@@ -1602,7 +1610,7 @@ final class AppStore: ObservableObject {
 
     func rankedSources(for movie: Movie) -> [Movie] {
         let all = [movie] + CombinedVod.alternates(forMovie: movie.id).filter { $0.streamURL != movie.streamURL }
-        return rankedByRanker(all, account: \.accountID, id: \.id, name: \.name, streamURL: \.streamURL)
+        return sameAccountUnlessAutoSwitch(rankedByRanker(all, account: \.accountID, id: \.id, name: \.name, streamURL: \.streamURL), own: movie.accountID, account: \.accountID)
     }
 
     /// Dieselbe Folge in anderen Zugängen (nur wenn „Folgen aus anderen Zugängen“ an ist und deren Folgenlisten geladen sind).
@@ -1610,7 +1618,7 @@ final class AppStore: ObservableObject {
         guard settings.episodeAlternates else { return [episode] }
         let lists = CombinedVod.alternates(forSeries: episode.seriesID).compactMap { episodesForSeries($0.id) }
         let all = [episode] + EpisodeAlternates.match(season: episode.season, episode: episode.episode, in: lists).filter { $0.streamURL != episode.streamURL }
-        return rankedByRanker(all, account: \.accountID, id: \.id, name: \.title, streamURL: \.streamURL, preferredAccount: preferredAccount)
+        return sameAccountUnlessAutoSwitch(rankedByRanker(all, account: \.accountID, id: \.id, name: \.title, streamURL: \.streamURL, preferredAccount: preferredAccount), own: episode.accountID, account: \.accountID)
     }
 
     /// Folgenlisten der Doppelgänger-Serien anderer Zugänge im Hintergrund laden (nur bei eingeschalteter Option).
@@ -1677,6 +1685,14 @@ final class AppStore: ObservableObject {
     }
 
     /// Quellen eines Senders in Wechselreihenfolge: Zugang A Quelle 1, Zugang B Quelle 1, Zugang A Quelle 2, Zugang B Quelle 2 …
+    /// Zugangs-IDs in der gewählten Rangfolge („Alle Zugänge“).
+    var combinedAccountOrder: [UUID] { CombinedConfig.ranked(order: settings.combinedOrder, all: accounts.map(\.id)) }
+
+    /// „Automatisch zur nächsten Quelle“ aus: nur Quellen desselben Zugangs als Ausweichquellen.
+    private func sameAccountUnlessAutoSwitch<T>(_ items: [T], own: UUID, account: (T) -> UUID) -> [T] {
+        settings.combinedAutoSwitch ? items : items.filter { account($0) == own }
+    }
+
     func orderedSources(for channel: Channel, preferred: Channel) -> [Channel] {
         var seen = Set<String>()
         var rows: [Channel] = []
@@ -1684,15 +1700,15 @@ final class AppStore: ObservableObject {
         for row in [preferred] + variants(for: preferred) + alternates where seen.insert(row.streamURL).inserted {
             rows.append(row)
         }
-        let order = accounts.map(\.id)
+        let order = combinedAccountOrder
         let ordered = PlaylistSources.order(rows, account: \.accountID) { order.firstIndex(of: $0) ?? Int.max }
-        return MobileQualityOrder.order(ordered, level: mobileLevel()) { MobileQualityOrder.label(forName: $0.name) }
+        return sameAccountUnlessAutoSwitch(MobileQualityOrder.order(ordered, level: mobileLevel()) { MobileQualityOrder.label(forName: $0.name) }, own: preferred.accountID, account: \.accountID)
     }
 
     func fallbackStreamURLs(for channel: Channel) -> [String] {
         var urls = variants(for: channel).filter { $0.streamURL != channel.streamURL }.map(\.streamURL)
         // Gleicher Sender in anderen Zugängen („Alle Zugänge“) als weitere Ausweichquellen.
-        for other in CombinedChannels.alternates(for: channel.id) where other.streamURL != channel.streamURL && !urls.contains(other.streamURL) {
+        for other in CombinedChannels.alternates(for: channel.id) where (settings.combinedAutoSwitch || other.accountID == channel.accountID) && other.streamURL != channel.streamURL && !urls.contains(other.streamURL) {
             urls.append(other.streamURL)
         }
         return urls

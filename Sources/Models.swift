@@ -490,6 +490,14 @@ struct AppSettings: Codable, Hashable, Sendable {
     var showAllAccounts: Bool = false
     /// Folgen derselben Serie aus anderen Zugängen als Ersatzquelle nutzen („Alle Zugänge“); lädt dafür deren Folgenlisten mit. Standard: aus.
     var episodeAlternates: Bool = false
+    /// „Alle Zugänge“ (Android `CombinedConfig`): bei Ausfall automatisch zur Quelle eines anderen Zugangs (Standard an).
+    var combinedAutoSwitch: Bool = true
+    /// Kategorien je Zugang getrennt statt zusammengelegt.
+    var combinedByAccount: Bool = false
+    /// Zugänge, die nicht einfließen.
+    var combinedExcluded: [UUID] = []
+    /// Rangfolge der Zugänge (leer = Reihenfolge der Zugänge).
+    var combinedOrder: [UUID] = []
     var workingStreamURLs: [String: Date] = [:]
     var trackSelections: [String: String] = [:]
     var httpWarningAccepted: Bool = false
@@ -499,7 +507,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var sportWrongChannels: [String: [String]] = [:]
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, episodeAlternates, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, episodeAlternates, combinedAutoSwitch, combinedByAccount, combinedExcluded, combinedOrder, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
     }
 
     init() {}
@@ -548,6 +556,10 @@ struct AppSettings: Codable, Hashable, Sendable {
         dropHiddenCountriesOnImport = try container.decodeIfPresent(Bool.self, forKey: .dropHiddenCountriesOnImport) ?? false
         showAllAccounts = try container.decodeIfPresent(Bool.self, forKey: .showAllAccounts) ?? false
         episodeAlternates = try container.decodeIfPresent(Bool.self, forKey: .episodeAlternates) ?? false
+        combinedAutoSwitch = try container.decodeIfPresent(Bool.self, forKey: .combinedAutoSwitch) ?? true
+        combinedByAccount = try container.decodeIfPresent(Bool.self, forKey: .combinedByAccount) ?? false
+        combinedExcluded = try container.decodeIfPresent([UUID].self, forKey: .combinedExcluded) ?? []
+        combinedOrder = try container.decodeIfPresent([UUID].self, forKey: .combinedOrder) ?? []
         // Früherer Schalter „Sender A–Z“ (aus) → „Wie beim Anbieter“, sofern die Sortierung nicht schon gewählt wurde.
         if try container.decodeIfPresent(Bool.self, forKey: .channelsAlphabetical) == false, groupSort == SortPolicy.auto {
             groupSort = SortPolicy.provider
@@ -600,6 +612,10 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(dropHiddenCountriesOnImport, forKey: .dropHiddenCountriesOnImport)
         try container.encode(showAllAccounts, forKey: .showAllAccounts)
         try container.encode(episodeAlternates, forKey: .episodeAlternates)
+        try container.encode(combinedAutoSwitch, forKey: .combinedAutoSwitch)
+        try container.encode(combinedByAccount, forKey: .combinedByAccount)
+        try container.encode(combinedExcluded, forKey: .combinedExcluded)
+        try container.encode(combinedOrder, forKey: .combinedOrder)
         try container.encode(workingStreamURLs, forKey: .workingStreamURLs)
         try container.encode(trackSelections, forKey: .trackSelections)
         try container.encode(httpWarningAccepted, forKey: .httpWarningAccepted)

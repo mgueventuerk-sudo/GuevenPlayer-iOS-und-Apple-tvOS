@@ -305,6 +305,42 @@ Section("Oberfläche") {
                 } footer: {
                     Text("Kein Prüfen von Hand nötig: Die Zuordnung läuft nach jeder Aktualisierung von selbst. Der Senderkatalog (iptv-org) wird wöchentlich mit dem Internet abgeglichen – nur die öffentliche Liste wird geladen, nichts gesendet. " + CombinedStats.catalogLine(ChannelCatalogUpdate.lastUpdate()))
                 }
+                Section {
+                    Toggle("Automatisch zur nächsten Quelle", isOn: $store.settings.combinedAutoSwitch)
+                    Text(store.settings.combinedAutoSwitch ? "Klappt eine Quelle nicht, startet sofort die nächste – auch in einem anderen Zugang" : "Es werden nur Quellen desselben Zugangs als Ersatz genutzt")
+                        .font(.tvSmall).foregroundStyle(.secondary)
+                    Toggle("Kategorien nach Zugang trennen", isOn: $store.settings.combinedByAccount)
+                    Text(store.settings.combinedByAccount ? "Gruppen je Zugang, jeder Inhalt einmal" : "Gleiche Gruppen werden zusammengelegt („Deutschland · Sport“)")
+                        .font(.tvSmall).foregroundStyle(.secondary)
+                }
+                Section {
+                    let ranked = CombinedConfig.ranked(order: store.settings.combinedOrder, all: store.accounts.map(\.id)).filter { !store.settings.combinedExcluded.contains($0) }
+                    ForEach(store.accounts) { account in
+                        let included = !store.settings.combinedExcluded.contains(account.id)
+                        Toggle(isOn: Binding(
+                            get: { included },
+                            set: { on in
+                                if on { store.settings.combinedExcluded.removeAll { $0 == account.id } } else if included { store.settings.combinedExcluded.append(account.id) }
+                            }
+                        )) {
+                            VStack(alignment: .leading) {
+                                Text(account.name)
+                                Text(included ? "Rang \((ranked.firstIndex(of: account.id) ?? 0) + 1)" : "Fließt nicht ein").font(.tvSmall).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if ranked.count > 1 {
+                        Button("Zweiten Zugang nach vorn") {
+                            store.settings.combinedOrder = CombinedConfig.movedForward(ranked[1], order: store.settings.combinedOrder, all: store.accounts.map(\.id))
+                        }
+                        Text(ranked.enumerated().map { index, id in "\(index + 1). \(store.accounts.first(where: { $0.id == id })?.name ?? "")" }.joined(separator: "  ·  "))
+                            .font(.tvSmall).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Zugänge und Rangfolge")
+                } footer: {
+                    Text("Bei gleicher Qualität zählt zuerst der freieste Zugang, dann diese Rangfolge.")
+                }
             }
             case .system:
             #if os(tvOS)

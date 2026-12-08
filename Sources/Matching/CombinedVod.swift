@@ -25,7 +25,7 @@ enum CombinedVod {
     /// Filmquellen anderer Zugänge für denselben Film.
     static func alternates(forMovie id: String) -> [Movie] { lastMovieAlternates.get(id) }
 
-    static func mergeMovies(_ movies: [Movie]) -> [Movie] {
+    static func mergeMovies(_ movies: [Movie], accountOrder: [UUID] = []) -> [Movie] {
         guard Set(movies.map(\.accountID)).count > 1 else {
             lastMovieAlternates.set([:])
             return movies
@@ -35,7 +35,7 @@ enum CombinedVod {
         }
         let clusters = VodClusterer.cluster(rows, isSeries: false)
         var alternates: [String: [Movie]] = [:]
-        let merged = pick(clusters, movies, account: \.accountID) { head, others in
+        let merged = pick(clusters, movies, account: \.accountID, accountOrder: accountOrder) { head, others in
             if !others.isEmpty { alternates[head.id] = others }
         }
         lastMovieAlternates.set(alternates)
@@ -43,7 +43,7 @@ enum CombinedVod {
         return merged
     }
 
-    static func mergeSeries(_ series: [Series]) -> [Series] {
+    static func mergeSeries(_ series: [Series], accountOrder: [UUID] = []) -> [Series] {
         guard Set(series.map(\.accountID)).count > 1 else {
             lastSeriesAlternates.set([:])
             return series
@@ -52,7 +52,7 @@ enum CombinedVod {
             VodSourceRow(id: "\(i)", playlistId: s.accountID.uuidString, categoryId: s.categoryID, name: s.name, year: s.year, tmdbId: nil, sortIndex: i, posterUrl: s.posterURL, rating: s.rating, durationSec: nil)
         }
         var alternates: [String: [Series]] = [:]
-        let merged = pick(VodClusterer.cluster(rows, isSeries: true), series, account: \.accountID) { head, others in
+        let merged = pick(VodClusterer.cluster(rows, isSeries: true), series, account: \.accountID, accountOrder: accountOrder) { head, others in
             if !others.isEmpty { alternates[head.id] = others }
         }
         lastSeriesAlternates.set(alternates)
@@ -61,9 +61,8 @@ enum CombinedVod {
     }
 
     /// Je Cluster der Eintrag des vordersten Zugangs (Reihenfolge des ersten Auftretens), bei Gleichstand der frühere.
-    private static func pick<T>(_ clusters: [Cluster<VodSourceRow>], _ items: [T], account: (T) -> UUID, _ onHead: (T, [T]) -> Void) -> [T] {
-        var order: [UUID: Int] = [:]
-        for item in items where order[account(item)] == nil { order[account(item)] = order.count }
+    private static func pick<T>(_ clusters: [Cluster<VodSourceRow>], _ items: [T], account: (T) -> UUID, accountOrder: [UUID], _ onHead: (T, [T]) -> Void) -> [T] {
+        let order = CombinedConfig.ranks(order: accountOrder, present: items.map(account))
         var out: [(Int, T)] = []
         for cluster in clusters {
             let idx = cluster.members.compactMap { Int($0.id) }.sorted { a, b in
