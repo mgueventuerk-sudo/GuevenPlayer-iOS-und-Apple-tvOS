@@ -251,6 +251,32 @@ final class SupervisorTests: XCTestCase {
         XCTAssertNotNil(supervisor.status.failure)
     }
 
+    func testUntriedSourceIsSwitchedToInsteadOfGivingUp() {
+        let supervisor = makeSupervisor()
+        supervisor.hasUntriedVariant = { true }
+        supervisor.start(liveWithAlt)
+        supervisor.onPrepared()
+        // notFound-Leiter: switchVariant, dann giveUp – mit ungetesteter Quelle wird weiter gewechselt.
+        for _ in 0..<3 {
+            supervisor.onEngineState(EngineState(phase: .error, errorKind: .notFound))
+            run(supervisor, for: 5_000, health: snapshot(.error))
+        }
+        XCTAssertGreaterThanOrEqual(executed.filter { $0.0 == .switchVariant }.count, 2)
+        XCTAssertNil(supervisor.status.failure, "kein Dialog, solange eine Quelle ungetestet ist")
+    }
+
+    func testGivesUpWhenAllSourcesTried() {
+        let supervisor = makeSupervisor()
+        supervisor.hasUntriedVariant = { false }
+        supervisor.start(liveWithAlt)
+        supervisor.onPrepared()
+        for _ in 0..<3 where supervisor.status.failure == nil {
+            supervisor.onEngineState(EngineState(phase: .error, errorKind: .notFound))
+            run(supervisor, for: 5_000, health: snapshot(.error))
+        }
+        XCTAssertNotNil(supervisor.status.failure)
+    }
+
     func testOfflineEntersNetworkWaitInsteadOfBurningBudget() {
         let supervisor = makeSupervisor()
         supervisor.start(liveNoAlt)
