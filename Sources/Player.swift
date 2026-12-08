@@ -73,11 +73,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// MKV/AVI-Engine (nur mit VLCKit-Build); ersetzt dann den AVPlayer.
     @Published var vlcEngine: (any ExternalPlayerEngine)?
     private var vlcStarted = false
-    @Published var currentItem: PlaybackItem?
+    @Published var currentItem: PlaybackItem? { didSet { updateIdleTimer() } }
     @Published var presentationItem: PlaybackItem?
     @Published var isPreviewing = false
     private var previewOriginID: String?
-    @Published var isPlaying = false
+    @Published var isPlaying = false { didSet { updateIdleTimer() } }
     /// Fortschritt liegt in eigenem Objekt: 2×/s Änderungen sollen nicht jede Ansicht mit `PlaybackManager` neu zeichnen.
     let progress = PlaybackClock()
     var position: TimeInterval { get { progress.position } set { progress.position = newValue } }
@@ -86,7 +86,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var errorMessage: String? {
         didSet { if let errorMessage, errorMessage != oldValue { AppLog.shared.log("Player", "Fehler: \(errorMessage)") } }
     }
-    @Published var isBuffering = false
+    @Published var isBuffering = false { didSet { updateIdleTimer() } }
     @Published var recoveryMessage: String?
     @Published var playbackRate: Float = 1.0
     @Published var sleepTimerEnd: Date?
@@ -95,6 +95,12 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var selectedAudioTrackID: String?
     @Published var selectedSubtitleTrackID: String?
     @Published var didReachEnd = false
+
+    /// Bildschirmschoner/Display-Ruhe darf während Wiedergabe nicht starten (ohne Eingabe an der Fernbedienung).
+    private func updateIdleTimer() {
+        let active = currentItem != nil && (isPlaying || isBuffering)
+        if UIApplication.shared.isIdleTimerDisabled != active { UIApplication.shared.isIdleTimerDisabled = active }
+    }
 
     private var nextItem: PlaybackItem?
     private var autoAdvanceFired = false

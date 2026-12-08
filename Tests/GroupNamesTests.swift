@@ -32,7 +32,7 @@ final class GroupNamesTests: XCTestCase {
 
 final class ChannelNoiseTests: XCTestCase {
     func testSeparatorLinesAreDetected() {
-        for name in ["##### ULUSAL #####", "=== SPORT ===", "*** HD ***", "----------", "  ##### ULUSAL #####  ", "▬ X ___"] where name != "▬ X ___" {
+        for name in ["##### ULUSAL #####", "=== SPORT ===", "*** HD ***", "----------", "  ##### ULUSAL #####  "] {
             XCTAssertTrue(ChannelNoise.isSeparator(name), name)
         }
     }
