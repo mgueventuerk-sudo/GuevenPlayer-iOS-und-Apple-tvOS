@@ -132,7 +132,13 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var supervisor: PlaybackSupervisor?
     /// Eigener Takt für den Supervisor: der AVPlayer-Zeitbeobachter feuert bei Stall/Fehler nicht.
     private var supervisorTicker: Task<Void, Never>?
-    private var variantIndex = 0 { didSet { if variantIndex != oldValue { activeVariant = variantIndex } } }
+    private var variantIndex = 0 { didSet { if variantIndex != oldValue { activeVariant = variantIndex }; triedVariants.insert(variantIndex) } }
+    /// Quellen, die in dieser Wiedergabe schon liefen oder probiert wurden (der Wächter gibt erst auf, wenn alle durch sind).
+    private var triedVariants: Set<Int> = [0]
+    private var untriedVariantIndexes: [Int] {
+        guard let item = currentItem else { return [] }
+        return (0..<(1 + item.fallbackStreamURLs.count)).filter { !triedVariants.contains($0) }
+    }
     @Published private(set) var activeVariant = 0
     private var hintClearTask: Task<Void, Never>?
     // Quellen-Failover (Android LiveFailover): unabhängig vom Wächter-Schalter.
@@ -217,6 +223,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             memory: recoveryMemory,
             clock: { PlaybackManager.uptimeMs() }
         )
+        supervisor.hasUntriedVariant = { [weak self] in !(self?.untriedVariantIndexes.isEmpty ?? true) }
         supervisor.observeStatus { [weak self] status in
             self?.applySupervisorStatus(status)
         }
@@ -280,7 +287,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .switchVariant:
             let variants = [item.streamURL] + item.fallbackStreamURLs
             guard variants.count > 1 else { return false }
-            variantIndex = warmIndex ?? (variantIndex + 1) % variants.count
+            let untried = untriedVariantIndexes
+            variantIndex = warmIndex ?? untried.first(where: { $0 > variantIndex }) ?? untried.first ?? (variantIndex + 1) % variants.count
             reload(item, variant: variantIndex, bySupervisor: true)
             return true
         case .seekToLive:
@@ -724,6 +732,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         errorMessage = nil
         recoveryMessage = nil
         variantIndex = 0
+        triedVariants = [0]
         failoverRemember = true
         resetFailoverClock()
         pausedAt = nil

@@ -929,6 +929,9 @@ final class PlaybackSupervisor {
     private(set) var status = SupervisorStatus()
     private var onStatus: (@MainActor (SupervisorStatus) -> Void)?
 
+    /// Gibt es noch eine Quelle, die in dieser Wiedergabe nicht probiert wurde? Setzt der Player.
+    var hasUntriedVariant: () -> Bool = { false }
+
     private var session: SessionInfo?
     private var preparedAt = 0
     private var ladderPosition: [Symptom: Int] = [:]
@@ -1263,6 +1266,12 @@ final class PlaybackSupervisor {
         let budgetLeft = actionsThisSession < config.maxActionsPerSession
         if !budgetLeft { log("Wächter: Budget von \(config.maxActionsPerSession) Maßnahmen ausgeschöpft") }
         if step == .giveUp || !budgetLeft {
+            // Android `LiveFailover`: erst alle Quellen durchprobieren, dann erst aufgeben (kein Dialog, solange eine ungetestete bleibt).
+            if Ladders.forSymptom(symptom).contains(.switchVariant), hasUntriedVariant() {
+                log("Wächter: \(symptom.code) – weitere Quelle ungetestet, wechsle statt aufzugeben")
+                scheduleStep(.switchVariant, failure, now)
+                return
+            }
             giveUp(symptom, httpCode: failure.httpCode)
             return
         }
