@@ -688,14 +688,21 @@ enum ZapOrder {
     }
 }
 
-/// Trennzeilen, die Anbieter als „Sender“ in die Liste legen („##### ULUSAL #####“, „=== SPORT ===“): keine abspielbaren Sender.
+/// Trennzeilen, die Anbieter als „Sender“ in die Liste legen („##### ULUSAL #####“, „≣≣≣≣ TR | ULUSAL | …“, „═══ SPORT ═══“): keine abspielbaren Sender.
+/// Erkennung: mindestens drei Zierzeichen (Symbole/Striche/Satzzeichen, kein Emoji, kein Punkt) in Folge am Anfang oder Ende des Namens.
 enum ChannelNoise {
-    private static let decoration = try! NSRegularExpression(pattern: #"^([#*=_~+|•\-])\1{2,}|([#*=_~+|•\-])\2{2,}$"#)
+    private static func isDecoration(_ scalar: Unicode.Scalar) -> Bool {
+        if scalar == "." || scalar.properties.isEmojiPresentation { return false }
+        switch scalar.properties.generalCategory {
+        case .mathSymbol, .otherSymbol, .modifierSymbol, .dashPunctuation, .connectorPunctuation, .otherPunctuation: return true
+        default: return false
+        }
+    }
 
     static func isSeparator(_ name: String) -> Bool {
-        let text = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count >= 3 else { return false }
-        return decoration.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        let scalars = Array(name.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars)
+        guard scalars.count >= 3 else { return false }
+        return scalars.prefix(3).allSatisfy(isDecoration) || scalars.suffix(3).allSatisfy(isDecoration)
     }
 }
 

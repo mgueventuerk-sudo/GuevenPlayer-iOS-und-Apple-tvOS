@@ -32,13 +32,13 @@ final class GroupNamesTests: XCTestCase {
 
 final class ChannelNoiseTests: XCTestCase {
     func testSeparatorLinesAreDetected() {
-        for name in ["##### ULUSAL #####", "=== SPORT ===", "*** HD ***", "----------", "  ##### ULUSAL #####  "] {
+        for name in ["##### ULUSAL #####", "=== SPORT ===", "*** HD ***", "----------", "  ##### ULUSAL #####  ", "≣≣≣≣ TR | ULUSAL | ...", "≣≣≣≣ TR | KANALLAR", "═══ SPORT ═══", "▬▬▬ X"] {
             XCTAssertTrue(ChannelNoise.isSeparator(name), name)
         }
     }
 
     func testRealChannelsAreKept() {
-        for name in ["TRT 1", "A&E", "Sky Sport 1", "TR| TRT 1", "24/7 Kanal", "Das Erste -", "#1 Hits", "ATV HD"] {
+        for name in ["TRT 1", "A&E", "Sky Sport 1", "TR| TRT 1", "24/7 Kanal", "Das Erste -", "#1 Hits", "ATV HD", "★ Sport", "🔴🔴🔴 LIVE", "...TV", "TR | ULUSAL"] {
             XCTAssertFalse(ChannelNoise.isSeparator(name), name)
         }
     }
