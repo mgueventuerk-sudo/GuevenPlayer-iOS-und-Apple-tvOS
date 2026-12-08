@@ -87,7 +87,8 @@ struct SearchView: View {
             debouncedQuery = query
         }
         .task(id: debouncedQuery) {
-            hits = store.search(debouncedQuery)
+            let result = await store.searchAsync(debouncedQuery)
+            if !Task.isCancelled { hits = result }
         }
         .navigationTitle("Suche")
         .tvHideNavigationBar()
@@ -313,7 +314,7 @@ struct SportEventRow: View {
     var body: some View {
         Button { player.playLive(row.channel, store: store) } label: {
             HStack(spacing: PlatformLayout.isTV ? 24 : 14) {
-                Image(systemName: "trophy").font(.title3).foregroundStyle(Brand.yellow).frame(width: PlatformLayout.isTV ? 48 : 30)
+                Image(systemName: "trophy").font(.title3).foregroundStyle(Brand.aurora).frame(width: PlatformLayout.isTV ? 48 : 30)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.event.title).font(.headline).lineLimit(2)
                     detail.font(.subheadline).lineLimit(2)
@@ -322,7 +323,7 @@ struct SportEventRow: View {
                 if live {
                     Label("LIVE", systemImage: "circle.fill").labelStyle(SportLiveLabel())
                 } else {
-                    Text(row.event.start, style: .relative).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.yellow)
+                    Text(row.event.start, style: .relative).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.aurora)
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 14)

@@ -8,6 +8,13 @@ enum TV {
         static let cardScale: CGFloat = 1.04
         /// Listenzeilen.
         static let rowScale: CGFloat = 1.02
+        /// Kapseln/Pillen (Tab-Leiste, Chips, Glas-Schaltflächen).
+        static let pillScale: CGFloat = 1.07
+    }
+
+    enum Layout {
+        /// Breite der Kategorie-Seitenleiste in Filme, Serien und Einstellungen (Live hat eine eigene, breitere Spalte).
+        static let sidebarWidth: CGFloat = 448
     }
 }
 

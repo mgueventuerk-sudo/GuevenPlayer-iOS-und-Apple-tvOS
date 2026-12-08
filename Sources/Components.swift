@@ -68,7 +68,19 @@ struct AccentPalette {
         LinearGradient(colors: [primary, secondary], startPoint: .leading, endPoint: .trailing)
     }
 
-    static let brand = AccentPalette(primary: Brand.yellow, secondary: Brand.violetSoft)
+    static let brand = AccentPalette(primary: Brand.aurora, secondary: Brand.violetSoft)
+
+    /// Einzige Zuordnung Akzentwahl → Farben (Tint und Verlauf kommen beide hieraus).
+    static func palette(for choice: AccentChoice) -> AccentPalette {
+        switch choice {
+        case .brand: .brand
+        case .blue: AccentPalette(primary: Color(red: 0.18, green: 0.48, blue: 1.0), secondary: Color(red: 0.04, green: 0.78, blue: 0.95))
+        case .violet: AccentPalette(primary: Color(red: 0.55, green: 0.36, blue: 0.96), secondary: Color(red: 0.85, green: 0.35, blue: 0.95))
+        case .teal: AccentPalette(primary: Color(red: 0.08, green: 0.72, blue: 0.65), secondary: Color(red: 0.05, green: 0.48, blue: 0.72))
+        case .orange: AccentPalette(primary: Color(red: 1.0, green: 0.48, blue: 0.1), secondary: Color(red: 0.92, green: 0.16, blue: 0.12))
+        case .rose: AccentPalette(primary: Color(red: 0.96, green: 0.26, blue: 0.49), secondary: Color(red: 0.72, green: 0.16, blue: 0.38))
+        }
+    }
 }
 
 struct AccentPaletteKey: EnvironmentKey {
@@ -245,7 +257,7 @@ enum Studio {
 }
 
 enum Brand {
-    static let yellow = Color(red: 0.50, green: 0.89, blue: 0.97)   // Aurora-Cyan (Name aus Altbestand; Akzent, dunkle Schrift darauf)
+    static let aurora = Color(red: 0.50, green: 0.89, blue: 0.97)   // Aurora-Cyan: Marken-Akzent, dunkle Schrift darauf
     /// Helles Violett: mit dunkler Schrift ≥ 7 : 1; Verlauf Cyan → Violett für gewählte Chips.
     static let violetSoft = Color(red: 0.68, green: 0.60, blue: 0.99)
     static let violet = Color(red: 0.545, green: 0.361, blue: 0.965)   // #8B5CF6
@@ -467,11 +479,11 @@ struct BadgeRow: View {
     /// Studio: Qualität farbcodiert (4K Akzent, FHD grün, HD blau, SD grau), immer gut lesbar.
     private func colors(for badge: String) -> (Color, Color) {
         switch badge.uppercased() {
-        case "4K", "UHD": return (Brand.yellow, Color(red: 0.07, green: 0.07, blue: 0.07))
+        case "4K", "UHD": return (Brand.aurora, Color(red: 0.07, green: 0.07, blue: 0.07))
         case "FHD": return (Color(red: 0.22, green: 0.83, blue: 0.62), Color(red: 0.016, green: 0.157, blue: 0.114))
         case "HD": return (Color(red: 0.24, green: 0.48, blue: 1.0), .white)
         case "SD": return (Color(red: 0.35, green: 0.38, blue: 0.47), .white)
-        default: return (Brand.yellow, Color(red: 0.07, green: 0.07, blue: 0.07))
+        default: return (Brand.aurora, Color(red: 0.07, green: 0.07, blue: 0.07))
         }
     }
 
@@ -794,7 +806,7 @@ struct GlassPillButtonStyle: ButtonStyle {
             .modifier(PillSurface(solid: solid, flat: flat, selected: selected))
             .overlay(Capsule().strokeBorder(GlassStyle.stroke, lineWidth: solid ? 0 : 1))
             .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: isFocused ? 18 : 0, y: 8)
-            .scaleEffect((isFocused ? 1.07 : 1) * (configuration.isPressed ? 0.97 : 1))
+            .scaleEffect((isFocused ? TV.Focus.pillScale : 1) * (configuration.isPressed ? 0.97 : 1))
             .animation(.spring(response: 0.32, dampingFraction: 0.72), value: isFocused)
             .task(id: isFocused) {
                 guard isFocused, let onFocus else { return }

@@ -71,27 +71,9 @@ struct GuevenPlayerApp: App {
         )
     }
 
-    private var accentColor: Color {
-        switch store.settings.accent {
-        case .brand: Brand.yellow
-        case .blue: Color(red: 0.18, green: 0.48, blue: 1.0)
-        case .violet: Color(red: 0.55, green: 0.36, blue: 0.96)
-        case .teal: Color(red: 0.08, green: 0.72, blue: 0.65)
-        case .orange: Color(red: 1.0, green: 0.48, blue: 0.1)
-        case .rose: Color(red: 0.96, green: 0.26, blue: 0.49)
-        }
-    }
+    private var accentColor: Color { accentPalette.primary }
 
-    private var accentPalette: AccentPalette {
-        switch store.settings.accent {
-        case .brand: AccentPalette.brand
-        case .blue: AccentPalette(primary: Color(red: 0.18, green: 0.48, blue: 1.0), secondary: Color(red: 0.04, green: 0.78, blue: 0.95))
-        case .violet: AccentPalette(primary: Color(red: 0.55, green: 0.36, blue: 0.96), secondary: Color(red: 0.85, green: 0.35, blue: 0.95))
-        case .teal: AccentPalette(primary: Color(red: 0.08, green: 0.72, blue: 0.65), secondary: Color(red: 0.05, green: 0.48, blue: 0.72))
-        case .orange: AccentPalette(primary: Color(red: 1.0, green: 0.48, blue: 0.1), secondary: Color(red: 0.92, green: 0.16, blue: 0.12))
-        case .rose: AccentPalette(primary: Color(red: 0.96, green: 0.26, blue: 0.49), secondary: Color(red: 0.72, green: 0.16, blue: 0.38))
-        }
-    }
+    private var accentPalette: AccentPalette { AccentPalette.palette(for: store.settings.accent) }
 
     private var preferredScheme: ColorScheme? {
         switch store.settings.themeMode {
@@ -169,7 +151,7 @@ struct RootView: View {
                 VStack(spacing: 22) {
                     Image(systemName: "play.tv.fill")
                         .font(.system(size: 64, weight: .semibold))
-                        .foregroundStyle(Brand.yellow)
+                        .foregroundStyle(Brand.aurora)
                     Text("GuevenPlayer")
                         .font(.title.weight(.bold))
                     HStack(spacing: 12) {

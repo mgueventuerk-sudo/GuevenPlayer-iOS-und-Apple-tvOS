@@ -1906,38 +1906,34 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func cachedNormalized(_ value: String) -> String {
-        if let cached = normalizedTextCache[value] { return cached }
-        let normalized = value.normalizedSearchText
-        if normalizedTextCache.count > 120_000 { normalizedTextCache.removeAll(keepingCapacity: true) }
-        normalizedTextCache[value] = normalized
-        return normalized
+    func search(_ query: String) -> [SearchHit] {
+        let result = SearchEngine.run(query: query, channels: visibleChannels, movies: visibleMovies, series: visibleSeries,
+                                      names: accountNames(), cache: normalizedTextCache)
+        mergeNormalized(result.added)
+        return result.hits
     }
 
-    func search(_ query: String) -> [SearchHit] {
-        let tokens = SearchMatch.tokens(query)
-        guard tokens.joined().count >= 2 else { return [] }
-        let limit = 100
-        func top<T>(_ rows: [T], _ haystacks: (T) -> [String]) -> [T] {
-            var scored: [(score: Int, index: Int, row: T)] = []
-            for (index, row) in rows.enumerated() {
-                if let best = haystacks(row).compactMap({ SearchMatch.score(tokens, in: $0) }).min() { scored.append((best, index, row)) }
-            }
-            scored.sort { $0.score != $1.score ? $0.score < $1.score : $0.index < $1.index }
-            return scored.prefix(limit).map(\.row)
+    /// Wie `search`, aber abseits des Main-Threads (große Mediatheken blockierten sonst den Fokus beim Tippen).
+    func searchAsync(_ query: String) async -> [SearchHit] {
+        let channels = visibleChannels, movies = visibleMovies, series = visibleSeries
+        let names = accountNames(), cache = normalizedTextCache
+        let task = Task.detached(priority: .userInitiated) {
+            SearchEngine.run(query: query, channels: channels, movies: movies, series: series, names: names, cache: cache)
         }
-        var hits: [SearchHit] = []
-        hits.reserveCapacity(300)
-        for channel in top(visibleChannels, { [cachedNormalized($0.name), cachedNormalized($0.rawName)] }) {
-            hits.append(SearchHit(id: channel.id, type: .live, title: channel.name, imageURL: channel.logoURL, subtitle: accountName(channel.accountID), badges: channel.qualityBadges, rating: nil, accountID: channel.accountID, source: accountName(channel.accountID)))
-        }
-        for movie in top(visibleMovies, { [cachedNormalized($0.name), cachedNormalized($0.rawName)] }) {
-            hits.append(SearchHit(id: movie.id, type: .movie, title: movie.name, imageURL: movie.posterURL, subtitle: [movie.year, accountName(movie.accountID)].compactMap { $0 }.joined(separator: " · "), badges: movie.badges, rating: movie.rating, accountID: movie.accountID, source: accountName(movie.accountID)))
-        }
-        for show in top(visibleSeries, { [cachedNormalized($0.name), cachedNormalized($0.rawName)] }) {
-            hits.append(SearchHit(id: show.id, type: .series, title: show.name, imageURL: show.posterURL, subtitle: [show.year, accountName(show.accountID)].compactMap { $0 }.joined(separator: " · "), badges: show.badges, rating: show.rating, accountID: show.accountID, source: accountName(show.accountID)))
-        }
-        return hits
+        let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        guard !Task.isCancelled else { return [] }
+        mergeNormalized(result.added)
+        return result.hits
+    }
+
+    private func accountNames() -> [UUID: String] {
+        Dictionary(accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func mergeNormalized(_ added: [String: String]) {
+        guard !added.isEmpty else { return }
+        if normalizedTextCache.count + added.count > 120_000 { normalizedTextCache.removeAll(keepingCapacity: true) }
+        normalizedTextCache.merge(added) { _, new in new }
     }
 
     func rememberSearch(_ query: String) {

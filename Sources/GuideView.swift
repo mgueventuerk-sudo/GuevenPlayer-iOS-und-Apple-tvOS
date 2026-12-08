@@ -202,7 +202,7 @@ struct GuideView: View {
                 }
                 TimelineView(.everyMinute) { context in
                     if windowStart <= context.date, context.date < windowEnd {
-                        Rectangle().fill(Brand.yellow).frame(width: 3, height: rowHeight)
+                        Rectangle().fill(Brand.aurora).frame(width: 3, height: rowHeight)
                             .offset(x: xOffset(context.date))
                     }
                 }

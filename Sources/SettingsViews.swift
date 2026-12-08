@@ -168,7 +168,7 @@ struct SettingsView: View {
             }
             Spacer()
         }
-        .frame(width: 460)
+        .frame(width: TV.Layout.sidebarWidth)
         .tvFocusSection()
     }
 

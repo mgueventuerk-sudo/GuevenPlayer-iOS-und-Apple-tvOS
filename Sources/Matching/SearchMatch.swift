@@ -35,3 +35,48 @@ enum SearchMatch {
         return scored.map(\.row)
     }
 }
+
+
+/// Reine Suche über Schnappschüsse der Listen: läuft ohne Store-Zugriff und damit auch abseits des Main-Threads.
+enum SearchEngine {
+    struct Output: Sendable {
+        var hits: [SearchHit]
+        var added: [String: String]   // neu normalisierte Namen für den Cache des Stores
+    }
+
+    static func run(query: String, channels: [Channel], movies: [Movie], series: [Series],
+                    names: [UUID: String], cache: [String: String]) -> Output {
+        let tokens = SearchMatch.tokens(query)
+        guard tokens.joined().count >= 2 else { return Output(hits: [], added: [:]) }
+        let limit = 100
+        var added: [String: String] = [:]
+        func normalized(_ value: String) -> String {
+            if let hit = cache[value] ?? added[value] { return hit }
+            let result = value.normalizedSearchText
+            added[value] = result
+            return result
+        }
+        func top<T>(_ rows: [T], _ name: (T) -> String, _ raw: (T) -> String) -> [T] {
+            var scored: [(score: Int, index: Int, row: T)] = []
+            for (index, row) in rows.enumerated() {
+                if Task.isCancelled { break }
+                let haystacks = [normalized(name(row)), normalized(raw(row))]
+                if let best = haystacks.compactMap({ SearchMatch.score(tokens, in: $0) }).min() { scored.append((best, index, row)) }
+            }
+            scored.sort { $0.score != $1.score ? $0.score < $1.score : $0.index < $1.index }
+            return scored.prefix(limit).map(\.row)
+        }
+        var hits: [SearchHit] = []
+        hits.reserveCapacity(300)
+        for channel in top(channels, { $0.name }, { $0.rawName }) {
+            hits.append(SearchHit(id: channel.id, type: .live, title: channel.name, imageURL: channel.logoURL, subtitle: names[channel.accountID], badges: channel.qualityBadges, rating: nil, accountID: channel.accountID, source: names[channel.accountID]))
+        }
+        for movie in top(movies, { $0.name }, { $0.rawName }) {
+            hits.append(SearchHit(id: movie.id, type: .movie, title: movie.name, imageURL: movie.posterURL, subtitle: [movie.year, names[movie.accountID]].compactMap { $0 }.joined(separator: " · "), badges: movie.badges, rating: movie.rating, accountID: movie.accountID, source: names[movie.accountID]))
+        }
+        for show in top(series, { $0.name }, { $0.rawName }) {
+            hits.append(SearchHit(id: show.id, type: .series, title: show.name, imageURL: show.posterURL, subtitle: [show.year, names[show.accountID]].compactMap { $0 }.joined(separator: " · "), badges: show.badges, rating: show.rating, accountID: show.accountID, source: names[show.accountID]))
+        }
+        return Output(hits: hits, added: added)
+    }
+}

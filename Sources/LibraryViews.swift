@@ -49,7 +49,7 @@ struct MoviesView: View {
                     #if os(tvOS)
                     HStack(alignment: .top, spacing: PlatformLayout.columnGap) {
                         TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
-                            .frame(width: 448)
+                            .frame(width: TV.Layout.sidebarWidth)
                             .padding(.leading, -8)
                         movieGrid
                     }
@@ -129,6 +129,8 @@ struct MoviesView: View {
         .onChange(of: selectedMovie) { _, new in
             guard new == nil, let id = lastOpenedID else { return }
             refreshContinue()
+            // Ziel muss im geladenen Ausschnitt liegen, sonst gibt es nichts zu fokussieren.
+            if let idx = filtered.firstIndex(where: { $0.id == id }) { visibleLimit = max(visibleLimit, idx + 60) }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 200_000_000)
                 focusedID = id
@@ -279,6 +281,8 @@ struct TVLibrarySidebar: View {
     @Binding var favoritesOnly: Bool
     /// Einträge je Kategorie (leer = keine Zähler).
     var counts: [String: Int] = [:]
+    /// Fokus-Gruppe wie in Live: Rückkehr aus dem Raster landet auf der gewählten Kategorie, nicht auf einer Nachbarzeile.
+    @Namespace private var sidebarScope
 
     var body: some View {
         // „Alle“ und „Favoriten“ stehen fest über der Liste: so bleiben sie auch tief in langen Kategorielisten erreichbar.
@@ -289,11 +293,13 @@ struct TVLibrarySidebar: View {
                     favoritesOnly = false
                 } label: { Label("Alle", systemImage: "square.grid.2x2") }
                 .buttonStyle(TVRowButtonStyle(selected: selectedID == nil && !favoritesOnly, onFocus: { selectedID = nil; favoritesOnly = false }))
+                .prefersDefaultFocus(selectedID == nil && !favoritesOnly, in: sidebarScope)
                 Button {
                     favoritesOnly = true
                     selectedID = nil
                 } label: { Label("Favoriten", systemImage: "heart.fill") }
                 .buttonStyle(TVRowButtonStyle(selected: favoritesOnly, onFocus: { favoritesOnly = true; selectedID = nil }))
+                .prefersDefaultFocus(favoritesOnly, in: sidebarScope)
             }
             .font(.body.weight(.semibold))
             .padding(.horizontal, 8).padding(.top, 8)
@@ -320,12 +326,15 @@ struct TVLibrarySidebar: View {
                         .frame(minHeight: 46)
                     }
                     .buttonStyle(TVRowButtonStyle(selected: selectedID == category.id, onFocus: category.locked ? nil : { selectedID = category.id; favoritesOnly = false }))
+                    .prefersDefaultFocus(selectedID == category.id, in: sidebarScope)
                 }
             }
             .padding(8)
             .font(.body.weight(.semibold))
             }
         }
+        .focusScope(sidebarScope)
+        .tvFocusSection()
     }
 }
 #endif
@@ -635,7 +644,7 @@ struct SeriesView: View {
                 #if os(tvOS)
                 HStack(alignment: .top, spacing: PlatformLayout.columnGap) {
                     TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
-                        .frame(width: 448)
+                        .frame(width: TV.Layout.sidebarWidth)
                         .padding(.leading, -8)
                     seriesGrid
                 }
@@ -714,6 +723,8 @@ struct SeriesView: View {
         .onChange(of: selectedSeries) { _, new in
             guard new == nil, let id = lastOpenedID else { return }
             refreshContinue()
+            // Ziel muss im geladenen Ausschnitt liegen, sonst gibt es nichts zu fokussieren.
+            if let idx = filtered.firstIndex(where: { $0.id == id }) { visibleLimit = max(visibleLimit, idx + 60) }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 200_000_000)
                 focusedID = id

@@ -958,6 +958,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .tracks(let audio, let subs):
             audioTracks = audio
             subtitleTracks = subs
+            restoreExternalTrackSelection()
         }
     }
 
@@ -1069,10 +1070,26 @@ final class PlaybackManager: NSObject, ObservableObject {
         return ids.sorted { (index($0), $0) < (index($1), $1) }
     }
 
+    /// Zusatz-Engine: gemerkte Spur wiederherstellen. Eigene Schlüssel („|ext-…“), weil die Spur-IDs der Engine
+    /// (Indizes) nicht zu den AVPlayer-IDs („0|de|Deutsch“) passen.
+    private func restoreExternalTrackSelection() {
+        guard vlcEngine != nil, let key = currentItem?.contentKey, let saved = store?.settings.trackSelections else { return }
+        if selectedAudioTrackID == nil, let id = saved[key + "|ext-audio"], audioTracks.contains(where: { $0.id == id }) {
+            selectAudioTrack(id: id, persist: false)
+        }
+        if selectedSubtitleTrackID == nil, let id = saved[key + "|ext-subtitle"], !id.isEmpty, subtitleTracks.contains(where: { $0.id == id }) {
+            selectSubtitleTrack(id: id, persist: false)
+        }
+    }
+
     func selectAudioTrack(id: String, persist: Bool = true) {
         if let vlcEngine {
             vlcEngine.selectAudio(id: id)
             selectedAudioTrackID = id
+            if persist, let key = currentItem?.contentKey {
+                store?.settings.trackSelections[key + "|ext-audio"] = id
+                store?.save([.settings])
+            }
             return
         }
         guard let group = audioGroup, let option = audioOptions[id] else { return }
@@ -1088,6 +1105,10 @@ final class PlaybackManager: NSObject, ObservableObject {
         if let vlcEngine {
             vlcEngine.selectSubtitle(id: id)
             selectedSubtitleTrackID = id
+            if persist, let key = currentItem?.contentKey {
+                store?.settings.trackSelections[key + "|ext-subtitle"] = id ?? ""
+                store?.save([.settings])
+            }
             return
         }
         guard let group = subtitleGroup else { return }

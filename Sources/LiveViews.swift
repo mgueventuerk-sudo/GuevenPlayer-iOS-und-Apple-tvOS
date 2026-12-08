@@ -31,6 +31,8 @@ struct LiveView: View {
     @State private var filteredChannelsState: [Channel] = []
     @State private var filtersReady = false
     @State private var playerReturnToken = 0
+    /// Minutentakt + EPG-Stand: die Senderzeilen zeichnen „Jetzt läuft“ neu, obwohl die Liste ansonsten per `==` eingefroren ist.
+    @State private var epgTick = 0
     @State private var filterTask: Task<Void, Never>?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -159,6 +161,7 @@ struct LiveView: View {
                 } else {
                     TVChannelListView(channels: displayedChannels, total: filteredChannels.count, visibleLimit: $visibleLimit, store: store,
                                       restoreToken: playerReturnToken,
+                                      epgToken: store.epgPrograms.count &+ epgTick,
                                       onFocus: { schedulePreview(channelID: $0) },
                                       play: { play($0) },
                                       menu: { channelMenu($0) })
@@ -176,6 +179,12 @@ struct LiveView: View {
         .padding(.leading, PlatformLayout.screenPadding)
         .padding(.trailing, PlatformLayout.screenPadding)
         .padding(.top, 12)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                if !Task.isCancelled { epgTick &+= 1 }
+            }
+        }
         .onDisappear {
             previewTask?.cancel()
             if player.isPreviewing { player.stop() }
@@ -302,6 +311,8 @@ struct LiveView: View {
         let store: AppStore
         /// Zählt Rückkehr aus dem Vollbild-Player; setzt den Fokus auf den zuletzt gewählten Sender zurück.
         let restoreToken: Int
+        /// Ändert sich mit EPG-Daten und Minutentakt; hält „Jetzt läuft“ in den Zeilen aktuell.
+        let epgToken: Int
         let onFocus: (String) -> Void
         let play: (Channel) -> Void
         let menu: (Channel) -> MenuContent
@@ -311,7 +322,7 @@ struct LiveView: View {
         @State private var memory = FocusMemory()
 
         nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.total == rhs.total && lhs.restoreToken == rhs.restoreToken && lhs.channels.count == rhs.channels.count
+            lhs.total == rhs.total && lhs.restoreToken == rhs.restoreToken && lhs.epgToken == rhs.epgToken && lhs.channels.count == rhs.channels.count
                 && zip(lhs.channels, rhs.channels).allSatisfy { $0.id == $1.id && $0.favorite == $1.favorite && $0.logoURL == $1.logoURL }
         }
 
@@ -475,7 +486,7 @@ struct LiveView: View {
                 if let current {
                     Text("\(current.start.formatted(date: .omitted, time: .shortened)) – \(current.end.formatted(date: .omitted, time: .shortened))")
                         .font(.callout.weight(.bold).monospacedDigit())
-                        .foregroundStyle(Brand.yellow)
+                        .foregroundStyle(Brand.aurora)
                     Text(current.title).font(.title3.weight(.semibold)).lineLimit(2)
                     ProgressBar(fraction: nowDate.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1))
                         .frame(height: 5)
@@ -486,7 +497,7 @@ struct LiveView: View {
                     Text(epgGapText(loadFailed: false, short: true)).font(.callout).foregroundStyle(.white.opacity(0.85))
                 }
                 if !upcoming.isEmpty {
-                    Text("Danach").font(.callout.weight(.bold)).foregroundStyle(Brand.yellow).padding(.top, 4)
+                    Text("Danach").font(.callout.weight(.bold)).foregroundStyle(Brand.aurora).padding(.top, 4)
                     ForEach(upcoming) { program in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(program.start.formatted(date: .omitted, time: .shortened))
