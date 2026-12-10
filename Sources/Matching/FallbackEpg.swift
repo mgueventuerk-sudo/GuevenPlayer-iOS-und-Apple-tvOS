@@ -2,7 +2,8 @@ import Foundation
 
 /// Öffentliche XMLTV-Ersatzquelle für Sender ohne Programm (Android: FallbackEpgGate / EpgImporter.importFallback).
 enum FallbackEpg {
-    static let threshold = 0.6
+    /// Ersatzquelle, solange weniger als 95 % der Sender Programm haben (Android: 60 %); das 24-h-Gate begrenzt die Downloads.
+    static let threshold = 0.95
     static let base = "https://epgshare01.online/epgshare01"
     static let minInterval: TimeInterval = 24 * 3600
     static let noMatchPause: TimeInterval = 7 * 24 * 3600

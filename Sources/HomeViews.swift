@@ -148,7 +148,7 @@ struct HomeView: View {
                         ChannelCard(channel: pick.channel) { playChannel(pick.channel) }
                         Text(pick.title).font(.tvSmall).lineLimit(2).foregroundStyle(Color.dimText)
                     }
-                    .frame(maxWidth: 260, alignment: .leading)
+                    .frame(width: PlatformLayout.channelCardWidth, alignment: .leading)
                 }
             }
             .padding(.horizontal, PlatformLayout.screenPadding)

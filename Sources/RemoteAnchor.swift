@@ -1,8 +1,9 @@
+/// Taste der Fernbedienung; plattformunabhängig, damit PlayerView auch im iOS-Ziel kompiliert.
+enum RemoteKey { case select, left, right, up, down }
+
 #if os(tvOS)
 import SwiftUI
 import UIKit
-
-enum RemoteKey { case select, left, right, up, down }
 
 /// Fokussierbare UIKit-Fläche für den Vollbild-Livestream: empfängt OK und Pfeile direkt als UIPress,
 /// unabhängig vom SwiftUI-Fokuszustand. Solange `active` gilt, holt ein Wächter den Fokus zurück, falls er verloren ging.

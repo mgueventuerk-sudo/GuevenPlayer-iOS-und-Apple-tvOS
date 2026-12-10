@@ -821,7 +821,7 @@ struct CategoryManagementView: View {
                     }
                     .detailSecondaryButton()
                 }
-                .focusSection()
+                .tvFocusSection()
                 let list = rows
                 ForEach(Array(list.enumerated()), id: \.element.id) { position, category in
                     row(category, isFirst: position == 0 || list[position - 1].pinned != category.pinned,
@@ -871,7 +871,7 @@ struct CategoryManagementView: View {
         }
         .padding(18)
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
-        .focusSection()
+        .tvFocusSection()
     }
 
     private func toggle(_ category: MediaCategory, _ keyPath: WritableKeyPath<MediaCategory, Bool>) {
