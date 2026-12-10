@@ -733,6 +733,14 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
     private var currentDescription = ""
     private var inTitle = false
     private var inDescription = false
+    /// Anzeigenamen je XMLTV-Sender (id → alle `<display-name>`), Grundlage der Namenszuordnung nach dem Import.
+    private(set) var displayNames: [String: [String]] = [:]
+    /// Normalisierte Namen/IDs der eigenen Sender: XMLTV-Sender mit passendem Namen oder bereinigter ID werden übernommen (wie Android `Wanted.accepts`).
+    fileprivate var wantedNames: Set<String>?
+    fileprivate var acceptedIDs = Set<String>()
+    private var currentNames: [String] = []
+    private var currentNameBuffer = ""
+    private var inDisplayName = false
 
     private var maxPrograms = 250_000
     /// Nur Programme dieser Sender (Schlüssel roh oder normalisiert) und innerhalb des Zeitfensters behalten:
@@ -747,9 +755,12 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
         parse(stream: InputStream(data: data), maxPrograms: maxPrograms)
     }
 
-    func parse(stream: InputStream, maxPrograms: Int = 250_000, wantedChannels: Set<String>? = nil, window: ClosedRange<Date>? = nil) -> (programs: [EpgProgram], channels: [String: String]) {
+    func parse(stream: InputStream, maxPrograms: Int = 250_000, wantedChannels: Set<String>? = nil, wantedNames: Set<String>? = nil, window: ClosedRange<Date>? = nil) -> (programs: [EpgProgram], channels: [String: String]) {
         self.maxPrograms = maxPrograms
         self.wantedChannels = wantedChannels
+        self.wantedNames = wantedNames
+        displayNames.removeAll()
+        acceptedIDs.removeAll()
         windowStart = window?.lowerBound
         windowEnd = window?.upperBound
         wantedCache.removeAll()
@@ -766,8 +777,11 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
         switch elementName {
         case "channel":
             currentChannelID = attributeDict["id"]
+            currentNames = []
         case "display-name":
             inTitle = false
+            inDisplayName = true
+            currentNameBuffer = ""
         case "programme":
             currentProgramChannel = attributeDict["channel"]
             currentStartRaw = attributeDict["start"]
@@ -786,6 +800,7 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundCharacters string: String) {
         if currentElement == "display-name", let id = currentChannelID {
             channelMap[id, default: ""] += string
+            if inDisplayName { currentNameBuffer += string }
         } else if inTitle {
             currentTitle += string
         } else if inDescription {
@@ -795,7 +810,19 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
         switch elementName {
-        case "channel": currentChannelID = nil
+        case "display-name":
+            inDisplayName = false
+            let name = currentNameBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty { currentNames.append(name) }
+        case "channel":
+            if let id = currentChannelID, !currentNames.isEmpty {
+                displayNames[id] = currentNames
+                if let names = wantedNames,
+                   names.contains(NameNormalizer.normalizeEpgId(id)) || currentNames.contains(where: { names.contains(NameNormalizer.normalize($0)) }) {
+                    acceptedIDs.insert(id)
+                }
+            }
+            currentChannelID = nil
         case "title": inTitle = false
         case "desc": inDescription = false
         case "programme":
@@ -826,6 +853,7 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
 extension XMLTVParser {
     fileprivate func isWanted(_ channel: String) -> Bool {
         guard let wanted = wantedChannels else { return true }
+        if acceptedIDs.contains(channel) { return true }
         if let cached = wantedCache[channel] { return cached }
         let result = wanted.contains(channel) || wanted.contains(channel.normalizedMatchKey)
         wantedCache[channel] = result

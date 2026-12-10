@@ -1331,19 +1331,30 @@ final class AppStore: ObservableObject {
         // Nur Sender dieses Zugangs und nur ein Zeitfenster (−24 h … +3 Tage) behalten; das Filtern passiert abseits des Hauptthreads.
         let ownChannels = channels
         let window = Date().addingTimeInterval(-24 * 3600)...Date().addingTimeInterval(3 * 86_400)
-        let result = try await Task.detached(priority: .userInitiated) {
-            let wanted: Set<String>? = {
+        let result = try await Task.detached(priority: .userInitiated) { () throws -> (programs: [EpgProgram], displayNames: [String: [String]]) in
+            // Schlüssel (roh/normalisiert) plus bereinigte IDs und Namen: Sender ohne passende EPG-ID werden über den XMLTV-Anzeigenamen gefunden.
+            let (wanted, wantedNames): (Set<String>?, Set<String>?) = {
                 let relevant = ownChannels.filter { accountID == nil || $0.accountID == accountID }
-                var keys = Set<String>()
-                for c in relevant where !c.epgKey.isEmpty { keys.insert(c.epgKey); keys.insert(c.epgKey.normalizedMatchKey) }
-                return keys.isEmpty ? nil : keys
+                var keys = Set<String>(), names = Set<String>()
+                for c in relevant {
+                    if !c.epgKey.isEmpty {
+                        keys.insert(c.epgKey); keys.insert(c.epgKey.normalizedMatchKey)
+                        let id = NameNormalizer.normalizeEpgId(c.epgKey)
+                        if !id.isEmpty { names.insert(id) }
+                    }
+                    let name = NameNormalizer.normalize(c.name)
+                    if !name.isEmpty { names.insert(name) }
+                }
+                return (keys.isEmpty && names.isEmpty) ? (nil, nil) : (keys, names)
             }()
             let xmlURL = try GzipDecoder.decompressFileIfNeeded(localURL)
             defer {
                 if xmlURL != localURL { try? FileManager.default.removeItem(at: xmlURL) }
             }
             guard let stream = InputStream(url: xmlURL) else { throw AppError.decoding("EPG-Datei konnte nicht gelesen werden") }
-            return XMLTVParser().parse(stream: stream, wantedChannels: wanted, window: window)
+            let parser = XMLTVParser()
+            let feed = parser.parse(stream: stream, wantedChannels: wanted, wantedNames: wantedNames, window: window)
+            return (feed.programs, parser.displayNames)
         }.value
         let current = epgPrograms
         let parsed = result.programs
@@ -1370,15 +1381,45 @@ final class AppStore: ObservableObject {
         }.value
         epgPrograms = combined
         save([.epg])
-        if let accountID { await importFallbackEPG(accountID: accountID) }
+        if let accountID {
+            // Sender ohne passende EPG-ID über bereinigte ID/Anzeigename zuordnen (Android `matchRow`), danach erst der Ersatz-EPG.
+            let covered = Set(parsed.map(\.channelKey))
+            let rows = channels.filter { $0.accountID == accountID }.map { EpgNameMatcher.Row(id: $0.id, name: $0.name, epgKey: $0.epgKey) }
+            let names = result.displayNames
+            let matches = await Task.detached(priority: .userInitiated) { EpgNameMatcher.match(rows: rows, displayNames: names, keysWithPrograms: covered) }.value
+            applyEpgKeys(matches)
+            await importFallbackEPG(accountID: accountID)
+            // „Alle Zugänge“: die Programm-Fingerabdrücke wirken erst, wenn die Zusammenführung neu berechnet wird.
+            if settings.showAllAccounts, accounts.count > 1 { invalidateDerivedCaches() }
+        }
+    }
+
+    /// Übernimmt zugeordnete EPG-Schlüssel in die Senderliste (gilt bis zur nächsten Playlist-Aktualisierung, dann ordnet der nächste Import neu zu).
+    private func applyEpgKeys(_ keys: [String: String]) {
+        guard !keys.isEmpty else { return }
+        var updated = channels
+        var changed = 0
+        for index in updated.indices {
+            if let key = keys[updated[index].id], updated[index].epgKey != key { updated[index].epgKey = key; changed += 1 }
+        }
+        guard changed > 0 else { return }
+        channels = updated
+        AppLog.shared.log("EPG", "\(changed) Sender über ID/Namen dem Programm zugeordnet")
+        save([.channels])
     }
 
     /// Ersatzquelle: Sender ohne Programm (Abdeckung < 60 %) aus einer öffentlichen XMLTV-Liste füllen, gedrosselt.
     func importFallbackEPG(accountID: UUID) async {
-        let mine = channels.filter { $0.accountID == accountID && !$0.epgKey.isEmpty }
+        // Sender ohne EPG-ID bekommen einen Schlüssel aus dem bereinigten Namen, damit auch sie Ersatz-Programm erhalten.
+        func fallbackKey(_ c: Channel) -> String? {
+            if !c.epgKey.isEmpty { return c.epgKey }
+            let name = NameNormalizer.normalize(c.name)
+            return name.isEmpty ? nil : "fbn:" + name
+        }
+        let mine = channels.filter { $0.accountID == accountID && fallbackKey($0) != nil }
         guard !mine.isEmpty else { return }
         let have = Set(epgPrograms.lazy.filter { $0.accountID == accountID }.map(\.channelKey))
-        let unmatched = mine.filter { !have.contains($0.epgKey) }
+        let unmatched = mine.filter { !have.contains(fallbackKey($0) ?? "") }
         guard !unmatched.isEmpty, Double(mine.count - unmatched.count) / Double(mine.count) < FallbackEpg.threshold else { return }
         let signature = FallbackEpg.signature(unmatched.map(\.id))
         let gate = FallbackEpgGate()
@@ -1406,12 +1447,14 @@ final class AppStore: ObservableObject {
             let byKey = Dictionary(grouping: result.0, by: \.channelKey)
             var added: [EpgProgram] = []
             var count = 0
+            var assigned: [String: String] = [:]
             for channel in unmatched {
-                guard let key = result.1[channel.id], let rows = byKey[key] else { continue }
+                guard let key = result.1[channel.id], let rows = byKey[key], let target = fallbackKey(channel) else { continue }
                 count += 1
-                added += rows.map { var r = $0; r.accountID = accountID; r.channelKey = channel.epgKey; r.id = "fb:\(r.id):\(channel.epgKey)"; return r }
+                if channel.epgKey.isEmpty { assigned[channel.id] = target }
+                added += rows.map { var r = $0; r.accountID = accountID; r.channelKey = target; r.id = "fb:\(r.id):\(target)"; return r }
             }
-            if !added.isEmpty { epgPrograms.append(contentsOf: added); save([.epg]) }
+            if !added.isEmpty { epgPrograms.append(contentsOf: added); applyEpgKeys(assigned); save([.epg]) }
             matched = count
         } catch {
             AppLog.shared.error("EPG", "Ersatzquelle", error)

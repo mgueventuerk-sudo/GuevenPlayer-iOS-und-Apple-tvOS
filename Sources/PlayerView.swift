@@ -255,7 +255,7 @@ struct PlayerView: View {
         }
     }
 
-    private func handleMove(_ direction: MoveCommandDirection) {
+    private func handleMove(_ direction: RemoteKey) {
         guard manager.currentItem?.isLive == true else {
             switch direction {
             // Spulen ohne Leiste: jeder Tipp zählt sofort, der Fokus bleibt auf der Fläche (sonst wandert der nächste Tipp in die Leiste).
