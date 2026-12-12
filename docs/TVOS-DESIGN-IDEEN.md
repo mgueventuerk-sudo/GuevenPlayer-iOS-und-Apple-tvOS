@@ -2,6 +2,13 @@
 
 Stand 2026-12-12. Das sind Ideen nach Apples tvOS-HIG und noch keine Aufgaben. Die Punkte sind nicht auf einem echten Apple TV geprüft.
 
+## Umsetzungsstand (2026-12-12)
+- 1 erledigt: sechs unreferenzierte Icon-Ebenen-Bilder entfernt (Ursache von "unassigned children"). Top-Shelf-Erweiterung offen.
+- 8 teilweise: Now Playing (`MPNowPlayingInfoCenter`) eingebaut. Top-Shelf-Erweiterung, Siri-Suche, Profile offen.
+- 6 teilweise: Tab-Leiste meldet den gewählten Tab an VoiceOver.
+- 5, 3, 4, 7 im Code schon vorhanden (Glass über `glassSurface`, Fokus-Stile, `contextMenu`, `onExitCommand`). Die eigene Tab-Leiste bleibt bewusst, weil die System-Leiste "Mehr" abschnitt.
+- 2, 9 offen: ohne Gerät und Layout-Messung nicht sicher änderbar.
+
 ## Empfohlene Reihenfolge
 1. App-Icon (Ebenen) und Top Shelf. Die CI meldet "unassigned children" in `Assets.xcassets`.
 2. Layout-Befunde (Tab "Mehr" × "D", Randband bei langen Namen) und Safe-Area (60 pt oben/unten, 80 pt seitlich).

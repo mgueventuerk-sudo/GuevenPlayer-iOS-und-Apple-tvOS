@@ -411,6 +411,7 @@ struct TVTabBar: View {
                 }
                 .buttonStyle(GlassPillButtonStyle(prominent: selection == item, compact: true, flat: true, onFocus: { if selection == item { focusSwitchArmed = true } else if focusSwitchArmed { selection = item } }))
                 .prefersDefaultFocus(selection == item, in: focusScope)
+                .accessibilityAddTraits(selection == item ? .isSelected : [])
             }
         }
         .padding(8)

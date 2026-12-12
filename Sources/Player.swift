@@ -1,6 +1,7 @@
 import Foundation
 import AVKit
 import AVFoundation
+import MediaPlayer
 import SwiftUI
 import Combine
 import Network
@@ -389,6 +390,28 @@ final class PlaybackManager: NSObject, ObservableObject {
         if !bySupervisor, supervisorEnabled { supervisor?.onExternalRestart() }
         if adoptStandby(index: variant, item: reloaded) { return }
         start(reloaded)
+    }
+
+    // MARK: Now Playing (Kontrollzentrum, Siri-Remote, Bildschirmschoner-Anzeige)
+
+    private var lastNowPlayingUpdate = Date.distantPast
+
+    /// Meldet Titel, Position und Dauer an das System; höchstens alle 5 s, damit der Zeitbeobachter nicht belastet wird.
+    private func updateNowPlaying() {
+        let now = Date()
+        guard let item = currentItem, now.timeIntervalSince(lastNowPlayingUpdate) >= 5 else { return }
+        lastNowPlayingUpdate = now
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: item.title,
+            MPNowPlayingInfoPropertyIsLiveStream: item.isLive,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(playbackRate) : 0.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue
+        ]
+        if !item.isLive, duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     // MARK: Ersatzquelle auf Vorrat (Android StandbyPreloader)
@@ -986,7 +1009,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         case .time(let newPosition, let length):
             if pendingSeek == nil, abs(newPosition - position) >= 0.25 { position = newPosition }
             if length > 0 { duration = length }
-            if Date().timeIntervalSince(lastProgressSave) > 5, let current = currentItem, !current.isLive {
+            updateNowPlaying()
+        if Date().timeIntervalSince(lastProgressSave) > 5, let current = currentItem, !current.isLive {
                 lastProgressSave = Date()
                 store?.saveProgress(key: current.contentKey, position: position, duration: duration, watched: duration > 0 && position / max(duration, 1) > 0.95)
             }
@@ -1314,6 +1338,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         supervisorTicker = nil
         supervisor?.stop()
         releaseStandby()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         standbyFailed.removeAll()
         standbyRetryAt = .distantPast
         teardownEngineOnly()
