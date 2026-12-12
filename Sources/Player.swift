@@ -145,6 +145,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var failoverStartedAt = Date()
     private var failoverPlayedOnce = false
     private var failoverStallSince: Date?
+    private var failoverStableSince: Date?
     private var failoverRemember = true
     private let pathMonitor = NWPathMonitor()
     private var lastPathSignature = ""
@@ -323,6 +324,13 @@ final class PlaybackManager: NSObject, ObservableObject {
     private func failoverTick() {
         guard let item = currentItem, !item.fallbackStreamURLs.isEmpty, lastPathSatisfied, errorMessage == nil else { return }
         let now = Date()
+        if failoverPlayedOnce, isPlaying, !isBuffering, triedVariants.count > 1 {
+            let since = failoverStableSince ?? now
+            failoverStableSince = since
+            if now.timeIntervalSince(since) >= SourceFailover.stableResetSeconds { triedVariants = [variantIndex]; failoverStableSince = nil }
+        } else {
+            failoverStableSince = nil
+        }
         if !failoverPlayedOnce {
             // Frist zählt ab dem Start des laufenden Abspielwegs; die Umpackung braucht mindestens zwei Segmente (≥ 4 s).
             var repackaged = false
@@ -348,7 +356,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// Wechselt zur nächsten ungetesteten Quelle. false = keine weitere Quelle (normale Fehlerbehandlung folgt).
     @discardableResult
     private func failOver(reason: String, remember: Bool) -> Bool {
-        guard let item = currentItem, let next = warmIndex ?? SourceFailover.nextIndex(current: variantIndex, count: 1 + item.fallbackStreamURLs.count) else { return false }
+        guard let item = currentItem, let next = warmIndex ?? SourceFailover.nextUntried(current: variantIndex, count: 1 + item.fallbackStreamURLs.count, tried: triedVariants) else { return false }
         AppLog.shared.log("Player", "Quellenwechsel \(variantIndex + 1) → \(next + 1) (\(reason))")
         if !remember { failoverRemember = false }
         variantIndex = next
@@ -438,7 +446,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             // Nur ein anderer Zugang mit nachweislich freiem Platz (sonst droht „Zugang belegt“ für die laufende Quelle).
             guard let owner = AppStore.owningAccountID(of: variants[index]), owner != currentOwner,
                   let account = store.accounts.first(where: { $0.id == owner }),
-                  account.activeConnections == 0, (account.maxConnections ?? 0) > 0 else { continue }
+                  SourceFailover.hasFreeSlot(active: account.activeConnections, max: account.maxConnections) else { continue }
             startStandby(index: index, streamURL: variants[index], owner: owner)
             return
         }
@@ -792,6 +800,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         transportIndex = 0
         guard !transports.isEmpty else {
             let ext = source.url.pathExtension.uppercased()
+            if failOver(reason: "Format \(ext) nicht abspielbar", remember: true) { return }
             errorMessage = "Das Format \(ext) kann der Apple TV nicht abspielen (nur HLS, MP4, MOV). Bitte eine andere Quelle oder Variante wählen."
             return
         }
@@ -856,6 +865,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             AppLog.shared.log("Player", "Abspielweg-Wechsel → \(transports[transportIndex].label) (\(reason))")
             launch(item, headers: headers, generation: generation)
         } else {
+            // Erst die nächste Quelle probieren; der Dialog erscheint nur, wenn keine mehr übrig ist.
+            if lastPathSatisfied, failOver(reason: "kein Abspielweg (\(reason))", remember: true) { return }
             errorMessage = "Der Stream konnte auf keinem Weg gestartet werden (\(reason)). Bitte Verbindung, Zugangsdaten und Quelle prüfen."
             isBuffering = false
         }
@@ -1431,6 +1442,19 @@ enum SourceFailover {
     static func nextIndex(current: Int, count: Int) -> Int? {
         current + 1 < count ? current + 1 : nil
     }
+
+    /// Nächste noch nicht probierte Quelle: zuerst die folgenden, dann (mit Umbruch) die davor. nil = alle probiert.
+    static func nextUntried(current: Int, count: Int, tried: Set<Int>) -> Int? {
+        guard count > 1 else { return nil }
+        let order = Array((current + 1)..<count) + Array(0..<min(current, count))
+        return order.first { !tried.contains($0) }
+    }
+
+    /// Hat der Zugang einen freien Platz? Unbekannte Obergrenze gilt als eine Verbindung (eine Playlist = eine Leitung).
+    static func hasFreeSlot(active: Int?, max: Int?) -> Bool { (max ?? 1) > (active ?? 0) }
+
+    /// Nach so langer stabiler Wiedergabe gilt die Quellenliste wieder als unverbraucht (späterer Ausfall darf wieder wechseln).
+    static let stableResetSeconds: TimeInterval = 30
 }
 
 /// Schwache Referenz, damit der VLC-Callback die eigene Engine vergleichen kann, ohne sie zu halten.

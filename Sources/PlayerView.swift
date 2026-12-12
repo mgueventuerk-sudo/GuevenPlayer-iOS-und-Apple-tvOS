@@ -25,6 +25,7 @@ struct PlayerView: View {
     @State private var lastTransportInteraction = Date.distantPast
     @State private var zapBanner: ZapBannerInfo?
     @State private var zapTask: Task<Void, Never>?
+    @State private var showProblemDialog = false
     @State private var bannerHideTask: Task<Void, Never>?
     @FocusState private var transportFocus: PlayerControlFocus?
 
@@ -82,7 +83,7 @@ struct PlayerView: View {
                     .ignoresSafeArea()
                 if !controlsVisible && !showQuickZap && sidePanel == nil {
                     // Rückfall, falls der UIKit-Anker den Fokus nicht bekommt: OK blendet die Leiste ein, Pfeile laufen über onMoveCommand.
-                    Button { revealControls() } label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    Button { surfaceSelect() } label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity) }
                         .buttonStyle(PlayerSurfaceButtonStyle())
                         .focused($transportFocus, equals: .surface)
                         .ignoresSafeArea()
@@ -91,7 +92,7 @@ struct PlayerView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .allowsHitTesting(!controlsVisible)
-                    .onTapGesture { revealControls() }
+                    .onTapGesture { surfaceSelect() }
                 #endif
                 if seekHUDVisible, !controlsVisible, manager.currentItem?.isLive == false {
                     VStack {
@@ -148,6 +149,11 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
                     .transition(.opacity)
                     .zIndex(9)
+                }
+                if let message = manager.errorMessage, manager.currentItem?.isLive == true, !showProblemDialog {
+                    problemCard(message)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .zIndex(8)
                 }
                 if showQuickZap {
                     QuickZapPanel(manager: manager, isPresented: $showQuickZap) { channel in
@@ -216,8 +222,12 @@ struct PlayerView: View {
                 .environmentObject(store)
         }
         .onDisappear { hideTask?.cancel(); zapTask?.cancel(); bannerHideTask?.cancel(); seekHUDTask?.cancel() }
-        .alert("Wiedergabeproblem", isPresented: Binding(get: { manager.errorMessage != nil }, set: { if !$0 { manager.errorMessage = nil } })) {
-            Button("Schließen") { manager.errorMessage = nil }
+        .onChange(of: manager.errorMessage == nil) { _, cleared in if cleared { showProblemDialog = false } }
+        .animation(.easeInOut(duration: 0.25), value: manager.errorMessage == nil)
+        // Live: Fehler blockiert nicht (Hoch/Runter zappt weiter); der Dialog erscheint erst mit OK. Film/Serie: sofort.
+        .alert("Wiedergabeproblem", isPresented: Binding(get: { manager.errorMessage != nil && (manager.currentItem?.isLive != true || showProblemDialog) },
+                                                         set: { if !$0 { manager.errorMessage = nil; showProblemDialog = false } })) {
+            Button("Schließen") { manager.errorMessage = nil; showProblemDialog = false }
             Button("Erneut versuchen") {
                 if let item = manager.currentItem { manager.play(item) }
             }
@@ -239,6 +249,34 @@ struct PlayerView: View {
     }
 
 
+    /// OK auf der Bildfläche: bei einem Live-Fehler die Optionen, sonst die Bedienleiste.
+    private func surfaceSelect() {
+        if manager.currentItem?.isLive == true, manager.errorMessage != nil { showProblemDialog = true } else { revealControls() }
+    }
+
+    /// Nicht blockierende Fehlerkarte für Live-TV: Zappen bleibt möglich, OK öffnet die Optionen.
+    private func problemCard(_ message: String) -> some View {
+        VStack {
+            HStack(spacing: 16) {
+                Image(systemName: "exclamationmark.triangle.fill").font(controlHeadline).foregroundStyle(.yellow)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Sender nicht erreichbar").font(controlEpgTitleFont)
+                    Text(message.components(separatedBy: "\n").first ?? message)
+                        .font(controlBodyFont).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
+                    Text("OK: Optionen  ·  Hoch/Runter: anderer Sender").font(controlBodyFont).foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 36).padding(.vertical, 24)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 1))
+            .padding(.top, 60)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+
     /// UIKit-Press und SwiftUI-Move können dieselbe Taste doppelt melden; innerhalb von 150 ms zählt sie einmal.
     private func remoteKey(_ key: RemoteKey) {
         let now = Date()
@@ -247,7 +285,7 @@ struct PlayerView: View {
         lastRemoteAt = now
         guard !controlsVisible, !showQuickZap, sidePanel == nil else { return }
         switch key {
-        case .select: revealControls()
+        case .select: surfaceSelect()
         case .left: handleMove(.left)
         case .right: handleMove(.right)
         case .up: handleMove(.up)
@@ -282,7 +320,7 @@ struct PlayerView: View {
         zapTask?.cancel()
         let channel = target.channel
         zapTask = Task {
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 store.markChannelWatched(channel)
