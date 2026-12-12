@@ -497,6 +497,9 @@ final class PlaybackManager: NSObject, ObservableObject {
             let player = self.makeAVPlayer(item, url: url, headers: headers)
             player.isMuted = true
             if item.isLive { player.play() }   // Film/Serie: nur laden und puffern, Wechsel springt zur aktuellen Stelle
+            if !item.isLive, self.position > 1 {   // Film/Serie: schon an der laufenden Stelle puffern, damit der Wechsel nicht von vorn lädt
+                player.seek(to: CMTime(seconds: self.position, preferredTimescale: 600), toleranceBefore: .positiveInfinity, toleranceAfter: .positiveInfinity)
+            }
             var held = Standby(index: index, owner: owner, player: player, sessionID: sessionID)
             held.observer = player.currentItem?.observe(\.status, options: [.new]) { [weak self] playerItem, _ in
                 Task { @MainActor in self?.standbyStatusChanged(playerItem, index: index) }
