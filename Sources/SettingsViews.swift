@@ -823,6 +823,10 @@ struct CategoryManagementView: View {
                 }
                 .tvFocusSection()
                 let list = rows
+                if list.isEmpty {
+                    Text("Keine Gruppen für \(type.title) gefunden. Zugang unter „Zugänge“ aktualisieren, danach erscheinen sie hier.")
+                        .font(.tvSmall).foregroundStyle(.secondary).padding(.top, 24)
+                }
                 ForEach(Array(list.enumerated()), id: \.element.id) { position, category in
                     row(category, isFirst: position == 0 || list[position - 1].pinned != category.pinned,
                         isLast: position == list.count - 1 || list[position + 1].pinned != category.pinned)
@@ -832,14 +836,23 @@ struct CategoryManagementView: View {
         }
         .navigationTitle("Kategorien verwalten")
         .confirmationDialog("\(type.title): Reihenfolge, Favoriten und Ausblenden zurücksetzen?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Zurücksetzen", role: .destructive) { store.resetCategories(type: type, account: store.activeAccount?.id) }
+            Button("Zurücksetzen", role: .destructive) { store.resetCategories(type: type, account: managedAccountID) }
             Button("Abbrechen", role: .cancel) {}
         }
     }
 
+    /// Zugang, dessen Gruppen verwaltet werden: der aktive, sonst der erste mit Gruppen (sonst blieb die Seite leer,
+    /// wenn der aktive Zugang noch keine Gruppen geladen hatte).
+    private var managedAccountID: UUID? {
+        let active = store.activeAccount?.id
+        let withCategories = Set(store.categories.map(\.accountID))
+        if let active, withCategories.contains(active) { return active }
+        return store.accounts.first(where: { withCategories.contains($0.id) })?.id ?? active
+    }
+
     private var rows: [MediaCategory] {
-        // Wie Android: nur die Gruppen des aktiven Zugangs (sonst stehen dieselben Gruppen mehrerer Zugänge durcheinander).
-        let account = store.activeAccount?.id
+        // Wie Android: nur die Gruppen eines Zugangs (sonst stehen dieselben Gruppen mehrerer Zugänge durcheinander).
+        let account = managedAccountID
         return MediaCategory.displaySorted(store.categories.filter { $0.type == type && (account == nil || $0.accountID == account) })
     }
 
@@ -848,9 +861,9 @@ struct CategoryManagementView: View {
             HStack {
                 Text(category.name).font(.headline).lineLimit(1)
                 Spacer()
-                Button { if !isFirst { store.moveCategory(id: category.id, type: type, by: -1, account: store.activeAccount?.id) } } label: { Image(systemName: "chevron.up") }
+                Button { if !isFirst { store.moveCategory(id: category.id, type: type, by: -1, account: managedAccountID) } } label: { Image(systemName: "chevron.up") }
                     .detailSecondaryButton().opacity(isFirst ? 0.4 : 1).accessibilityLabel("Nach oben")
-                Button { if !isLast { store.moveCategory(id: category.id, type: type, by: 1, account: store.activeAccount?.id) } } label: { Image(systemName: "chevron.down") }
+                Button { if !isLast { store.moveCategory(id: category.id, type: type, by: 1, account: managedAccountID) } } label: { Image(systemName: "chevron.down") }
                     .detailSecondaryButton().opacity(isLast ? 0.4 : 1).accessibilityLabel("Nach unten")
             }
             HStack(spacing: 12) {
