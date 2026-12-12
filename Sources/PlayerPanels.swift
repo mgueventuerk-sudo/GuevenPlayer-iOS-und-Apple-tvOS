@@ -9,6 +9,7 @@ enum PlayerSidePanelKind { case more, sources, info, audio }
 
 /// Seitenpanel im Player wie auf Android: „Mehr“ (Engine, Bildformat, Quelle, Streaminfo …), Quellenwahl, Streaminfo, Ton & Untertitel.
 struct PlayerSidePanel: View {
+    @EnvironmentObject private var store: AppStore
     let kind: PlayerSidePanelKind
     @ObservedObject var manager: PlaybackManager
     @Binding var fillScreen: Bool
@@ -71,6 +72,12 @@ struct PlayerSidePanel: View {
     private var content: some View {
         switch kind {
         case .more:
+            if manager.currentItem?.isLive == true, let channel = store.channels.first(where: { $0.id == manager.currentItem?.id }) {
+                let isFavorite = channel.favorite || store.favoriteKeys.contains(channel.id)
+                row(isFavorite ? "heart.slash" : "heart.fill", isFavorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen") {
+                    store.toggleFavorite(channel: channel)
+                }
+            }
             sectionTitle("Bild & Ton")
             row("cpu", "Player-Engine: \(manager.vlcEngine != nil ? "VLC" : "AVPlayer") · \(manager.transportLabel ?? "Standard")", enabled: false) {}
             row("square.stack.3d.up", "Bildformat: \(fillScreen ? "Füllen" : "Anpassen (Standard)")") { fillScreen.toggle() }

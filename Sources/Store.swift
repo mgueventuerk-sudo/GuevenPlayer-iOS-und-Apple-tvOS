@@ -1064,10 +1064,39 @@ final class AppStore: ObservableObject {
         await migrateCleanNamesIfNeeded()
         await migrateUnifyVariantsIfNeeded()
         await performEpgMaintenance()
+        await refreshDueAccounts(silent: false)
+    }
+
+    /// Wird von der App gesetzt: läuft gerade Wiedergabe? Dann wartet die automatische Aktualisierung (außer stark überfällig).
+    var isPlaybackActive: @MainActor () -> Bool = { false }
+    private var autoRefreshAttempts: [UUID: Date] = [:]
+    private var autoRefreshLoop: Task<Void, Never>?
+
+    /// Aktualisiert alle Zugänge, deren „alle N Tage“ abgelaufen sind. `silent`: Fehler nur ins Protokoll (Hintergrundtakt).
+    func refreshDueAccounts(silent: Bool) async {
+        guard isLibraryLoaded else { return }
         for account in accounts where account.autoRefreshDays > 0 {
-            let age = Date().timeIntervalSince(account.lastUpdated ?? .distantPast)
-            if age >= TimeInterval(account.autoRefreshDays * 86_400) {
-                do { try await refresh(account: account) } catch { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
+            let now = Date()
+            guard AutoRefreshSchedule.isDue(days: account.autoRefreshDays, lastUpdated: account.lastUpdated, now: now),
+                  AutoRefreshSchedule.retryAllowed(lastAttempt: autoRefreshAttempts[account.id], now: now),
+                  AutoRefreshSchedule.mayRun(days: account.autoRefreshDays, lastUpdated: account.lastUpdated, now: now, playbackActive: isPlaybackActive()) else { continue }
+            autoRefreshAttempts[account.id] = now
+            AppLog.shared.log("Zugang", "Automatische Aktualisierung (alle \(account.autoRefreshDays) Tage): \(account.name)")
+            do { try await refresh(account: account) } catch {
+                if silent { AppLog.shared.error("Zugang", "Automatische Aktualisierung fehlgeschlagen (\(account.name))", error) }
+                else { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
+            }
+        }
+    }
+
+    /// Prüft alle 30 Minuten, solange die App läuft: Start und Szenenwechsel allein reichen nicht, wenn sie tagelang offen bleibt.
+    func startAutoRefreshLoop() {
+        guard autoRefreshLoop == nil else { return }
+        autoRefreshLoop = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(AutoRefreshSchedule.tick * 1_000_000_000))
+                guard let self, !Task.isCancelled else { return }
+                await self.refreshDueAccounts(silent: true)
             }
         }
     }

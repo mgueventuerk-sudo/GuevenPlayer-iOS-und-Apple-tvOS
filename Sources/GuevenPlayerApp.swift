@@ -210,6 +210,8 @@ struct RootView: View {
                     // Start nur einmal; die Schleife läuft nach einer App-Sperre (Task wird neu gestartet) weiter.
                     if !startupDone {
                         startupDone = true
+                        store.isPlaybackActive = { playback.isPlaying }
+                        store.startAutoRefreshLoop()
                         await store.performStartupMaintenance()
                         await store.refreshConnectionStatuses()
                         store.recoverInterruptedRecordings()
@@ -409,6 +411,7 @@ struct TVTabBar: View {
                 }
                 .buttonStyle(GlassPillButtonStyle(prominent: selection == item, compact: true, flat: true, onFocus: { if selection == item { focusSwitchArmed = true } else if focusSwitchArmed { selection = item } }))
                 .prefersDefaultFocus(selection == item, in: focusScope)
+                .accessibilityAddTraits(selection == item ? .isSelected : [])
             }
         }
         .padding(8)
