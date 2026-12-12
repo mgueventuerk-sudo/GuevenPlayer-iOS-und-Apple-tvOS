@@ -802,6 +802,8 @@ struct CategoryManagementView: View {
     @EnvironmentObject private var store: AppStore
     @State private var type: ContentType = .live
     @State private var confirmReset = false
+    @State private var allAccounts = false
+    @State private var chosenAccount: UUID?
 
     var body: some View {
         ScrollView {
@@ -822,6 +824,26 @@ struct CategoryManagementView: View {
                     .detailSecondaryButton()
                 }
                 .tvFocusSection()
+                if store.accounts.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            Button { allAccounts = true } label: {
+                                Label("Alle Zugänge", systemImage: "square.stack.3d.up").font(.headline).padding(.horizontal, 18)
+                            }
+                            .detailSecondaryButton()
+                            .tint(allAccounts ? Brand.violet : nil)
+                            ForEach(store.accounts) { account in
+                                Button { allAccounts = false; chosenAccount = account.id } label: {
+                                    Text(account.name).font(.headline).lineLimit(1).padding(.horizontal, 18)
+                                }
+                                .detailSecondaryButton()
+                                .tint(!allAccounts && managedAccountID == account.id ? Brand.violet : nil)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    .tvFocusSection()
+                }
                 let list = rows
                 if list.isEmpty {
                     Text("Keine Gruppen für \(type.title) gefunden. Zugang unter „Zugänge“ aktualisieren, danach erscheinen sie hier.")
@@ -835,6 +857,7 @@ struct CategoryManagementView: View {
             .padding(.horizontal, 24).padding(.vertical, 12)
         }
         .navigationTitle("Kategorien verwalten")
+        .onAppear { allAccounts = store.settings.showAllAccounts && store.accounts.count > 1 }
         .confirmationDialog("\(type.title): Reihenfolge, Favoriten und Ausblenden zurücksetzen?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Zurücksetzen", role: .destructive) { store.resetCategories(type: type, account: managedAccountID) }
             Button("Abbrechen", role: .cancel) {}
@@ -844,7 +867,8 @@ struct CategoryManagementView: View {
     /// Zugang, dessen Gruppen verwaltet werden: der aktive, sonst der erste mit Gruppen (sonst blieb die Seite leer,
     /// wenn der aktive Zugang noch keine Gruppen geladen hatte).
     private var managedAccountID: UUID? {
-        let active = store.activeAccount?.id
+        if allAccounts { return nil }   // „Alle Zugänge“: Gruppen aller Zugänge
+        let active = chosenAccount ?? store.activeAccount?.id
         let withCategories = Set(store.categories.map(\.accountID))
         if let active, withCategories.contains(active) { return active }
         return store.accounts.first(where: { withCategories.contains($0.id) })?.id ?? active
@@ -859,7 +883,12 @@ struct CategoryManagementView: View {
     private func row(_ category: MediaCategory, isFirst: Bool, isLast: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(category.name).font(.headline).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(category.name).font(.headline).lineLimit(1)
+                    if allAccounts, let owner = store.accounts.first(where: { $0.id == category.accountID }) {
+                        Text(owner.name).font(.tvSmall).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
                 Spacer()
                 Button { if !isFirst { store.moveCategory(id: category.id, type: type, by: -1, account: managedAccountID) } } label: { Image(systemName: "chevron.up") }
                     .detailSecondaryButton().opacity(isFirst ? 0.4 : 1).accessibilityLabel("Nach oben")
