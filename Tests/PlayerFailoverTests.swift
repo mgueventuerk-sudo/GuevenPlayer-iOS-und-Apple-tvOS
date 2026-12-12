@@ -14,7 +14,8 @@ final class PlayerFailoverTests: XCTestCase {
 
     func testNextUntriedWrapsToEarlierSources() {
         XCTAssertEqual(SourceFailover.nextUntried(current: 2, count: 3, tried: [2]), 0)
-        XCTAssertEqual(SourceFailover.nextUntried(current: 2, count: 4, tried: [2, 0]), 1)
+        XCTAssertEqual(SourceFailover.nextUntried(current: 2, count: 4, tried: [2, 0]), 3)
+        XCTAssertEqual(SourceFailover.nextUntried(current: 2, count: 4, tried: [2, 3, 0]), 1)
     }
 
     func testNextUntriedSkipsTriedAndEndsWhenAllTried() {
