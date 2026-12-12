@@ -54,6 +54,10 @@ final class PlayerFailoverTests: XCTestCase {
         XCTAssertTrue(SourceFailover.candidateOrder(current: 0, count: 1).isEmpty)
     }
 
+    func testMaxStandbysIsTwo() {
+        XCTAssertEqual(SourceFailover.maxStandbys, 2)
+    }
+
     func testStableResetWindow() {
         XCTAssertEqual(SourceFailover.stableResetSeconds, 30)
     }

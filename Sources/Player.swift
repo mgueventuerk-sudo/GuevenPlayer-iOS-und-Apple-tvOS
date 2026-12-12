@@ -397,55 +397,64 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// Fällt die laufende Quelle aus, übernimmt dieser Player ohne Ladezeit (Wächter und Quellenwechsel).
     private struct Standby {
         var index: Int
+        var owner: UUID
         var player: AVPlayer
         var sessionID: String?
         var ready = false
         var since = Date()
         var observer: NSKeyValueObservation?
     }
-    private var standby: Standby?
-    private var standbyLoading = false
+    /// Pro Zugang höchstens ein Platz (jeder Zugang hat nur eine Verbindung), insgesamt höchstens `SourceFailover.maxStandbys`.
+    private var standbys: [Int: Standby] = [:]
+    private var standbyLoading = Set<Int>()
     private var standbyFailed = Set<Int>()
     private var standbyRetryAt = Date.distantPast
 
-    /// Index der bereitliegenden Ersatzquelle (nur wenn sie spielbereit ist).
+    /// Index der nächsten bereitliegenden Ersatzquelle (nur wenn sie spielbereit ist), in Wechselreihenfolge.
     private var warmIndex: Int? {
-        guard let standby, standby.ready, standby.index != variantIndex else { return nil }
-        return standby.index
+        guard let count = currentItem.map({ 1 + $0.fallbackStreamURLs.count }) else { return nil }
+        return SourceFailover.candidateOrder(current: variantIndex, count: count).first { standbys[$0]?.ready == true }
     }
 
-    private func releaseStandby() {
-        guard let held = standby else { return }
+    private func releaseStandby(index: Int) {
+        guard let held = standbys.removeValue(forKey: index) else { return }
         held.observer?.invalidate()
         held.player.pause()
         held.player.replaceCurrentItem(with: nil)
         if let id = held.sessionID { LocalHLSProxy.shared.close(id) }
-        standby = nil
+    }
+
+    private func releaseStandby() {
+        for index in Array(standbys.keys) { releaseStandby(index: index) }
     }
 
     private func standbyTick() {
         guard store?.settings.standbyPreload == true, let item = currentItem, !item.fallbackStreamURLs.isEmpty,
               !isPreviewing, vlcEngine == nil, errorMessage == nil, lastPathSatisfied else {
-            if standby != nil { releaseStandby() }
+            if !standbys.isEmpty { releaseStandby() }
             return
         }
         let now = Date()
-        if let held = standby {
+        for (index, held) in standbys {
+            if index == variantIndex { releaseStandby(index: index); continue }
             if !held.ready, now.timeIntervalSince(held.since) > 20 {
-                AppLog.shared.log("Player", "Ersatzquelle \(held.index + 1) nicht bereit nach 20 s – verworfen")
-                standbyFailed.insert(held.index)
+                AppLog.shared.log("Player", "Ersatzquelle \(index + 1) nicht bereit nach 20 s – verworfen")
+                standbyFailed.insert(index)
                 standbyRetryAt = now.addingTimeInterval(20)
-                releaseStandby()
+                releaseStandby(index: index)
             }
-            return
         }
-        guard !standbyLoading, failoverPlayedOnce, isPlaying, !isBuffering, now >= standbyRetryAt, let store else { return }
+        guard standbyLoading.isEmpty, standbys.count < SourceFailover.maxStandbys,
+              failoverPlayedOnce, isPlaying, !isBuffering, now >= standbyRetryAt, let store else { return }
         let variants = [item.streamURL] + item.fallbackStreamURLs
         let currentOwner = AppStore.owningAccountID(of: variants[min(variantIndex, variants.count - 1)]) ?? item.accountID
-        // Auch Quellen vor der laufenden kommen in Frage (läuft Playlist 2, wird derselbe Sender aus Playlist 1 bereitgehalten).
-        for index in SourceFailover.candidateOrder(current: variantIndex, count: variants.count) where !standbyFailed.contains(index) && !triedVariants.contains(index) {
+        var usedOwners = Set(standbys.values.map(\.owner))
+        usedOwners.insert(currentOwner)
+        // Jede andere Playlist hält denselben Sender bereit (auch Quellen vor der laufenden).
+        for index in SourceFailover.candidateOrder(current: variantIndex, count: variants.count)
+        where !standbyFailed.contains(index) && !triedVariants.contains(index) && standbys[index] == nil {
             // Nur ein anderer Zugang mit nachweislich freiem Platz (sonst droht „Zugang belegt“ für die laufende Quelle).
-            guard let owner = AppStore.owningAccountID(of: variants[index]), owner != currentOwner,
+            guard let owner = AppStore.owningAccountID(of: variants[index]), !usedOwners.contains(owner),
                   let account = store.accounts.first(where: { $0.id == owner }),
                   SourceFailover.hasFreeSlot(active: account.activeConnections, max: account.maxConnections) else { continue }
             startStandby(index: index, streamURL: variants[index], owner: owner)
@@ -459,11 +468,11 @@ final class PlaybackManager: NSObject, ObservableObject {
             standbyFailed.insert(index)
             return
         }
-        standbyLoading = true
+        standbyLoading.insert(index)
         let generation = playbackGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.standbyLoading = false }
+            defer { self.standbyLoading.remove(index) }
             guard let first = StreamPlan.candidates(for: source.url, isLive: item.isLive).first else { self.standbyFailed.insert(index); return }
             var headers = source.headers
             var sessionID: String?
@@ -481,42 +490,44 @@ final class PlaybackManager: NSObject, ObservableObject {
                 self.standbyFailed.insert(index)
                 return
             }
-            guard self.playbackGeneration == generation, self.standby == nil else {
+            guard self.playbackGeneration == generation, self.standbys[index] == nil else {
                 if let sessionID { LocalHLSProxy.shared.close(sessionID) }
                 return
             }
             let player = self.makeAVPlayer(item, url: url, headers: headers)
             player.isMuted = true
             if item.isLive { player.play() }   // Film/Serie: nur laden und puffern, Wechsel springt zur aktuellen Stelle
-            var held = Standby(index: index, player: player, sessionID: sessionID)
+            var held = Standby(index: index, owner: owner, player: player, sessionID: sessionID)
             held.observer = player.currentItem?.observe(\.status, options: [.new]) { [weak self] playerItem, _ in
                 Task { @MainActor in self?.standbyStatusChanged(playerItem, index: index) }
             }
-            self.standby = held
+            self.standbys[index] = held
             AppLog.shared.log("Player", "Ersatzquelle wird vorgeladen: Quelle \(index + 1)")
         }
     }
 
     private func standbyStatusChanged(_ playerItem: AVPlayerItem, index: Int) {
-        guard standby?.index == index, standby?.player.currentItem === playerItem else { return }
+        guard standbys[index]?.player.currentItem === playerItem else { return }
         switch playerItem.status {
         case .readyToPlay:
-            standby?.ready = true
+            standbys[index]?.ready = true
             AppLog.shared.log("Player", "Ersatzquelle bereit: Quelle \(index + 1)")
         case .failed:
             AppLog.shared.log("Player", "Ersatzquelle \(index + 1) fehlgeschlagen: \(playerItem.error?.localizedDescription ?? "?")")
             standbyFailed.insert(index)
             standbyRetryAt = Date().addingTimeInterval(20)
-            releaseStandby()
+            releaseStandby(index: index)
         default: break
         }
     }
 
     /// Übernimmt die bereitliegende Ersatzquelle als Hauptplayer. false = nichts bereit (kalter Start folgt).
     private func adoptStandby(index: Int, item: PlaybackItem) -> Bool {
-        guard let held = standby, held.ready, held.index == index else { return false }
+        guard let held = standbys[index], held.ready else { return false }
         held.observer?.invalidate()
-        standby = nil
+        standbys[index] = nil
+        // Der Zugang der neuen Hauptquelle ist belegt: weitere Plätze desselben Zugangs freigeben.
+        for (other, slot) in standbys where slot.owner == held.owner { releaseStandby(index: other) }
         proxySessionID = held.sessionID
         launchHeaders = store?.playbackURL(for: item.streamURL, accountID: item.accountID)?.headers ?? [:]
         attachEngine(held.player, item: item)
@@ -1462,6 +1473,8 @@ enum SourceFailover {
 
     /// Nach so langer stabiler Wiedergabe gilt die Quellenliste wieder als unverbraucht (späterer Ausfall darf wieder wechseln).
     static let stableResetSeconds: TimeInterval = 30
+    /// Höchstens so viele Ersatzquellen gleichzeitig vorgeladen (je Zugang eine).
+    static let maxStandbys = 2
 }
 
 /// Schwache Referenz, damit der VLC-Callback die eigene Engine vergleichen kann, ohne sie zu halten.
