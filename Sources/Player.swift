@@ -410,7 +410,7 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     /// Index der bereitliegenden Ersatzquelle (nur wenn sie spielbereit ist).
     private var warmIndex: Int? {
-        guard let standby, standby.ready, standby.index > variantIndex else { return nil }
+        guard let standby, standby.ready, standby.index != variantIndex else { return nil }
         return standby.index
     }
 
@@ -442,7 +442,8 @@ final class PlaybackManager: NSObject, ObservableObject {
         guard !standbyLoading, failoverPlayedOnce, isPlaying, !isBuffering, now >= standbyRetryAt, let store else { return }
         let variants = [item.streamURL] + item.fallbackStreamURLs
         let currentOwner = AppStore.owningAccountID(of: variants[min(variantIndex, variants.count - 1)]) ?? item.accountID
-        for index in (variantIndex + 1)..<max(variants.count, variantIndex + 1) where !standbyFailed.contains(index) {
+        // Auch Quellen vor der laufenden kommen in Frage (läuft Playlist 2, wird derselbe Sender aus Playlist 1 bereitgehalten).
+        for index in SourceFailover.candidateOrder(current: variantIndex, count: variants.count) where !standbyFailed.contains(index) && !triedVariants.contains(index) {
             // Nur ein anderer Zugang mit nachweislich freiem Platz (sonst droht „Zugang belegt“ für die laufende Quelle).
             guard let owner = AppStore.owningAccountID(of: variants[index]), owner != currentOwner,
                   let account = store.accounts.first(where: { $0.id == owner }),
@@ -1448,6 +1449,12 @@ enum SourceFailover {
         guard count > 1 else { return nil }
         let order = Array((current + 1)..<count) + Array(0..<min(current, count))
         return order.first { !tried.contains($0) }
+    }
+
+    /// Reihenfolge, in der Ersatzquellen zum Vorladen geprüft werden: erst die folgenden, dann die davor.
+    static func candidateOrder(current: Int, count: Int) -> [Int] {
+        guard count > 1, current >= 0 else { return [] }
+        return Array(min(current + 1, count)..<count) + Array(0..<min(current, count))
     }
 
     /// Hat der Zugang einen freien Platz? Unbekannte Obergrenze gilt als eine Verbindung (eine Playlist = eine Leitung).

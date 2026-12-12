@@ -47,6 +47,13 @@ final class PlayerFailoverTests: XCTestCase {
         XCTAssertFalse(SourceFailover.hasFreeSlot(active: 3, max: 2))
     }
 
+    func testStandbyCandidateOrderIncludesEarlierSources() {
+        XCTAssertEqual(SourceFailover.candidateOrder(current: 0, count: 3), [1, 2])
+        XCTAssertEqual(SourceFailover.candidateOrder(current: 1, count: 3), [2, 0])
+        XCTAssertEqual(SourceFailover.candidateOrder(current: 2, count: 3), [0, 1])
+        XCTAssertTrue(SourceFailover.candidateOrder(current: 0, count: 1).isEmpty)
+    }
+
     func testStableResetWindow() {
         XCTAssertEqual(SourceFailover.stableResetSeconds, 30)
     }
