@@ -577,7 +577,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         launchHeaders = store?.playbackURL(for: item.streamURL, accountID: item.accountID)?.headers ?? [:]
         attachEngine(held.player, item: item)
         if let playerItem = held.player.currentItem { itemStatusChanged(playerItem) }
-        AppLog.shared.log("Player", "Wechsel auf vorgeladene Ersatzquelle \(index + 1) – ohne Ladezeit")
+        AppLog.shared.log("Player", "Wechsel auf vorgeladene Ersatzquelle \(index + 1) – ohne Ladezeit (Hauptindex \(variantIndex + 1))")
         return true
     }
 
