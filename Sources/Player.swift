@@ -442,7 +442,14 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// Index der nächsten bereitliegenden Ersatzquelle (nur wenn sie spielbereit ist), in Wechselreihenfolge.
     private var warmIndex: Int? {
         guard let count = currentItem.map({ 1 + $0.fallbackStreamURLs.count }) else { return nil }
-        return SourceFailover.candidateOrder(current: variantIndex, count: count).first { standbys[$0]?.ready == true }
+        return SourceFailover.candidateOrder(current: variantIndex, count: count).first { standbys[$0].map(isUsable) == true }
+    }
+
+    /// Bereit UND gesund: ein Live-Standby spielt stumm mit; steht er oder ist sein Stream abgebrochen, darf er nie übernommen werden (schwarzes Bild).
+    private func isUsable(_ held: Standby) -> Bool {
+        guard held.ready, held.player.currentItem?.status == .readyToPlay else { return false }
+        // Frisch bereite Standbys dürfen noch kurz puffern; danach muss ein Live-Standby laufen.
+        return currentItem?.isLive != true || held.player.timeControlStatus == .playing || Date().timeIntervalSince(held.since) < 8
     }
 
     private func releaseStandby(index: Int) {
@@ -466,6 +473,12 @@ final class PlaybackManager: NSObject, ObservableObject {
         let now = Date()
         for (index, held) in standbys {
             if index == variantIndex { releaseStandby(index: index); continue }
+            if held.ready, !isUsable(held) {
+                AppLog.shared.log("Player", "Ersatzquelle \(index + 1) steht oder ist abgebrochen – wird neu geladen")
+                standbyRetryAt = now.addingTimeInterval(2)
+                releaseStandby(index: index)
+                continue
+            }
             if !held.ready, now.timeIntervalSince(held.since) > 20 {
                 AppLog.shared.log("Player", "Ersatzquelle \(index + 1) nicht bereit nach 20 s – verworfen")
                 standbyFailed.insert(index)
@@ -474,7 +487,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
         }
         guard standbyLoading.isEmpty, standbys.count < SourceFailover.maxStandbys,
-              failoverPlayedOnce, isPlaying, !isBuffering, now >= standbyRetryAt, let store else { return }
+              now.timeIntervalSince(failoverStartedAt) >= 1, now >= standbyRetryAt, let store else { return }
         let variants = [item.streamURL] + item.fallbackStreamURLs
         let currentOwner = AppStore.owningAccountID(of: variants[min(variantIndex, variants.count - 1)]) ?? item.accountID
         var usedOwners = Set(standbys.values.map(\.owner))
@@ -555,7 +568,7 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     /// Übernimmt die bereitliegende Ersatzquelle als Hauptplayer. false = nichts bereit (kalter Start folgt).
     private func adoptStandby(index: Int, item: PlaybackItem) -> Bool {
-        guard let held = standbys[index], held.ready else { return false }
+        guard let held = standbys[index], isUsable(held) else { return false }
         held.observer?.invalidate()
         standbys[index] = nil
         // Der Zugang der neuen Hauptquelle ist belegt: weitere Plätze desselben Zugangs freigeben.
