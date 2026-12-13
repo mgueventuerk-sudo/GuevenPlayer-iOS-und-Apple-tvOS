@@ -164,6 +164,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     override init() {
         super.init()
         NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 Task { @MainActor in
                     guard let self, (note.object as? AVPlayerItem) == self.player?.currentItem else { return }
@@ -172,6 +173,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: .AVPlayerItemPlaybackStalled)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 Task { @MainActor in
                     guard let self, (note.object as? AVPlayerItem) == self.player?.currentItem else { return }
@@ -180,6 +182,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 Task { @MainActor in
                     guard let self, (note.object as? AVPlayerItem) == self.player?.currentItem else { return }
@@ -188,15 +191,18 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 Task { @MainActor in self?.handleAudioInterruption(note) }
             }
             .store(in: &cancellables)
         // Speicherwarnung oder Hitze: der Wächter meldet einmal je Inhalt einen Hinweis (Leiter S18), steuert sonst nichts um.
         NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in Task { @MainActor in self?.reportDevicePressure() } }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 Task { @MainActor in
                     guard [.serious, .critical].contains(ProcessInfo.processInfo.thermalState) else { return }
