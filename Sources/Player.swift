@@ -1480,11 +1480,11 @@ final class PlaybackManager: NSObject, ObservableObject {
 }
 
 enum SourceFailover {
-    /// Startfrist: 6 s Live, 8 s Film/Serie (das erste Bild eines IPTV-Streams braucht oft länger als die 3 s von Android); Hänger 3 s/8 s.
-    /// Umpackung (lokaler HLS-Server) liefert die Playlist erst nach zwei Segmenten: dort 10 s.
+    /// Wie Android `LiveFailover`: 3 s Live, 8 s Film/Serie (Start und Hänger).
+    /// Umpackung (lokaler HLS-Server) liefert die Playlist erst nach zwei Segmenten: dort 10 s statt 3 s.
     static func startTimeout(isLive: Bool, repackaged: Bool = false) -> TimeInterval {
         if isLive && repackaged { return 10 }
-        return isLive ? 6 : 8
+        return isLive ? 3 : 8
     }
     static func stallTimeout(isLive: Bool) -> TimeInterval { isLive ? 3 : 8 }
 
