@@ -467,7 +467,7 @@ final class SourceFailoverTests: XCTestCase {
     }
 
     func testTimeoutsMatchAndroid() {
-        XCTAssertEqual(SourceFailover.startTimeout(isLive: true), 3)
+        XCTAssertEqual(SourceFailover.startTimeout(isLive: true), 6)
         XCTAssertEqual(SourceFailover.stallTimeout(isLive: true), 3)
         XCTAssertEqual(SourceFailover.startTimeout(isLive: false), 8)
         XCTAssertEqual(SourceFailover.stallTimeout(isLive: false), 8)

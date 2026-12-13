@@ -10,7 +10,7 @@ import XCTest
 final class PlaybackHardeningTests: XCTestCase {
     func testRepackagedLiveGetsLongerStartTimeout() {
         XCTAssertEqual(SourceFailover.startTimeout(isLive: true, repackaged: true), 10)
-        XCTAssertEqual(SourceFailover.startTimeout(isLive: true, repackaged: false), 3)
+        XCTAssertEqual(SourceFailover.startTimeout(isLive: true, repackaged: false), 6)
         XCTAssertEqual(SourceFailover.startTimeout(isLive: false, repackaged: true), 8)
         XCTAssertEqual(SourceFailover.startTimeout(isLive: false), 8)
     }

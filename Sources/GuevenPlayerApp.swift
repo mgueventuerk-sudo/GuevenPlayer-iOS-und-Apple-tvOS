@@ -210,7 +210,7 @@ struct RootView: View {
                     // Start nur einmal; die Schleife läuft nach einer App-Sperre (Task wird neu gestartet) weiter.
                     if !startupDone {
                         startupDone = true
-                        store.isPlaybackActive = { playback.isPlaying }
+                        store.isPlaybackActive = { playback.isPlaying || playback.currentItem != nil }
                         store.startAutoRefreshLoop()
                         await store.performStartupMaintenance()
                         await store.refreshConnectionStatuses()
