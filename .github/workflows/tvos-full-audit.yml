@@ -109,7 +109,7 @@ jobs:
           [ -n "$latest" ] && sudo xcode-select -s "$latest"
       - name: XcodeGen
         run: brew install xcodegen && xcodegen generate
-      - name: UI-Tests (ohne Wiederholung: ein Ausfall bleibt sichtbar)
+      - name: UI-Tests (ohne Wiederholung, Ausfälle bleiben sichtbar)
         run: |
           set -o pipefail
           UDID=$(xcrun simctl list devices available | grep "Apple TV" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
