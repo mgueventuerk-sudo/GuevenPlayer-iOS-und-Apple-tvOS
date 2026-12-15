@@ -108,6 +108,9 @@ final class MPVEngine: NSObject, ExternalPlayerEngine {
     func setRate(_ rate: Float) { if let handle { mpv_set_property_string(handle, "speed", String(rate)) } }
     func selectAudio(id: String) { if let handle { mpv_set_property_string(handle, "aid", id) } }
     func selectSubtitle(id: String?) { if let handle { mpv_set_property_string(handle, "sid", id ?? "no") } }
+    var supportsDelay: Bool { true }
+    func setAudioDelay(ms: Int) { if let handle { mpv_set_property_string(handle, "audio-delay", String(Double(ms) / 1000)) } }
+    func setSubtitleDelay(ms: Int) { if let handle { mpv_set_property_string(handle, "sub-delay", String(Double(ms) / 1000)) } }
 
     /// `mpv_terminate_destroy` wartet auf mpv-Threads (wie bei VLC) und läuft darum nicht im Hauptthread.
     private static let teardownQueue = DispatchQueue(label: "guevenplayer.mpv.teardown", qos: .utility)

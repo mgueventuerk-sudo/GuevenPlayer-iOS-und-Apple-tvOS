@@ -2352,6 +2352,22 @@ final class AppStore: ObservableObject {
     let sourceStats = SourceStats(defaults: .standard)
     let providerScorecard = ProviderScorecard(defaults: .standard)
 
+    private let smartGroupStore = UserSmartGroupStore(defaults: .standard)
+    @Published private(set) var userSmartGroups: [UserSmartGroup] = UserSmartGroupStore(defaults: .standard).load()
+
+    @discardableResult
+    func addSmartGroup(_ group: UserSmartGroup) -> Bool {
+        guard group.isValid, userSmartGroups.count < UserSmartGroup.maxGroups else { return false }
+        userSmartGroups.append(group)
+        smartGroupStore.save(userSmartGroups)
+        return true
+    }
+
+    func removeSmartGroup(_ id: UUID) {
+        userSmartGroups.removeAll { $0.id == id }
+        smartGroupStore.save(userSmartGroups)
+    }
+
     func refreshConnectionStatuses(force: Bool = false) async {
         var changed = false
         for account in accounts where account.type == .xtream {

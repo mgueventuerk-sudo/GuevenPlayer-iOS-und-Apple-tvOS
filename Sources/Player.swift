@@ -90,6 +90,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var isBuffering = false { didSet { updateIdleTimer() } }
     @Published var recoveryMessage: String?
     @Published var playbackRate: Float = 1.0
+    /// Ton- und Untertitel-Versatz in ms (nur VLC/mpv); je Inhalt gemerkt.
+    @Published private(set) var audioDelayMs = 0
+    @Published private(set) var subtitleDelayMs = 0
+    private let audioDelayMemory = DelayMemory(kind: .audio)
+    private let subtitleDelayMemory = DelayMemory(kind: .subtitle)
     @Published var sleepTimerEnd: Date?
     @Published var audioTracks: [TrackChoice] = []
     @Published var subtitleTracks: [TrackChoice] = []
@@ -642,6 +647,26 @@ final class PlaybackManager: NSObject, ObservableObject {
         card.recordClaim4k(provider, real: ProviderScorecard.isReal4k(width: Int(size.width), height: Int(size.height)))
     }
 
+    private func applyDelays(to engine: any ExternalPlayerEngine) {
+        guard engine.supportsDelay else { return }
+        engine.setAudioDelay(ms: audioDelayMs)
+        engine.setSubtitleDelay(ms: subtitleDelayMs)
+    }
+
+    /// Schaltet den Versatz eine Stufe weiter und merkt ihn für diesen Inhalt.
+    func cycleDelay(_ kind: DelayKind) {
+        guard let engine = vlcEngine, engine.supportsDelay, let key = currentItem?.contentKey else { return }
+        switch kind {
+        case .audio:
+            audioDelayMs = kind.next(after: audioDelayMs)
+            audioDelayMemory.save(key, ms: audioDelayMs)
+        case .subtitle:
+            subtitleDelayMs = kind.next(after: subtitleDelayMs)
+            subtitleDelayMemory.save(key, ms: subtitleDelayMs)
+        }
+        applyDelays(to: engine)
+    }
+
     /// Technische Daten des laufenden Streams als Anzeigezeilen.
     func streamInfoLines() -> [(String, String)] {
         var lines: [(String, String)] = []
@@ -1031,6 +1056,9 @@ final class PlaybackManager: NSObject, ObservableObject {
         let cushion = Int(store?.settings.liveCushionSeconds ?? 4) * 1000
         engine.open(url: url, headers: headers, startAt: item.isLive ? 0 : item.startPosition, cacheMs: max(1500, cushion))
         engine.setRate(playbackRate)
+        audioDelayMs = audioDelayMemory.get(item.contentKey) ?? 0
+        subtitleDelayMs = subtitleDelayMemory.get(item.contentKey) ?? 0
+        applyDelays(to: engine)
         isPlaying = true
         if supervisorEnabled { supervisor?.onPrepared() }
     }
@@ -1040,6 +1068,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         switch event {
         case .playing:
             vlcStarted = true
+            if let engine = vlcEngine { applyDelays(to: engine) }   // VLC setzt den Versatz beim Start des Mediums zurück
             isPlaying = true
             errorMessage = nil
             recoveryMessage = nil

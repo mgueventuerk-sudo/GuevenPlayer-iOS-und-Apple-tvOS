@@ -27,6 +27,16 @@ protocol ExternalPlayerEngine: AnyObject {
     func setRate(_ rate: Float)
     func selectAudio(id: String)
     func selectSubtitle(id: String?)
+    /// Nur VLC und mpv können Ton bzw. Untertitel verschieben.
+    var supportsDelay: Bool { get }
+    func setAudioDelay(ms: Int)
+    func setSubtitleDelay(ms: Int)
+}
+
+extension ExternalPlayerEngine {
+    var supportsDelay: Bool { false }
+    func setAudioDelay(ms: Int) {}
+    func setSubtitleDelay(ms: Int) {}
 }
 
 extension ExternalEngineKind {
@@ -118,6 +128,10 @@ final class VLCEngine: NSObject, VLCMediaPlayerDelegate, ExternalPlayerEngine {
 
     func selectAudio(id: String) { if let index = Int32(id) { mediaPlayer.currentAudioTrackIndex = index } }
     func selectSubtitle(id: String?) { mediaPlayer.currentVideoSubTitleIndex = id.flatMap { Int32($0) } ?? -1 }
+    var supportsDelay: Bool { true }
+    /// VLC rechnet in Mikrosekunden und setzt den Ton-Versatz bei jedem neuen Medium zurück: Der Player setzt ihn beim Start erneut.
+    func setAudioDelay(ms: Int) { mediaPlayer.currentAudioPlaybackDelay = ms * 1000 }
+    func setSubtitleDelay(ms: Int) { mediaPlayer.currentVideoSubTitleDelay = ms * 1000 }
 
     // MARK: VLCMediaPlayerDelegate
 

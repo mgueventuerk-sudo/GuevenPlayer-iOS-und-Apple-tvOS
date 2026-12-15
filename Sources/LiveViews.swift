@@ -9,6 +9,7 @@ final class LivePreviewSelection: ObservableObject {
 
 enum TVLiveSpecialFilter: Hashable {
     case none, recent, often
+    case smart(UUID)
 }
 
 struct LiveView: View {
@@ -19,6 +20,7 @@ struct LiveView: View {
     @State private var showFavoritesOnly = false
     @State private var specialFilter: TVLiveSpecialFilter = .none
     @State private var recordingChannel: Channel?
+    @State private var showSmartGroupSheet = false
     /// Auswahl der Vorschau liegt in eigenem Objekt: Fokuswechsel sollen nicht die ganze Senderliste neu berechnen.
     @State private var selection = LivePreviewSelection()
     @State private var searchDebounce: Task<Void, Never>?
@@ -255,6 +257,26 @@ struct LiveView: View {
                 }
                 .buttonStyle(TVRowButtonStyle(selected: specialFilter == .often, onFocus: { specialFilter = .often; showFavoritesOnly = false; selectedCategoryID = nil }))
                 .prefersDefaultFocus(specialFilter == .often, in: liveScope)
+                ForEach(store.userSmartGroups) { group in
+                    Button {
+                        specialFilter = .smart(group.id)
+                        showFavoritesOnly = false
+                        selectedCategoryID = nil
+                    } label: {
+                        Label(group.name, systemImage: "wand.and.stars").lineLimit(2)
+                    }
+                    .buttonStyle(TVRowButtonStyle(selected: specialFilter == .smart(group.id), onFocus: { specialFilter = .smart(group.id); showFavoritesOnly = false; selectedCategoryID = nil }))
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            if specialFilter == .smart(group.id) { specialFilter = .none }
+                            store.removeSmartGroup(group.id)
+                        } label: { Label("Smart-Gruppe löschen", systemImage: "trash") }
+                    }
+                }
+                Button { showSmartGroupSheet = true } label: {
+                    Label("Neue Smart-Gruppe", systemImage: "plus.circle")
+                }
+                .buttonStyle(TVRowButtonStyle(selected: false, onFocus: nil))
                 ForEach(Array(store.liveCategories.enumerated()), id: \.element.id) { index, category in
                     let group = category.pinned ? nil : category.name.countryHint
                     let prev = index > 0 ? store.liveCategories[index - 1] : nil
@@ -288,6 +310,11 @@ struct LiveView: View {
             }
             .padding(8)
             .font(.body.weight(.semibold))
+            }
+        }
+        .sheet(isPresented: $showSmartGroupSheet) {
+            SmartGroupSheet { group in
+                if store.addSmartGroup(group) { specialFilter = .smart(group.id); showFavoritesOnly = false; selectedCategoryID = nil }
             }
         }
     }
@@ -526,6 +553,37 @@ struct LiveView: View {
             .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
         }
     }
+
+/// Neue eigene Smart-Gruppe (Regel wie „Sport in 4K“): Name, Stichwörter, Filter.
+struct SmartGroupSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var termText = ""
+    @State private var uhdOnly = false
+    @State private var favoritesOnly = false
+    let onCreate: (UserSmartGroup) -> Void
+
+    private var draft: UserSmartGroup {
+        UserSmartGroup(name: String(name.trimmingCharacters(in: .whitespaces).prefix(UserSmartGroup.maxName)),
+                       terms: UserSmartGroup.parseTerms(termText), uhdOnly: uhdOnly, favoritesOnly: favoritesOnly)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("Neue Smart-Gruppe").font(.title2.weight(.bold))
+            TextField("Name, z. B. Sport in 4K", text: $name)
+            TextField("Stichwörter, getrennt durch Komma", text: $termText)
+            Toggle("Nur 4K", isOn: $uhdOnly)
+            Toggle("Nur Favoriten", isOn: $favoritesOnly)
+            if draft.isValid { Text(draft.describe()).font(.callout).foregroundStyle(Color.dimText) }
+            HStack(spacing: 24) {
+                Button("Anlegen") { onCreate(draft); dismiss() }.disabled(!draft.isValid)
+                Button("Abbrechen") { dismiss() }
+            }
+        }
+        .padding(60)
+    }
+}
 #endif
 
     private var selectedCategoryName: String {
@@ -558,6 +616,8 @@ struct LiveView: View {
         let categoryNames = Dictionary(store.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let special = specialFilter
         let favoritesOnly = showFavoritesOnly
+        var smartGroup: UserSmartGroup?
+        if case .smart(let id) = specialFilter { smartGroup = store.userSmartGroups.first { $0.id == id } }
         let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
@@ -568,6 +628,8 @@ struct LiveView: View {
                     rows = rows.filter { $0.lastWatchedAt != nil }.sorted { ($0.lastWatchedAt ?? .distantPast) > ($1.lastWatchedAt ?? .distantPast) }
                 case .often:
                     rows = rows.filter { (watchCounts[$0.id] ?? 0) > 0 }.sorted { (watchCounts[$0.id] ?? 0) > (watchCounts[$1.id] ?? 0) }
+                case .smart:
+                    if let smartGroup { rows = smartGroup.select(rows) } else { rows = [] }
                 case .none:
                     if favoritesOnly { rows = rows.filter(\.favorite) }
                 }

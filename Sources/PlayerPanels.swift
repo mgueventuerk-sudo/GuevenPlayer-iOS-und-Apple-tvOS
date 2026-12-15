@@ -13,6 +13,8 @@ struct PlayerSidePanel: View {
     let kind: PlayerSidePanelKind
     @ObservedObject var manager: PlaybackManager
     @Binding var fillScreen: Bool
+    var anchorName: String? = nil
+    var returnToAnchor: () -> Void = {}
     let switchTo: (PlayerSidePanelKind) -> Void
     let close: () -> Void
     @Environment(\.accentPalette) private var accent
@@ -81,7 +83,15 @@ struct PlayerSidePanel: View {
             sectionTitle("Bild & Ton")
             row("cpu", "Player-Engine: \(manager.vlcEngine != nil ? "VLC" : "AVPlayer") · \(manager.transportLabel ?? "Standard")", enabled: false) {}
             row("square.stack.3d.up", "Bildformat: \(fillScreen ? "Füllen" : "Anpassen (Standard)")") { fillScreen.toggle() }
-            row("clock", "Ton-Versatz (nur mit LibVLC)", enabled: false) {}
+            if manager.vlcEngine?.supportsDelay == true {
+                row("clock", "Ton-Versatz: \(DelayKind.audio.label(manager.audioDelayMs))") { manager.cycleDelay(.audio) }
+                row("captions.bubble", "Untertitel-Versatz: \(DelayKind.subtitle.label(manager.subtitleDelayMs))") { manager.cycleDelay(.subtitle) }
+            } else {
+                row("clock", "Ton-/Untertitel-Versatz (nur mit VLC oder mpv)", enabled: false) {}
+            }
+            if let anchorName {
+                row("arrow.uturn.backward", "Zurück zu \(anchorName)") { returnToAnchor() }
+            }
             if manager.currentItem?.isLive == true || sourceCount > 1 {
                 let quality = manager.nativeQualityBadge.map { " · \($0)" } ?? ""
                 row("square.stack.3d.up", "Quelle \(manager.activeVariant + 1)/\(max(sourceCount, 1))\(quality)") { switchTo(.sources) }
