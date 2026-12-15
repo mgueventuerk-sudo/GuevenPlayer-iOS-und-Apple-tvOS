@@ -232,6 +232,12 @@ final class PlaybackManager: NSObject, ObservableObject {
             clock: { PlaybackManager.uptimeMs() }
         )
         supervisor.hasUntriedVariant = { [weak self] in !(self?.untriedVariantIndexes.isEmpty ?? true) }
+        supervisor.onScore = { [weak self] provider, points in
+            guard let self, let card = self.store?.providerScorecard else { return }
+            guard points == nil else { card.recordProblem(provider, points: points ?? 0); return }
+            card.recordPlay(provider)
+            self.recordClaim4k(provider, card)
+        }
         supervisor.observeStatus { [weak self] status in
             self?.applySupervisorStatus(status)
         }
@@ -618,6 +624,15 @@ final class PlaybackManager: NSObject, ObservableObject {
         let names = item.sourceNames
         let raw = variantIndex < names.count ? names[variantIndex] : item.title
         return MediaTitle.parse(raw).resolution
+    }
+
+    /// Wirbt die gewählte Quelle mit 4K/8K und läuft stabil: Stimmt das Bild? Zählt für die Anbieter-Bewertung.
+    private func recordClaim4k(_ provider: String, _ card: ProviderScorecard) {
+        guard let item = currentItem, let size = player?.currentItem?.presentationSize, size.width > 0 else { return }
+        let names = item.sourceNames
+        let raw = variantIndex < names.count ? names[variantIndex] : item.title
+        guard ProviderScorecard.claims4k(MediaTitle.parse(raw).resolution) else { return }
+        card.recordClaim4k(provider, real: ProviderScorecard.isReal4k(width: Int(size.width), height: Int(size.height)))
     }
 
     /// Technische Daten des laufenden Streams als Anzeigezeilen.

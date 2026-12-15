@@ -378,6 +378,24 @@ final class XtreamService: @unchecked Sendable {
         return (active, max, expires)
     }
 
+    /// Kurz-EPG eines Senders (`get_short_epg`): Titel sind Base64, Zeiten Unix-Sekunden.
+    func shortEpg(account: PlaylistAccount, password: String, streamID: String, limit: Int = 12) async throws -> [EpgShow] {
+        let data = try await request(playerAPI(account: account, password: password, action: "get_short_epg", extra: ["stream_id": streamID, "limit": String(limit)]), allowInsecureHTTP: account.allowInsecureHTTP)
+        return Self.parseShortEpg(data)
+    }
+
+    static func parseShortEpg(_ data: Data) -> [EpgShow] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = object["epg_listings"] as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            let start = (row["start_timestamp"] as? String).flatMap(TimeInterval.init) ?? (row["start_timestamp"] as? NSNumber)?.doubleValue
+            guard let start, let raw = row["title"] as? String, !raw.isEmpty else { return nil }
+            let title = Data(base64Encoded: raw).flatMap { String(data: $0, encoding: .utf8) } ?? raw
+            guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            return EpgShow(title: title, start: Date(timeIntervalSince1970: start))
+        }
+    }
+
     /// Nur die Gruppenlisten (klein, schnell): damit vor dem vollen Import nach den gewünschten Ländern gefragt werden kann.
     func previewCategories(account: PlaylistAccount, password: String) async -> [MediaCategory] {
         var result: [MediaCategory] = []

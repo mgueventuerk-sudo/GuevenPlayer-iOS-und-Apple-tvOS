@@ -851,6 +851,7 @@ final class AppStore: ObservableObject {
         episodes.removeAll { $0.accountID == account.id }
         epgPrograms.removeAll { $0.accountID == account.id }
         KeychainStore.delete(account.credentialKey)
+        providerScorecard.forget(account.id.uuidString)
         if settings.activePlaylistID == account.id { settings.activePlaylistID = accounts.first?.id }
         save()
         showNotice("Zugang „\(account.name)“ gelöscht (\(removedCounts.0.formatted()) Sender, \(removedCounts.1.formatted()) Filme, \(removedCounts.2.formatted()) Serien).", kind: .success)
@@ -1537,6 +1538,24 @@ final class AppStore: ObservableObject {
     func importEPG(account: PlaylistAccount) async throws {
         guard account.type == .xtream, let password = KeychainStore.get(account.credentialKey) else { return }
         try await importEPG(urlString: xtream.xmltvURL(account: account, password: password), shiftHours: account.epgShiftHours, accountID: account.id)
+    }
+
+    /// Vergleicht gespeichertes EPG und Kurz-EPG des Anbieters an einigen Sendern. Ändert nichts; liefert den Vorschlag (zusätzliche Stunden).
+    func detectEPGShift(account: PlaylistAccount) async -> EpgOffsetFinding? {
+        guard account.type == .xtream, let password = KeychainStore.get(account.credentialKey) else { return nil }
+        let now = Date()
+        let window = now.addingTimeInterval(-EpgOffsetDetector.windowSeconds)...now.addingTimeInterval(EpgOffsetDetector.windowSeconds)
+        var byKey: [String: [EpgProgram]] = [:]
+        for p in epgPrograms where p.accountID == account.id && window.contains(p.start) { byKey[p.channelKey.normalizedMatchKey, default: []].append(p) }
+        var votes: [Int] = []
+        for channel in channels where channel.accountID == account.id && !channel.epgKey.isEmpty {
+            if votes.count >= EpgOffsetDetector.sampleChannels { break }
+            guard let streamID = channel.id.components(separatedBy: ":live:").last, streamID != channel.id,
+                  let stored = byKey[channel.epgKey.normalizedMatchKey], !stored.isEmpty,
+                  let live = try? await xtream.shortEpg(account: account, password: password, streamID: streamID) else { continue }
+            if let vote = EpgOffsetDetector.vote(stored: stored.map { EpgShow(title: $0.title, start: $0.start) }, live: live, maxHours: 12) { votes.append(vote) }
+        }
+        return EpgOffsetDetector.suggest(votes: votes)
     }
 
     func importEPGFromActiveXtream() async throws {
@@ -2331,6 +2350,7 @@ final class AppStore: ObservableObject {
 
     private var connectionBackoff = ConnectionBackoff()
     let sourceStats = SourceStats(defaults: .standard)
+    let providerScorecard = ProviderScorecard(defaults: .standard)
 
     func refreshConnectionStatuses(force: Bool = false) async {
         var changed = false

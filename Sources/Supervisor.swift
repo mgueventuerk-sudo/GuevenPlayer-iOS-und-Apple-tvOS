@@ -932,6 +932,10 @@ final class PlaybackSupervisor {
     /// Gibt es noch eine Quelle, die in dieser Wiedergabe nicht probiert wurde? Setzt der Player.
     var hasUntriedVariant: () -> Bool = { false }
 
+    /// Anbieter-Bewertung: (Anbieter, Strafpunkte); nil = Wiedergabe lief stabil. Setzt der Player.
+    var onScore: (String, Double?) -> Void = { _, _ in }
+    private var scoredProblems = Set<Symptom>()
+
     private var session: SessionInfo?
     private var preparedAt = 0
     private var ladderPosition: [Symptom: Int] = [:]
@@ -979,6 +983,7 @@ final class PlaybackSupervisor {
     /// Neuer Inhalt (anderer Sender, Film, Folge).
     func start(_ session: SessionInfo) {
         self.session = session
+        scoredProblems.removeAll()
         ladderPosition.removeAll()
         budget.clear()
         actionsThisSession = 0
@@ -1190,6 +1195,7 @@ final class PlaybackSupervisor {
         actionsThisSession = 0
         knowledge.resetProbes()
         knowledge.noteStablePicture(session: current, health: health)
+        if let provider = current.providerKey { onScore(provider, nil) }
     }
 
     private func hasStableProgress(_ health: HealthSnapshot, _ now: Int) -> Bool {
@@ -1300,6 +1306,10 @@ final class PlaybackSupervisor {
     }
 
     private func scheduleStep(_ step: RecoveryStep, _ failure: Failure, _ now: Int) {
+        // Je Symptom und Sitzung nur einmal zählen; eigene Netzprobleme gehen nicht auf das Konto des Anbieters.
+        if failure.symptom != .network, let provider = session?.providerKey, scoredProblems.insert(failure.symptom).inserted {
+            onScore(provider, failure.symptom == .stall ? ProviderScorecard.longStall : ProviderScorecard.shortStall)
+        }
         var isHint = false
         if case .hint = step { isHint = true }
         var stepDelay = 0
@@ -1367,6 +1377,7 @@ final class PlaybackSupervisor {
         gaveUp = symptom
         reportedWhileGivenUp.removeAll()
         pending = nil
+        if symptom != .network, let provider = session?.providerKey { onScore(provider, ProviderScorecard.failed) }
         log("Wächter: \(symptom.code) \(symptom.label) – aufgegeben nach \(actionsThisSession) Maßnahmen")
         publish(SupervisorStatus(failure: message ?? Ladders.failureMessage(symptom, httpCode: httpCode), failedSymptom: symptom))
     }
