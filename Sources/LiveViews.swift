@@ -616,8 +616,10 @@ struct SmartGroupSheet: View {
         let categoryNames = Dictionary(store.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let special = specialFilter
         let favoritesOnly = showFavoritesOnly
-        var smartGroup: UserSmartGroup?
-        if case .smart(let id) = specialFilter { smartGroup = store.userSmartGroups.first { $0.id == id } }
+        let smartGroup: UserSmartGroup? = {
+            guard case .smart(let id) = specialFilter else { return nil }
+            return store.userSmartGroups.first { $0.id == id }
+        }()
         let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
