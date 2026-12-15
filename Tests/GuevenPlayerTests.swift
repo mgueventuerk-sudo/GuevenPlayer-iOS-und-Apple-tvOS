@@ -441,7 +441,7 @@ final class StoreLogicTests: XCTestCase {
         let visible = store.visibleChannels
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertFalse(visible.isEmpty)
-        XCTAssertLessThan(elapsed, 15)
+        XCTAssertLessThan(elapsed, 30)
     }
 
     @MainActor

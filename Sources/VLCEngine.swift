@@ -55,7 +55,7 @@ enum ExternalEnginePreference: String, Codable, CaseIterable, Identifiable, Send
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .auto: "Automatisch (VLC, KSPlayer, mpv)"
+        case .auto: "Automatisch (" + order.map { $0 == .vlc ? "VLC" : $0 == .ksplayer ? "KSPlayer" : "mpv" }.joined(separator: ", ") + ")"
         case .vlc: "Nur VLC"
         case .ksplayer: "Nur KSPlayer"
         case .mpv: "Nur mpv"
