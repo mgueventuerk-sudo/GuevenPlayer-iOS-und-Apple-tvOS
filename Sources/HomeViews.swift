@@ -16,7 +16,6 @@ struct HomeView: View {
                     AccountSwitcher()
                 }
                 .padding(.horizontal, PlatformLayout.screenPadding)
-                .padding(.top, 24)   // Layout-Audit: Konto-Symbol überlappte den „Mehr“-Tab in der Startstellung
                 #endif
                 hero
                 if store.isImporting {
