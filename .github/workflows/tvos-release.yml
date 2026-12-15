@@ -52,9 +52,9 @@ jobs:
             test CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|Test Case .*failed|STRESS|Executed|TEST (SUCCEEDED|FAILED)" | tail -60
 
   build-full:
-    # Eine IPA mit allen drei Engines: AVPlayer (System), VLC (TVVLCKit/CocoaPods, LGPL) und KSPlayer (FFmpeg+Metal, GPL-3.0).
-    # KSPlayer kommt als lokales Paket (Remote-Pakete erlauben keine unsafeFlags); sein Binary hat nur ein Geräte-Slice,
-    # darum wird diese IPA nur für Geräte gebaut (Tests laufen im Simulator ohne Zusatz-Engines).
+    # Standard-IPA mit allen Engines: AVPlayer (System), VLC (TVVLCKit/CocoaPods, LGPL) und mpv (MPVKit, LGPL).
+    # KSPlayer fehlt absichtlich: es bringt wie MPVKit eigene FFmpeg-Frameworks (Libavcodec & Co.) mit, beide lassen sich
+    # nicht in dieselbe App einbetten. Nur für Geräte gebaut (Tests laufen im Simulator ohne Zusatz-Engines).
     needs: build
     runs-on: macos-latest
     steps:
@@ -63,16 +63,15 @@ jobs:
         run: |
           latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
           [ -n "$latest" ] && sudo xcode-select -s "$latest"
-      - name: KSPlayer-Paket + TVVLCKit einbinden
+      - name: MPVKit-Paket + TVVLCKit einbinden
         run: |
-          git clone --depth 1 https://github.com/kingslay/KSPlayer.git ../KSPlayer
           python3 - <<'PY'
           s = open('project.yml').read()
           marker = "    info:\n      path: Support/Info.tvOS.plist"
           assert marker in s
-          dep = "    dependencies:\n      - package: KSPlayer\n        product: KSPlayer\n      - package: KSPlayer\n        product: KSPlayerUI\n"
+          dep = "    dependencies:\n      - package: MPVKit\n        product: MPVKit\n"
           s = s.replace(marker, dep + marker, 1)
-          s += "\npackages:\n  KSPlayer:\n    path: ../KSPlayer\n"
+          s += "\npackages:\n  MPVKit:\n    url: https://github.com/mpvkit/MPVKit\n    exactVersion: 1.1.1\n"
           open('project.yml', 'w').write(s)
           PY
           brew install xcodegen && xcodegen generate
@@ -113,52 +112,6 @@ jobs:
             GuevenPlayer-tvOS-unsigned.ipa
             GuevenPlayer-tvOS-unsigned.ipa.sha256
           generate_release_notes: true
-
-  build-mpv:
-    # Zweite IPA: AVPlayer + VLC (TVVLCKit) + mpv (MPVKit, LGPL). KSPlayer fehlt hier absichtlich:
-    # beide bringen eigene FFmpeg-Frameworks (Libavcodec & Co.) mit und würden sich beim Einbetten überschneiden.
-    needs: build
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Neueste Xcode-Version wählen
-        run: |
-          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
-          [ -n "$latest" ] && sudo xcode-select -s "$latest"
-      - name: MPVKit-Paket + TVVLCKit einbinden
-        run: |
-          python3 - <<'PY'
-          s = open('project.yml').read()
-          marker = "    info:\n      path: Support/Info.tvOS.plist"
-          assert marker in s
-          dep = "    dependencies:\n      - package: MPVKit\n        product: MPVKit\n"
-          s = s.replace(marker, dep + marker, 1)
-          s += "\npackages:\n  MPVKit:\n    url: https://github.com/mpvkit/MPVKit\n    exactVersion: 1.1.1\n"
-          open('project.yml', 'w').write(s)
-          PY
-          brew install xcodegen && xcodegen generate
-          cat > Podfile <<'POD'
-          platform :tvos, '17.0'
-          install! 'cocoapods', :integrate_targets => true
-          target 'GuevenPlayerTV' do
-            pod 'TVVLCKit'
-          end
-          POD
-          pod install
-      - name: Release-Build mit mpv (unsigniert)
-        run: |
-          xcodebuild -workspace GuevenPlayer.xcworkspace -scheme GuevenPlayerTV -configuration Release \
-            -sdk appletvos -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
-            build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            MARKETING_VERSION="1.0" CURRENT_PROJECT_VERSION="${{ github.run_number }}" 2>&1 | grep -E "error:|warning: .*(Libmpv|duplicate)|BUILD (SUCCEEDED|FAILED)" | tail -40
-          test -d build/Build/Products/Release-appletvos/GuevenPlayerTV.app
-          mkdir -p Payload && cp -R build/Build/Products/Release-appletvos/GuevenPlayerTV.app Payload/
-          zip -qry GuevenPlayer-tvOS-mpv-unsigned.ipa Payload
-          ls -lh GuevenPlayer-tvOS-mpv-unsigned.ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tvos-ipa-mpv
-          path: GuevenPlayer-tvOS-mpv-unsigned.ipa
 
   ui-tests:
     # Echte UI-Tests der tvOS-Oberfläche (Demo-Daten, Fernbedienung per XCUIRemote).
