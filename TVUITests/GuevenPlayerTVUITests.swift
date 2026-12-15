@@ -101,7 +101,8 @@ final class GuevenPlayerTVUITests: XCTestCase {
         remote.press(.down)
         let path: [XCUIRemote.Button] = [.right, .down, .left, .down, .right, .up, .left, .up]
         for step in path {
-            if cards.allElementsBoundByIndex.contains(where: { $0.hasFocus }) { break }
+            // Ein Abfrage-Aufruf statt Index-Liste: ändert sich die Liste zwischen Auflisten und Fokus-Prüfung, schlug der Snapshot fehl.
+            if cards.matching(NSPredicate(format: "hasFocus == true")).count > 0 { break }
             remote.press(step)
             Thread.sleep(forTimeInterval: 0.4)
         }
