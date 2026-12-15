@@ -15,7 +15,7 @@ enum VLCEvent {
 }
 
 
-/// Gemeinsame Schnittstelle der Zusatz-Engines (VLC, KSPlayer); AVPlayer bleibt die Standard-Engine.
+/// Gemeinsame Schnittstelle der Zusatz-Engines (VLC, KSPlayer, mpv); AVPlayer bleibt die Standard-Engine.
 @MainActor
 protocol ExternalPlayerEngine: AnyObject {
     var view: UIView { get }
@@ -30,27 +30,35 @@ protocol ExternalPlayerEngine: AnyObject {
 }
 
 extension ExternalEngineKind {
-    nonisolated var isAvailable: Bool { self == .vlc ? VLCEngine.isAvailable : KSEngine.isAvailable }
+    nonisolated var isAvailable: Bool {
+        switch self {
+        case .vlc: VLCEngine.isAvailable
+        case .ksplayer: KSEngine.isAvailable
+        case .mpv: MPVEngine.isAvailable
+        }
+    }
 }
 
-/// Auswahl in den Einstellungen: Automatisch = VLC zuerst, bei Fehler KSPlayer.
+/// Auswahl in den Einstellungen: Automatisch = VLC zuerst, bei Fehler KSPlayer, dann mpv.
 enum ExternalEnginePreference: String, Codable, CaseIterable, Identifiable, Sendable {
-    case auto, vlc, ksplayer
+    case auto, vlc, ksplayer, mpv
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .auto: "Automatisch (VLC, dann KSPlayer)"
+        case .auto: "Automatisch (VLC, KSPlayer, mpv)"
         case .vlc: "Nur VLC"
         case .ksplayer: "Nur KSPlayer"
+        case .mpv: "Nur mpv"
         }
     }
     /// Verfügbare Engines in Versuchsreihenfolge.
     nonisolated var order: [ExternalEngineKind] {
         let wanted: [ExternalEngineKind]
         switch self {
-        case .auto: wanted = [.vlc, .ksplayer]
+        case .auto: wanted = [.vlc, .ksplayer, .mpv]
         case .vlc: wanted = [.vlc]
         case .ksplayer: wanted = [.ksplayer]
+        case .mpv: wanted = [.mpv]
         }
         return wanted.filter(\.isAvailable)
     }

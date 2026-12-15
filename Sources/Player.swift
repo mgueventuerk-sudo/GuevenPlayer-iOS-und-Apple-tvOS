@@ -528,7 +528,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 sessionID = opened.id
                 url = opened.playlist
                 headers = [:]
-            case .vlc, .ksplayer:
+            case .vlc, .ksplayer, .mpv:
                 self.standbyFailed.insert(index)
                 return
             }
@@ -880,10 +880,11 @@ final class PlaybackManager: NSObject, ObservableObject {
             var headers = sourceHeaders
             for (key, value) in item.headers { headers[key] = value }
             switch transport {
-            case .vlc(let u), .ksplayer(let u):
+            case .vlc(let u), .ksplayer(let u), .mpv(let u):
                 guard let self, self.playbackGeneration == generation else { return }
                 var kind = ExternalEngineKind.vlc
                 if case .ksplayer = transport { kind = .ksplayer }
+                if case .mpv = transport { kind = .mpv }
                 self.startVLC(item, url: u, headers: headers, kind: kind)
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 guard !Task.isCancelled, self.playbackGeneration == generation else { return }
@@ -996,7 +997,12 @@ final class PlaybackManager: NSObject, ObservableObject {
                 self.handleVLC(event)
             }
         }
-        let engine: any ExternalPlayerEngine = kind == .vlc ? VLCEngine(onEvent: handler) : KSEngine(onEvent: handler)
+        let engine: any ExternalPlayerEngine
+        switch kind {
+        case .vlc: engine = VLCEngine(onEvent: handler)
+        case .ksplayer: engine = KSEngine(onEvent: handler)
+        case .mpv: engine = MPVEngine(onEvent: handler)
+        }
         AppLog.shared.log("Player", "\(kind.label)-Engine gestartet")
         box.engine = engine
         vlcEngine = engine
