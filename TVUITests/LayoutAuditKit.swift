@@ -32,7 +32,9 @@ enum LayoutAuditKit {
                 findings.append("RANDBAND    \"\(l.label.prefix(40))\" \(l.frame.integral)")
             }
         }
-        let texts = leaves.filter { !$0.label.isEmpty && ($0.type == "\(XCUIElement.ElementType.staticText.rawValue)" || $0.type == "\(XCUIElement.ElementType.button.rawValue)") }
+        // Nur, was den Bildschirm berührt: nicht realisierte Listenzeilen unterhalb liegen im Baum übereinander, sind aber unsichtbar.
+        let onScreen = leaves.filter { $0.frame.maxX > screen.minX && $0.frame.minX < screen.maxX && $0.frame.maxY > screen.minY && $0.frame.minY < screen.maxY }
+        let texts = onScreen.filter { !$0.label.isEmpty && ($0.type == "\(XCUIElement.ElementType.staticText.rawValue)" || $0.type == "\(XCUIElement.ElementType.button.rawValue)") }
         for i in 0..<texts.count {
             for j in (i + 1)..<texts.count {
                 let a = texts[i], b = texts[j]
