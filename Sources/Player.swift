@@ -164,6 +164,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     override init() {
         super.init()
         NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 Task { @MainActor in
                     guard let self, (note.object as? AVPlayerItem) == self.player?.currentItem else { return }
@@ -172,6 +173,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: .AVPlayerItemPlaybackStalled)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 Task { @MainActor in
                     guard let self, (note.object as? AVPlayerItem) == self.player?.currentItem else { return }
@@ -180,6 +182,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 Task { @MainActor in
                     guard let self, (note.object as? AVPlayerItem) == self.player?.currentItem else { return }
@@ -188,15 +191,18 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 Task { @MainActor in self?.handleAudioInterruption(note) }
             }
             .store(in: &cancellables)
         // Speicherwarnung oder Hitze: der Wächter meldet einmal je Inhalt einen Hinweis (Leiter S18), steuert sonst nichts um.
         NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in Task { @MainActor in self?.reportDevicePressure() } }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 Task { @MainActor in
                     guard [.serious, .critical].contains(ProcessInfo.processInfo.thermalState) else { return }
@@ -436,7 +442,14 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// Index der nächsten bereitliegenden Ersatzquelle (nur wenn sie spielbereit ist), in Wechselreihenfolge.
     private var warmIndex: Int? {
         guard let count = currentItem.map({ 1 + $0.fallbackStreamURLs.count }) else { return nil }
-        return SourceFailover.candidateOrder(current: variantIndex, count: count).first { standbys[$0]?.ready == true }
+        return SourceFailover.candidateOrder(current: variantIndex, count: count).first { standbys[$0].map(isUsable) == true }
+    }
+
+    /// Bereit UND gesund: ein Live-Standby spielt stumm mit; steht er oder ist sein Stream abgebrochen, darf er nie übernommen werden (schwarzes Bild).
+    private func isUsable(_ held: Standby) -> Bool {
+        guard held.ready, held.player.currentItem?.status == .readyToPlay else { return false }
+        // Frisch bereite Standbys dürfen noch kurz puffern; danach muss ein Live-Standby laufen.
+        return currentItem?.isLive != true || held.player.timeControlStatus == .playing || Date().timeIntervalSince(held.since) < 8
     }
 
     private func releaseStandby(index: Int) {
@@ -460,6 +473,12 @@ final class PlaybackManager: NSObject, ObservableObject {
         let now = Date()
         for (index, held) in standbys {
             if index == variantIndex { releaseStandby(index: index); continue }
+            if held.ready, !isUsable(held) {
+                AppLog.shared.log("Player", "Ersatzquelle \(index + 1) steht oder ist abgebrochen – wird neu geladen")
+                standbyRetryAt = now.addingTimeInterval(2)
+                releaseStandby(index: index)
+                continue
+            }
             if !held.ready, now.timeIntervalSince(held.since) > 20 {
                 AppLog.shared.log("Player", "Ersatzquelle \(index + 1) nicht bereit nach 20 s – verworfen")
                 standbyFailed.insert(index)
@@ -468,7 +487,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             }
         }
         guard standbyLoading.isEmpty, standbys.count < SourceFailover.maxStandbys,
-              failoverPlayedOnce, isPlaying, !isBuffering, now >= standbyRetryAt, let store else { return }
+              now.timeIntervalSince(failoverStartedAt) >= 1, now >= standbyRetryAt, let store else { return }
         let variants = [item.streamURL] + item.fallbackStreamURLs
         let currentOwner = AppStore.owningAccountID(of: variants[min(variantIndex, variants.count - 1)]) ?? item.accountID
         var usedOwners = Set(standbys.values.map(\.owner))
@@ -509,7 +528,7 @@ final class PlaybackManager: NSObject, ObservableObject {
                 sessionID = opened.id
                 url = opened.playlist
                 headers = [:]
-            case .vlc, .ksplayer:
+            case .vlc, .ksplayer, .mpv:
                 self.standbyFailed.insert(index)
                 return
             }
@@ -549,7 +568,7 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     /// Übernimmt die bereitliegende Ersatzquelle als Hauptplayer. false = nichts bereit (kalter Start folgt).
     private func adoptStandby(index: Int, item: PlaybackItem) -> Bool {
-        guard let held = standbys[index], held.ready else { return false }
+        guard let held = standbys[index], isUsable(held) else { return false }
         held.observer?.invalidate()
         standbys[index] = nil
         // Der Zugang der neuen Hauptquelle ist belegt: weitere Plätze desselben Zugangs freigeben.
@@ -558,7 +577,7 @@ final class PlaybackManager: NSObject, ObservableObject {
         launchHeaders = store?.playbackURL(for: item.streamURL, accountID: item.accountID)?.headers ?? [:]
         attachEngine(held.player, item: item)
         if let playerItem = held.player.currentItem { itemStatusChanged(playerItem) }
-        AppLog.shared.log("Player", "Wechsel auf vorgeladene Ersatzquelle \(index + 1) – ohne Ladezeit")
+        AppLog.shared.log("Player", "Wechsel auf vorgeladene Ersatzquelle \(index + 1) – ohne Ladezeit (Hauptindex \(variantIndex + 1))")
         return true
     }
 
@@ -731,7 +750,10 @@ final class PlaybackManager: NSObject, ObservableObject {
 
     func playPreview(_ item: PlaybackItem) {
         AppLog.shared.log("Player", "Vorschau: \(item.title)")
-        guard presentationItem == nil else { return }   // Vollbild-Player nie durch eine verspätete Vorschau schließen
+        guard presentationItem == nil else {   // Vollbild-Player nie durch eine verspätete Vorschau schließen
+            AppLog.shared.log("Player", "Vorschau übersprungen: Vollbild ist offen")
+            return
+        }
         guard !hasActivePlayback(for: item) else {
             presentationItem = nil
             isPreviewing = true
@@ -774,6 +796,7 @@ final class PlaybackManager: NSObject, ObservableObject {
     private func startPlayback(_ item: PlaybackItem) {
         AppLog.shared.log("Player", "Start Abspielweg: \(item.title)")
         stop(clearItem: false)
+        store?.cancelAutoRefreshForPlayback()
         currentItem = item
         errorMessage = nil
         recoveryMessage = nil
@@ -857,10 +880,11 @@ final class PlaybackManager: NSObject, ObservableObject {
             var headers = sourceHeaders
             for (key, value) in item.headers { headers[key] = value }
             switch transport {
-            case .vlc(let u), .ksplayer(let u):
+            case .vlc(let u), .ksplayer(let u), .mpv(let u):
                 guard let self, self.playbackGeneration == generation else { return }
                 var kind = ExternalEngineKind.vlc
                 if case .ksplayer = transport { kind = .ksplayer }
+                if case .mpv = transport { kind = .mpv }
                 self.startVLC(item, url: u, headers: headers, kind: kind)
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 guard !Task.isCancelled, self.playbackGeneration == generation else { return }
@@ -973,7 +997,12 @@ final class PlaybackManager: NSObject, ObservableObject {
                 self.handleVLC(event)
             }
         }
-        let engine: any ExternalPlayerEngine = kind == .vlc ? VLCEngine(onEvent: handler) : KSEngine(onEvent: handler)
+        let engine: any ExternalPlayerEngine
+        switch kind {
+        case .vlc: engine = VLCEngine(onEvent: handler)
+        case .ksplayer: engine = KSEngine(onEvent: handler)
+        case .mpv: engine = MPVEngine(onEvent: handler)
+        }
         AppLog.shared.log("Player", "\(kind.label)-Engine gestartet")
         box.engine = engine
         vlcEngine = engine

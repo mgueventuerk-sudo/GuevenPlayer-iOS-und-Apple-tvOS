@@ -1071,6 +1071,7 @@ final class AppStore: ObservableObject {
     var isPlaybackActive: @MainActor () -> Bool = { false }
     private var autoRefreshAttempts: [UUID: Date] = [:]
     private var autoRefreshLoop: Task<Void, Never>?
+    private var autoRefreshJob: Task<Void, Error>?
 
     /// Aktualisiert alle Zugänge, deren „alle N Tage“ abgelaufen sind. `silent`: Fehler nur ins Protokoll (Hintergrundtakt).
     func refreshDueAccounts(silent: Bool) async {
@@ -1082,12 +1083,24 @@ final class AppStore: ObservableObject {
                   AutoRefreshSchedule.mayRun(days: account.autoRefreshDays, lastUpdated: account.lastUpdated, now: now, playbackActive: isPlaybackActive()) else { continue }
             autoRefreshAttempts[account.id] = now
             AppLog.shared.log("Zugang", "Automatische Aktualisierung (alle \(account.autoRefreshDays) Tage): \(account.name)")
-            do { try await refresh(account: account) } catch {
+            let job = Task { @MainActor in try await self.refresh(account: account) }
+            autoRefreshJob = job
+            defer { autoRefreshJob = nil }
+            do { try await job.value } catch {
+                if job.isCancelled || error is CancellationError {
+                    // Ein Sender startet: Import abgebrochen, der nächste Takt versucht es erneut.
+                    autoRefreshAttempts[account.id] = nil
+                    AppLog.shared.log("Zugang", "Automatische Aktualisierung abgebrochen (Wiedergabe startet): \(account.name)")
+                    return
+                }
                 if silent { AppLog.shared.error("Zugang", "Automatische Aktualisierung fehlgeschlagen (\(account.name))", error) }
                 else { lastError = UserMessage.text(error, "Der Zugang konnte nicht aktualisiert werden") }
             }
         }
     }
+
+    /// Ein Sender startet: ein laufender automatischer Import würde Netz und CPU belegen und den Stream-Start ausbremsen.
+    func cancelAutoRefreshForPlayback() { autoRefreshJob?.cancel() }
 
     /// Prüft alle 30 Minuten, solange die App läuft: Start und Szenenwechsel allein reichen nicht, wenn sie tagelang offen bleibt.
     func startAutoRefreshLoop() {

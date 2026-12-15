@@ -408,6 +408,8 @@ struct LiveView: View {
             let channel = channels.first(where: { $0.id == selection.channelID }) ?? channels.first
             VStack(alignment: .leading, spacing: 16) {
             Button {
+                // Hoch/Runter im Vollbild zappt in genau dieser Liste, auch wenn es aus der Vorschau geöffnet wird.
+                if let channel, channels.contains(where: { $0.id == channel.id }) { store.zapIDs = channels.map(\.id) }
                 player.presentCurrentPlayback()
                 if let channel { store.markChannelWatched(channel) }
             } label: {

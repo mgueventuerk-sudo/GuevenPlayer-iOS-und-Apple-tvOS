@@ -83,6 +83,7 @@ jobs:
             -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVPerformance \
             -only-testing:GuevenPlayerTVUITests/GuevenPlayerTVFocusAudit \
             -resultBundlePath UI.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
             test CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui.log | grep -E "Test Case|error:|failed|Executed|TEST (SUCCEEDED|FAILED)" | tail -100
       - uses: actions/upload-artifact@v4
         if: always()

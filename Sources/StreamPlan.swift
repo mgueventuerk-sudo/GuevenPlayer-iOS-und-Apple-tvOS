@@ -10,6 +10,8 @@ enum StreamTransport: Equatable, Sendable {
     case vlc(URL)
     /// Dasselbe über KSPlayer (FFmpeg + Metal), falls im Build.
     case ksplayer(URL)
+    /// Dasselbe über mpv (MPVKit: libmpv + FFmpeg, Metal), falls im Build.
+    case mpv(URL)
 
     var label: String {
         switch self {
@@ -17,15 +19,22 @@ enum StreamTransport: Equatable, Sendable {
         case .repackaged: return "HLS-Umpackung"
         case .vlc: return "VLC-Engine"
         case .ksplayer: return "KSPlayer-Engine"
+        case .mpv: return "mpv-Engine"
         }
     }
 }
 
 /// Zusatz-Engines neben AVPlayer (Verfügbarkeit: VLCEngine.swift).
 enum ExternalEngineKind: String, Codable, CaseIterable, Identifiable, Sendable {
-    case vlc, ksplayer
+    case vlc, ksplayer, mpv
     var id: String { rawValue }
-    var label: String { self == .vlc ? "VLC" : "KSPlayer" }
+    var label: String {
+        switch self {
+        case .vlc: "VLC"
+        case .ksplayer: "KSPlayer"
+        case .mpv: "mpv"
+        }
+    }
 }
 
 enum StreamPlan {
@@ -37,7 +46,13 @@ enum StreamPlan {
     static var vlcAvailable: Bool { !externalEngines.isEmpty }
 
     private static func external(_ url: URL) -> [StreamTransport] {
-        externalEngines.map { $0 == .vlc ? .vlc(url) : .ksplayer(url) }
+        externalEngines.map {
+            switch $0 {
+            case .vlc: .vlc(url)
+            case .ksplayer: .ksplayer(url)
+            case .mpv: .mpv(url)
+            }
+        }
     }
 
     /// Letzter Ausweg bei Live-TS: die zweite Engine (VLC/KSPlayer), falls im Build vorhanden.

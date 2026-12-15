@@ -91,6 +91,9 @@ final class StreamPlanTests: XCTestCase {
         XCTAssertEqual(StreamPlan.candidates(for: ts, isLive: true).suffix(2), [.vlc(ts), .ksplayer(ts)])
         StreamPlan.externalEngines = [.ksplayer]
         XCTAssertEqual(StreamPlan.candidates(for: mkv, isLive: false), [.ksplayer(mkv)])
+        StreamPlan.externalEngines = [.vlc, .mpv]
+        XCTAssertEqual(StreamPlan.candidates(for: mkv, isLive: false), [.vlc(mkv), .mpv(mkv)])
+        XCTAssertEqual(ExternalEnginePreference.auto.order.contains(.mpv), MPVEngine.isAvailable)
     }
 
     func testXtreamLiveTsTriesHlsFirst() {
