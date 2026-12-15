@@ -22,6 +22,8 @@ struct PlayerView: View {
     @State private var sidePanel: PlayerSidePanelKind?
     @State private var recordingChannel: Channel?
     @State private var previousChannelID: String?
+    @State private var anchor = ReturnAnchor()
+    @State private var anchorTask: Task<Void, Never>?
     @State private var lastTransportInteraction = Date.distantPast
     @State private var zapBanner: ZapBannerInfo?
     @State private var zapTask: Task<Void, Never>?
@@ -162,7 +164,7 @@ struct PlayerView: View {
                     .zIndex(20)
                 }
                 if let kind = sidePanel {
-                    PlayerSidePanel(kind: kind, manager: manager, fillScreen: $fillScreen, switchTo: { sidePanel = $0 }) { sidePanel = nil }
+                    PlayerSidePanel(kind: kind, manager: manager, fillScreen: $fillScreen, anchorName: anchor.name(current: manager.currentItem?.id), returnToAnchor: returnToAnchor, switchTo: { sidePanel = $0 }) { sidePanel = nil }
                         .zIndex(21)
                 }
             }
@@ -216,12 +218,14 @@ struct PlayerView: View {
         #endif
         .onChange(of: manager.currentItem?.id) { old, new in
             if manager.currentItem?.isLive == true, let old, old != new { previousChannelID = old }
+            scheduleAnchor()
         }
+        .onAppear { scheduleAnchor() }
         .appSheet(item: $recordingChannel) { channel in
             RecordingScheduleView(channel: channel)
                 .environmentObject(store)
         }
-        .onDisappear { hideTask?.cancel(); zapTask?.cancel(); bannerHideTask?.cancel(); seekHUDTask?.cancel() }
+        .onDisappear { anchorTask?.cancel(); hideTask?.cancel(); zapTask?.cancel(); bannerHideTask?.cancel(); seekHUDTask?.cancel() }
         .onChange(of: manager.errorMessage == nil) { _, cleared in if cleared { showProblemDialog = false } }
         .animation(.easeInOut(duration: 0.25), value: manager.errorMessage == nil)
         // Live: Fehler blockiert nicht (Hoch/Runter zappt weiter); der Dialog erscheint erst mit OK. Film/Serie: sofort.
@@ -405,6 +409,26 @@ struct PlayerView: View {
         }
         .font(controlActionFont)
         .foregroundStyle(.white)
+    }
+
+    /// Läuft ein Live-Sender 3 s, gilt er als Ankerpunkt für „Zurück zu …“ im Mehr-Menü.
+    private func scheduleAnchor() {
+        anchorTask?.cancel()
+        guard let item = manager.currentItem, item.isLive else { return }
+        let id = item.id, name = item.title
+        anchorTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(ReturnAnchor.settleSeconds * 1_000_000_000))
+            guard !Task.isCancelled, manager.currentItem?.id == id else { return }
+            anchor.settled(id: id, name: name)
+        }
+    }
+
+    private func returnToAnchor() {
+        guard let id = anchor.target(current: manager.currentItem?.id), let channel = store.channel(withID: id) else { return }
+        store.markChannelWatched(channel)
+        manager.play(store.playbackItem(for: channel))
+        sidePanel = nil
+        revealControls()
     }
 
     private func goPrevious() {

@@ -467,6 +467,7 @@ struct AccountDetailView: View {
                         .textInputAutocapitalization(.never)
                     QRFieldButton(title: "XMLTV-Adresse", secret: false, text: stringBinding(\.customEpgURL))
                 }
+                if current.type == .xtream { epgShiftCheckRow }
                 Button("EPG jetzt laden") {
                     Task {
                         do {
@@ -476,6 +477,7 @@ struct AccountDetailView: View {
                     }
                 }
             }
+            providerScoreSection
         }
         .glassForm()
         .navigationTitle(account.name)
@@ -484,6 +486,51 @@ struct AccountDetailView: View {
         .padding(.horizontal, 42)
         .padding(.top, 8)
         #endif
+    }
+
+    @State private var epgSuggestion: Int?
+    @State private var epgCheckInfo: String?
+    @State private var epgChecking = false
+    @State private var scoreVersion = 0
+
+    /// Prüft das gespeicherte EPG gegen das Kurz-EPG des Anbieters; übernimmt den Vorschlag erst auf Knopfdruck.
+    @ViewBuilder private var epgShiftCheckRow: some View {
+        if let suggestion = epgSuggestion {
+            Button("Vorschlag übernehmen: \(suggestion > 0 ? "+" : "")\(suggestion) h") {
+                let value = min(12, max(-12, current.epgShiftHours + suggestion))
+                update { $0.epgShiftHours = value }
+                epgSuggestion = nil
+                epgCheckInfo = "EPG-Verschiebung auf \(value) h gesetzt – „EPG jetzt laden“ wendet sie an"
+            }
+        } else {
+            Button(epgChecking ? "EPG-Zeit wird geprüft …" : "EPG-Zeit prüfen") {
+                epgChecking = true
+                epgCheckInfo = nil
+                Task {
+                    let finding = await store.detectEPGShift(account: current)
+                    epgChecking = false
+                    if let finding {
+                        epgSuggestion = finding.hours
+                        epgCheckInfo = "Vorschlag: \(finding.hours > 0 ? "+" : "")\(finding.hours) h – \(finding.agreeing) von \(finding.channels) geprüften Sendern stimmen überein"
+                    } else {
+                        epgCheckInfo = "Keine auffällige Abweichung gefunden (oder zu wenige Sender mit beiden Programmdaten zum Vergleichen)"
+                    }
+                }
+            }
+            .disabled(epgChecking)
+        }
+        if let epgCheckInfo { Text(epgCheckInfo).font(.footnote).foregroundStyle(.secondary) }
+    }
+
+    private var providerScoreSection: some View {
+        Section("Anbieter-Bewertung") {
+            let _ = scoreVersion
+            Text(store.providerScorecard.card(current.id.uuidString).summary()).foregroundStyle(.secondary)
+            Button("Anbieter-Bewertung zurücksetzen", role: .destructive) {
+                store.providerScorecard.forget(current.id.uuidString)
+                scoreVersion += 1
+            }
+        }
     }
 
     private var current: PlaylistAccount {

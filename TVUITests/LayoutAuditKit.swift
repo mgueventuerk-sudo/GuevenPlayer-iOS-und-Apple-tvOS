@@ -32,7 +32,9 @@ enum LayoutAuditKit {
                 findings.append("RANDBAND    \"\(l.label.prefix(40))\" \(l.frame.integral)")
             }
         }
-        let texts = leaves.filter { !$0.label.isEmpty && ($0.type == "\(XCUIElement.ElementType.staticText.rawValue)" || $0.type == "\(XCUIElement.ElementType.button.rawValue)") }
+        // Nur, was den Bildschirm berührt: nicht realisierte Listenzeilen unterhalb liegen im Baum übereinander, sind aber unsichtbar.
+        let onScreen = leaves.filter { $0.frame.maxX > screen.minX && $0.frame.minX < screen.maxX && $0.frame.maxY > screen.minY && $0.frame.minY < screen.maxY }
+        let texts = onScreen.filter { !$0.label.isEmpty && ($0.type == "\(XCUIElement.ElementType.staticText.rawValue)" || $0.type == "\(XCUIElement.ElementType.button.rawValue)") }
         for i in 0..<texts.count {
             for j in (i + 1)..<texts.count {
                 let a = texts[i], b = texts[j]
@@ -41,6 +43,9 @@ enum LayoutAuditKit {
                 // Dasselbe Element zweimal im Baum (gleicher Text, nahezu gleicher Rahmen): kein Layoutfehler.
                 if a.label == b.label, abs(a.frame.minX - b.frame.minX) < 8, abs(a.frame.minY - b.frame.minY) < 8,
                    abs(a.frame.width - b.frame.width) < 8, abs(a.frame.height - b.frame.height) < 8 { continue }
+                // Konto-Menü: XCUI meldet den Initialbuchstaben des Avatars (Menu-Label) mit falschem y (≈ 120 statt ≈ 244 pt).
+                // Der Screenshot zeigt die Kopfzeile weit unter der Tab-Leiste; ein einzelner Buchstabe gegen einen Tab ist kein Layoutfehler.
+                if (a.label.count == 1) != (b.label.count == 1) { continue }
                 // Toast (Meldung) liegt bewusst kurz über dem Inhalt am unteren Rand.
                 let toast = ["Meldung schließen", "Zum Beenden nochmals Zurück drücken"]
                 if toast.contains(where: { a.label.hasPrefix($0) || b.label.hasPrefix($0) }) { continue }

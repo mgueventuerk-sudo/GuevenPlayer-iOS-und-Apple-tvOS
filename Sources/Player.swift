@@ -90,6 +90,11 @@ final class PlaybackManager: NSObject, ObservableObject {
     @Published var isBuffering = false { didSet { updateIdleTimer() } }
     @Published var recoveryMessage: String?
     @Published var playbackRate: Float = 1.0
+    /// Ton- und Untertitel-Versatz in ms (nur VLC/mpv); je Inhalt gemerkt.
+    @Published private(set) var audioDelayMs = 0
+    @Published private(set) var subtitleDelayMs = 0
+    private let audioDelayMemory = DelayMemory(kind: .audio)
+    private let subtitleDelayMemory = DelayMemory(kind: .subtitle)
     @Published var sleepTimerEnd: Date?
     @Published var audioTracks: [TrackChoice] = []
     @Published var subtitleTracks: [TrackChoice] = []
@@ -148,6 +153,8 @@ final class PlaybackManager: NSObject, ObservableObject {
     private var failoverStallSince: Date?
     private var failoverStableSince: Date?
     private var failoverRemember = true
+    /// Aufeinanderfolgende Start-Timeouts je Quelladresse; ein Start mit Bild setzt sie zurück (Android `LiveFailover`).
+    private var startTimeoutStrikes: [String: Int] = [:]
     private let pathMonitor = NWPathMonitor()
     private var lastPathSignature = ""
     private var lastPathSatisfied = true
@@ -232,6 +239,12 @@ final class PlaybackManager: NSObject, ObservableObject {
             clock: { PlaybackManager.uptimeMs() }
         )
         supervisor.hasUntriedVariant = { [weak self] in !(self?.untriedVariantIndexes.isEmpty ?? true) }
+        supervisor.onScore = { [weak self] provider, points in
+            guard let self, let card = self.store?.providerScorecard else { return }
+            guard points == nil else { card.recordProblem(provider, points: points ?? 0); return }
+            card.recordPlay(provider)
+            self.recordClaim4k(provider, card)
+        }
         supervisor.observeStatus { [weak self] status in
             self?.applySupervisorStatus(status)
         }
@@ -344,7 +357,12 @@ final class PlaybackManager: NSObject, ObservableObject {
             if transports.indices.contains(transportIndex), case .repackaged = transports[transportIndex] { repackaged = true }
             let began = max(failoverStartedAt, launchedAt)
             if now.timeIntervalSince(began) > SourceFailover.startTimeout(isLive: item.isLive, repackaged: repackaged) {
-                _ = failOver(reason: "Start-Zeitüberschreitung", remember: true)
+                // Ein einzelnes Überschreiten kann ein langsamer Kaltstart sein: erst beim zweiten Mal in Folge die Ausweichquelle merken.
+                let url = ([item.streamURL] + item.fallbackStreamURLs)[min(max(variantIndex, 0), item.fallbackStreamURLs.count)]
+                if startTimeoutStrikes.count >= SourceFailover.maxTrackedVariants { startTimeoutStrikes.removeAll() }
+                let strikes = (startTimeoutStrikes[url] ?? 0) + 1
+                startTimeoutStrikes[url] = strikes
+                _ = failOver(reason: "Start-Zeitüberschreitung", remember: strikes >= SourceFailover.startTimeoutsBeforeRemember)
             }
             return
         }
@@ -618,6 +636,35 @@ final class PlaybackManager: NSObject, ObservableObject {
         let names = item.sourceNames
         let raw = variantIndex < names.count ? names[variantIndex] : item.title
         return MediaTitle.parse(raw).resolution
+    }
+
+    /// Wirbt die gewählte Quelle mit 4K/8K und läuft stabil: Stimmt das Bild? Zählt für die Anbieter-Bewertung.
+    private func recordClaim4k(_ provider: String, _ card: ProviderScorecard) {
+        guard let item = currentItem, let size = player?.currentItem?.presentationSize, size.width > 0 else { return }
+        let names = item.sourceNames
+        let raw = variantIndex < names.count ? names[variantIndex] : item.title
+        guard ProviderScorecard.claims4k(MediaTitle.parse(raw).resolution) else { return }
+        card.recordClaim4k(provider, real: ProviderScorecard.isReal4k(width: Int(size.width), height: Int(size.height)))
+    }
+
+    private func applyDelays(to engine: any ExternalPlayerEngine) {
+        guard engine.supportsDelay else { return }
+        engine.setAudioDelay(ms: audioDelayMs)
+        engine.setSubtitleDelay(ms: subtitleDelayMs)
+    }
+
+    /// Schaltet den Versatz eine Stufe weiter und merkt ihn für diesen Inhalt.
+    func cycleDelay(_ kind: DelayKind) {
+        guard let engine = vlcEngine, engine.supportsDelay, let key = currentItem?.contentKey else { return }
+        switch kind {
+        case .audio:
+            audioDelayMs = kind.next(after: audioDelayMs)
+            audioDelayMemory.save(key, ms: audioDelayMs)
+        case .subtitle:
+            subtitleDelayMs = kind.next(after: subtitleDelayMs)
+            subtitleDelayMemory.save(key, ms: subtitleDelayMs)
+        }
+        applyDelays(to: engine)
     }
 
     /// Technische Daten des laufenden Streams als Anzeigezeilen.
@@ -1009,6 +1056,9 @@ final class PlaybackManager: NSObject, ObservableObject {
         let cushion = Int(store?.settings.liveCushionSeconds ?? 4) * 1000
         engine.open(url: url, headers: headers, startAt: item.isLive ? 0 : item.startPosition, cacheMs: max(1500, cushion))
         engine.setRate(playbackRate)
+        audioDelayMs = audioDelayMemory.get(item.contentKey) ?? 0
+        subtitleDelayMs = subtitleDelayMemory.get(item.contentKey) ?? 0
+        applyDelays(to: engine)
         isPlaying = true
         if supervisorEnabled { supervisor?.onPrepared() }
     }
@@ -1018,14 +1068,16 @@ final class PlaybackManager: NSObject, ObservableObject {
         switch event {
         case .playing:
             vlcStarted = true
+            if let engine = vlcEngine { applyDelays(to: engine) }   // VLC setzt den Versatz beim Start des Mediums zurück
             isPlaying = true
             errorMessage = nil
             recoveryMessage = nil
             failoverPlayedOnce = true
-            if failoverRemember, var working = currentItem {
+            if var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
-                store?.recordWorkingStream(working)
+                startTimeoutStrikes[working.streamURL] = nil
+                if failoverRemember { store?.recordWorkingStream(working) }
             }
         case .paused: isPlaying = false
         case .buffering(let on): isBuffering = on
@@ -1060,10 +1112,11 @@ final class PlaybackManager: NSObject, ObservableObject {
             recoveryMessage = nil
             failoverPlayedOnce = true
             applyDisplayCriteria(for: item)
-            if failoverRemember, var working = currentItem {
+            if var working = currentItem {
                 let variants = [working.streamURL] + working.fallbackStreamURLs
                 working.streamURL = variants[min(max(variantIndex, 0), variants.count - 1)]
-                store?.recordWorkingStream(working)
+                startTimeoutStrikes[working.streamURL] = nil
+                if failoverRemember { store?.recordWorkingStream(working) }
             }
         default:
             break
@@ -1499,6 +1552,9 @@ final class PlaybackManager: NSObject, ObservableObject {
 }
 
 enum SourceFailover {
+    /// So viele Start-Timeouts derselben Quelle in Folge, bis die Ausweichquelle gemerkt wird.
+    static let startTimeoutsBeforeRemember = 2
+    static let maxTrackedVariants = 64
     /// Wie Android `LiveFailover`: 3 s Live, 8 s Film/Serie (Start und Hänger).
     /// Umpackung (lokaler HLS-Server) liefert die Playlist erst nach zwei Segmenten: dort 10 s statt 3 s.
     static func startTimeout(isLive: Bool, repackaged: Bool = false) -> TimeInterval {
