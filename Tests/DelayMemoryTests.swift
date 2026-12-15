@@ -49,3 +49,21 @@ final class DelayMemoryTests: XCTestCase {
         XCTAssertNil(memory.get("k"))
     }
 }
+
+final class DelayBackupTests: XCTestCase {
+    func testSnapshotKeepsOnlyDelayKeysWithIntegerValues() {
+        let all: [String: Any] = ["delay.audio.ch:1": "500", "delay.sub.x": "kaputt", "andere": "1", "delay.audio.ch:2": 3]
+        XCTAssertEqual(DelayBackup.snapshot(all), ["delay.audio.ch:1": "500"])
+    }
+
+    func testRestoreReplacesOldAndRejectsForeignKeys() {
+        let suite = UserDefaults(suiteName: "DelayBackupTests")!
+        suite.removePersistentDomain(forName: "DelayBackupTests")
+        suite.set("250", forKey: "delay.audio.alt")
+        DelayBackup.restore(["delay.audio.neu": "500", "fremd": "7", "delay.audio.bad": "x"], into: suite)
+        XCTAssertNil(suite.string(forKey: "delay.audio.alt"))
+        XCTAssertEqual(suite.string(forKey: "delay.audio.neu"), "500")
+        XCTAssertNil(suite.string(forKey: "fremd"))
+        XCTAssertNil(suite.string(forKey: "delay.audio.bad"))
+    }
+}

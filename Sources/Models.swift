@@ -631,6 +631,9 @@ struct BackupPayload: Codable, Sendable {
     var passwords: [String: String]
     var progress: [String: PlaybackProgress]
     var exportedAt: Date
+    /// Eigene Smart-Gruppen (je eine codierte Zeile) und gemerkte Versätze („delay.…“); fehlen in älteren Sicherungen.
+    var smartGroups: [String]? = nil
+    var delays: [String: String]? = nil
 }
 
 enum AppError: LocalizedError, Sendable {
