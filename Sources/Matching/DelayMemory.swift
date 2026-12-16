@@ -44,3 +44,26 @@ final class DelayMemory: @unchecked Sendable {
         if ms == 0 { defaults.removeObject(forKey: storageKey(key)) } else { defaults.set(String(ms), forKey: storageKey(key)) }
     }
 }
+
+/// Sicherung der gemerkten Ton-/Untertitel-Versätze (Schlüssel „delay.…“ in UserDefaults).
+enum DelayBackup {
+    static let prefix = "delay."
+    static let maxEntries = 10_000
+
+    static func snapshot(_ defaults: [String: Any]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (key, value) in defaults where key.hasPrefix(prefix) {
+            if let text = value as? String, Int(text) != nil { out[key] = text }
+            if out.count >= maxEntries { break }
+        }
+        return out
+    }
+
+    /// Nur gültige Schlüssel und ganzzahlige Werte; alte Versätze werden ersetzt.
+    static func restore(_ entries: [String: String], into defaults: UserDefaults) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) { defaults.removeObject(forKey: key) }
+        for (key, value) in entries.prefix(maxEntries) where key.hasPrefix(prefix) && Int(value) != nil {
+            defaults.set(value, forKey: key)
+        }
+    }
+}

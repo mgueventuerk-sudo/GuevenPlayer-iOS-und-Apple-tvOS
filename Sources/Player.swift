@@ -670,7 +670,18 @@ final class PlaybackManager: NSObject, ObservableObject {
     /// Technische Daten des laufenden Streams als Anzeigezeilen.
     func streamInfoLines() -> [(String, String)] {
         var lines: [(String, String)] = []
-        guard let item = player?.currentItem else { return lines }
+        let engineType = vlcEngine.map { String(describing: type(of: $0)) }
+        func extras() -> [(String, String)] {
+            var rows: [(String, String)] = []
+            if let item = currentItem,
+               let row = StreamInfoExtras.source(index: activeVariant, count: 1 + item.fallbackStreamURLs.count,
+                                                 name: item.sourceNames.indices.contains(activeVariant) ? item.sourceNames[activeVariant] : nil) {
+                rows.append(row)
+            }
+            rows.append(("Player", StreamInfoExtras.engineName(typeName: engineType)))
+            return rows
+        }
+        guard let item = player?.currentItem else { return extras() }
         if !transports.isEmpty { lines.append(("Abspielweg", transports[min(transportIndex, transports.count - 1)].label)) }
         let size = item.presentationSize
         if size.width > 0 { lines.append(("Auflösung", "\(Int(size.width))×\(Int(size.height))")) }
@@ -691,7 +702,7 @@ final class PlaybackManager: NSObject, ObservableObject {
            let desc = (audio.formatDescriptions as? [CMFormatDescription])?.first {
             lines.append(("Audiocodec", fourCC(CMFormatDescriptionGetMediaSubType(desc))))
         }
-        return lines
+        return lines + extras()
     }
 
     private func fourCC(_ code: FourCharCode) -> String {

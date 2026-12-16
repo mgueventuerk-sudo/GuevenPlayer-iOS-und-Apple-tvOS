@@ -2640,7 +2640,9 @@ final class AppStore: ObservableObject {
         if let tmdbKey = KeychainStore.get("settings.tmdb.apiKey"), !tmdbKey.isEmpty {
             passwords["settings.tmdb.apiKey"] = tmdbKey
         }
-        let payload = BackupPayload(accounts: accounts, settings: settings, favorites: Array(favoriteKeys), passwords: passwords, progress: progress, exportedAt: Date())
+        let payload = BackupPayload(accounts: accounts, settings: settings, favorites: Array(favoriteKeys), passwords: passwords, progress: progress, exportedAt: Date(),
+                                    smartGroups: userSmartGroups.map(\.encoded),
+                                    delays: DelayBackup.snapshot(UserDefaults.standard.dictionaryRepresentation()))
         return try BackupCrypto.encrypt(payload, password: password)
     }
 
@@ -2670,6 +2672,12 @@ final class AppStore: ObservableObject {
         invalidateDerivedCaches()
         progress = payload.progress
         for (key, value) in payload.passwords { KeychainStore.set(value, key: key) }
+        // Ältere Sicherungen ohne diese Abschnitte lassen den bisherigen Stand unangetastet.
+        if let lines = payload.smartGroups {
+            userSmartGroups = Array(lines.compactMap(UserSmartGroup.decode).prefix(UserSmartGroup.maxGroups))
+            smartGroupStore.save(userSmartGroups)
+        }
+        if let delays = payload.delays { DelayBackup.restore(delays, into: .standard) }
         save()
     }
 
