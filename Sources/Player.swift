@@ -834,12 +834,12 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     /// Das Vollbild wurde aus der laufenden Vorschau geöffnet: Zurück gibt denselben, weiterlaufenden Stream an die Vorschau
-    /// zurück (kein Stopp, keine neue Verbindung). Nur für Live auf AVPlayer ohne Fehler und solange nicht umgeschaltet wurde.
+    /// zurück (kein Stopp, keine neue Verbindung). Nur für Live (AVPlayer oder Zusatz-Engine) ohne Fehler und solange nicht umgeschaltet wurde.
     @discardableResult
     func returnToPreviewIfPossible() -> Bool {
         defer { previewOriginID = nil }
         guard let origin = previewOriginID, let item = currentItem, item.isLive, item.id == origin,
-              player != nil, vlcEngine == nil, errorMessage == nil else { return false }
+              (player != nil || vlcEngine != nil), errorMessage == nil else { return false }
         presentationItem = nil
         isPreviewing = true
         player?.isMuted = false
