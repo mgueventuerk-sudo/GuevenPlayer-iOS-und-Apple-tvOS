@@ -3,7 +3,6 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlaybackManager
-    @Environment(\.accentPalette) private var accent
     @State private var query = ""
     @State private var debouncedQuery = ""
     @State private var hits: [SearchHit] = []
@@ -125,12 +124,7 @@ struct SearchView: View {
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.callout.weight(.semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 6)
-                .foregroundStyle(selected ? AnyShapeStyle(Color.black) : AnyShapeStyle(ForegroundStyle()))
-                .background(selected ? accent.primary : Color.clear, in: Capsule())
+            FilterChipLabel(title: title, selected: selected)
         }
         .buttonStyle(TVRowButtonStyle())
     }

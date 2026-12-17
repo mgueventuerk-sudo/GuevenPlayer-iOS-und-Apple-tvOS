@@ -157,12 +157,7 @@ struct GuideView: View {
             selectedCategoryID = id
             limit = 40
         } label: {
-            Text(title)
-                .font(.callout.weight(.semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 6)
-                .foregroundStyle(selectedCategoryID == id ? AnyShapeStyle(Color.black) : AnyShapeStyle(ForegroundStyle()))
-                .background(selectedCategoryID == id ? accent.primary : Color.clear, in: Capsule())
+            FilterChipLabel(title: title, selected: selectedCategoryID == id)
         }
         .buttonStyle(TVRowButtonStyle())
     }

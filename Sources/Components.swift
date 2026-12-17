@@ -895,6 +895,24 @@ struct TVRowButtonStyle: ButtonStyle {
 }
 #endif
 
+/// Schrift eines Filter-Chips in einer Zeile mit TVRowButtonStyle: dunkel, sobald der Chip gewählt oder fokussiert ist
+/// (Fokus-Feld ist weiß), sonst weiß. Die Farbe wird hier ausdrücklich gesetzt, statt sie vom Stil erben zu lassen.
+struct FilterChipLabel: View {
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accentPalette) private var accent
+    let title: String
+    let selected: Bool
+
+    var body: some View {
+        Text(title)
+            .font(.callout.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .foregroundStyle(selected || isFocused ? Color(red: 0.07, green: 0.07, blue: 0.07) : Color.white)
+            .background(selected ? accent.primary : Color.clear, in: Capsule())
+    }
+}
+
 struct CategoryChips: View {
     @Environment(\.accentPalette) private var accent
     let categories: [MediaCategory]
