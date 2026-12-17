@@ -128,12 +128,13 @@ final class PreferredEngineTests: XCTestCase {
         XCTAssertEqual(StreamPlan.candidates(for: hls, isLive: true).first, .direct(hls))
     }
 
-    func testUnavailableEngineIsIgnored() {
-        // Im Test-Build sind VLC/mpv nur Stubs: nicht verfügbar → Reihenfolge unverändert.
+    func testPreferredEngineComesFirstAndKeepsFallback() {
         defer { StreamPlan.preferredEngine = nil }
-        StreamPlan.preferredEngine = .vlc
-        let expected = VLCEngine.isAvailable ? StreamTransport.vlc(hls) : .direct(hls)
-        XCTAssertEqual(StreamPlan.candidates(for: hls, isLive: true).first, expected)
+        StreamPlan.preferredEngine = .mpv
+        let list = StreamPlan.candidates(for: hls, isLive: true)
+        XCTAssertEqual(list.first, .mpv(hls))
+        XCTAssertTrue(list.contains(.direct(hls)))
+        XCTAssertEqual(list.filter { $0 == .mpv(hls) }.count, 1)
     }
 
     func testChoiceMapsToEngineKind() {
