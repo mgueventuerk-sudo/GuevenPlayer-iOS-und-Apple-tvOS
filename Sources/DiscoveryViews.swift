@@ -74,10 +74,29 @@ struct SearchView: View {
                     EmptyState(icon: "magnifyingglass", title: "Nichts gefunden", message: "Für „\(debouncedQuery)“ gibt es hier keine Treffer.")
                         .listRowBackground(Color.clear)
                 }
-                ForEach(filteredHits) { hit in
-                    SearchHitRow(hit: hit) { open(hit) }
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                // Wie Android TV: je Bereich eine Überschrift mit Trefferzahl und eine waagerechte Reihe (Sender-Kacheln, Poster).
+                ForEach(ContentType.allCases) { type in
+                    let rows = filteredHits.filter { $0.type == type }
+                    if !rows.isEmpty {
+                        Section {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(alignment: .top, spacing: 24) {
+                                    ForEach(rows) { hit in
+                                        SearchHitTile(hit: hit) { open(hit) }
+                                    }
+                                }
+                                .padding(.vertical, 12)
+                            }
+                            .scrollClipDisabled()
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
+                        } header: {
+                            HStack(spacing: 10) {
+                                Text(type.title).font(.title3.weight(.semibold))
+                                Text("\(rows.count) Treffer").font(.callout).foregroundStyle(Color.dimText)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -135,37 +154,35 @@ struct SearchView: View {
     }
 }
 
-struct SearchHitRow: View {
-    @Environment(\.accentPalette) private var accent
+struct SearchHitTile: View {
     let hit: SearchHit
     let action: () -> Void
 
+    private var width: CGFloat { hit.type == .live ? (PlatformLayout.isTV ? 300 : 180) : (PlatformLayout.isTV ? 200 : 120) }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 if hit.type == .live {
-                    LogoImage(urlString: hit.imageURL, size: 58)
-                } else {
-                    PosterImage(urlString: hit.imageURL).frame(width: 58, height: 87)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(hit.title).font(.headline).lineLimit(2)
-                    HStack {
-                        Text(hit.type.title)
-                        if let subtitle = hit.subtitle { Text("· \(subtitle)") }
+                    ZStack(alignment: .topLeading) {
+                        Brand.panel
+                        LogoImage(urlString: hit.imageURL, size: width * 0.5)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if let badge = hit.badges.first { BadgeRow(badges: [badge]).padding(8) }
                     }
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+                } else {
+                    PosterImage(urlString: hit.imageURL, title: hit.title)
+                }
+                Text(hit.title).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(hit.subtitle ?? (hit.type == .live ? "Live" : hit.type.title))
                     .font(.tvSmall)
                     .foregroundStyle(Color.dimText)
-                    BadgeRow(badges: hit.badges)
-                }
-                Spacer()
-                Image(systemName: hit.type == .series ? "chevron.right" : "play.circle.fill")
-                    .foregroundStyle(accent.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
-            .background(Brand.panel, in: RoundedRectangle(cornerRadius: Studio.radius, style: .continuous))
+            .frame(width: width, alignment: .leading)
         }
         .buttonStyle(GuevenCardButtonStyle())
     }
