@@ -441,7 +441,10 @@ struct LiveView: View {
                 if let channel { store.markChannelWatched(channel) }
             } label: {
                 ZStack(alignment: .bottomLeading) {
-                    if player.isPreviewing, player.player != nil {
+                    if player.isPreviewing, let engine = player.vlcEngine {
+                        VLCSurface(view: engine.view)
+                            .allowsHitTesting(false)
+                    } else if player.isPreviewing, player.player != nil {
                         PlayerSurface(player: player.player)
                             .allowsHitTesting(false)
                     } else {
