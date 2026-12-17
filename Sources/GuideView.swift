@@ -161,7 +161,7 @@ struct GuideView: View {
                 .font(.callout.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 6)
-                .foregroundStyle(selectedCategoryID == id ? Color.black : Color.primary)
+                .foregroundStyle(selectedCategoryID == id ? AnyShapeStyle(Color.black) : AnyShapeStyle(ForegroundStyle()))
                 .background(selectedCategoryID == id ? accent.primary : Color.clear, in: Capsule())
         }
         .buttonStyle(TVRowButtonStyle())

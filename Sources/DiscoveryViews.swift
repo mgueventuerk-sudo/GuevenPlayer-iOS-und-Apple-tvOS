@@ -129,7 +129,7 @@ struct SearchView: View {
                 .font(.callout.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 6)
-                .foregroundStyle(selected ? Color.black : Color.primary)
+                .foregroundStyle(selected ? AnyShapeStyle(Color.black) : AnyShapeStyle(ForegroundStyle()))
                 .background(selected ? accent.primary : Color.clear, in: Capsule())
         }
         .buttonStyle(TVRowButtonStyle())
