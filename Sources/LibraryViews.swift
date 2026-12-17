@@ -13,6 +13,8 @@ struct MoviesView: View {
     @State private var filterDone = false
     @State private var counts: [String: Int] = [:]
     @State private var continueItems: [Movie] = []
+    @State private var continueIDs: Set<String> = []
+    @State private var continueOnly = false
     @State private var continueFractions: [String: Double] = [:]
     @State private var jumpTarget: String?
     @FocusState private var focusedID: String?
@@ -48,7 +50,7 @@ struct MoviesView: View {
                 NavigationStack {
                     #if os(tvOS)
                     HStack(alignment: .top, spacing: PlatformLayout.columnGap) {
-                        TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
+                        TVLibrarySidebar(categories: store.movieCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, continueOnly: $continueOnly, counts: counts)
                             .frame(width: TV.Layout.sidebarWidth)
                             .padding(.leading, -8)
                         movieGrid
@@ -160,10 +162,14 @@ struct MoviesView: View {
             visibleLimit = 120
             refreshFiltered()
         }
+        .onChange(of: continueOnly) { _, _ in
+            visibleLimit = 120
+            refreshFiltered()
+        }
     }
 
     @ViewBuilder private var movieContinueRow: some View {
-        if searchText.isEmpty, selectedCategoryID == nil, !favoritesOnly, !continueItems.isEmpty {
+        if searchText.isEmpty, selectedCategoryID == nil, !favoritesOnly, !continueOnly, !continueItems.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Weiterschauen").font(.title3.weight(.bold)).padding(.leading, 8)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -198,9 +204,10 @@ struct MoviesView: View {
         }
         for entry in entries {
             if let m = byKey[entry.key] { result.append(m); fractions[m.id] = entry.progress.fraction }
-            if result.count == 12 { break }
+            if result.count == 40 { break }
         }
-        continueItems = result
+        continueItems = Array(result.prefix(12))
+        continueIDs = Set(result.map(\.id))
         continueFractions = fractions
     }
 
@@ -235,6 +242,7 @@ struct MoviesView: View {
     }
 
     private var selectedCategoryName: String {
+        if continueOnly { return "Weiterschauen" }
         if favoritesOnly { return "Lieblingsfilme" }
         return store.movieCategories.first(where: { $0.id == selectedCategoryID })?.name ?? "Filme"
     }
@@ -251,12 +259,15 @@ struct MoviesView: View {
         filterTask?.cancel()
         let rowsInput = store.visibleMovies
         let favorites = favoritesOnly
+        let onlyContinue = continueOnly
+        let continueSet = continueIDs
         let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
             let worker = Task.detached(priority: .userInitiated) {
                 var rows = rowsInput
                 if favorites { rows = rows.filter(\.favorite) }
+                if onlyContinue { rows = rows.filter { continueSet.contains($0.id) } }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
                     rows = Perf.measure("Suche") { SearchMatch.filter(rows, query: query) { [NameIndex.key($0.name), NameIndex.key($0.rawName)] } }
@@ -279,6 +290,7 @@ struct TVLibrarySidebar: View {
     let categories: [MediaCategory]
     @Binding var selectedID: String?
     @Binding var favoritesOnly: Bool
+    @Binding var continueOnly: Bool
     /// Einträge je Kategorie (leer = keine Zähler).
     var counts: [String: Int] = [:]
     /// Fokus-Gruppe wie in Live: Rückkehr aus dem Raster landet auf der gewählten Kategorie, nicht auf einer Nachbarzeile.
@@ -291,14 +303,23 @@ struct TVLibrarySidebar: View {
                 Button {
                     selectedID = nil
                     favoritesOnly = false
+                    continueOnly = false
                 } label: { Label("Alle", systemImage: "square.grid.2x2") }
-                .buttonStyle(TVRowButtonStyle(selected: selectedID == nil && !favoritesOnly, onFocus: { selectedID = nil; favoritesOnly = false }))
-                .prefersDefaultFocus(selectedID == nil && !favoritesOnly, in: sidebarScope)
+                .buttonStyle(TVRowButtonStyle(selected: selectedID == nil && !favoritesOnly && !continueOnly, onFocus: { selectedID = nil; favoritesOnly = false; continueOnly = false }))
+                .prefersDefaultFocus(selectedID == nil && !favoritesOnly && !continueOnly, in: sidebarScope)
+                Button {
+                    continueOnly = true
+                    favoritesOnly = false
+                    selectedID = nil
+                } label: { Label("Weiterschauen", systemImage: "play.circle") }
+                .buttonStyle(TVRowButtonStyle(selected: continueOnly, onFocus: { continueOnly = true; favoritesOnly = false; selectedID = nil }))
+                .prefersDefaultFocus(continueOnly, in: sidebarScope)
                 Button {
                     favoritesOnly = true
+                    continueOnly = false
                     selectedID = nil
                 } label: { Label("Favoriten", systemImage: "heart.fill") }
-                .buttonStyle(TVRowButtonStyle(selected: favoritesOnly, onFocus: { favoritesOnly = true; selectedID = nil }))
+                .buttonStyle(TVRowButtonStyle(selected: favoritesOnly, onFocus: { favoritesOnly = true; continueOnly = false; selectedID = nil }))
                 .prefersDefaultFocus(favoritesOnly, in: sidebarScope)
             }
             .font(.body.weight(.semibold))
@@ -316,6 +337,7 @@ struct TVLibrarySidebar: View {
                     Button {
                         selectedID = category.id
                         favoritesOnly = false
+                        continueOnly = false
                     } label: {
                         HStack(spacing: 8) {
                             Text(category.name).lineLimit(2).font(.callout.weight(.semibold))
@@ -325,7 +347,7 @@ struct TVLibrarySidebar: View {
                         }
                         .frame(minHeight: 46)
                     }
-                    .buttonStyle(TVRowButtonStyle(selected: selectedID == category.id, onFocus: category.locked ? nil : { selectedID = category.id; favoritesOnly = false }))
+                    .buttonStyle(TVRowButtonStyle(selected: selectedID == category.id, onFocus: category.locked ? nil : { selectedID = category.id; favoritesOnly = false; continueOnly = false }))
                     .prefersDefaultFocus(selectedID == category.id, in: sidebarScope)
                 }
             }
@@ -610,6 +632,8 @@ struct SeriesView: View {
     @State private var filterDone = false
     @State private var counts: [String: Int] = [:]
     @State private var continueItems: [Series] = []
+    @State private var continueIDs: Set<String> = []
+    @State private var continueOnly = false
     @State private var continueFractions: [String: Double] = [:]
     @State private var jumpTarget: String?
     @FocusState private var focusedID: String?
@@ -643,7 +667,7 @@ struct SeriesView: View {
             } else {
                 #if os(tvOS)
                 HStack(alignment: .top, spacing: PlatformLayout.columnGap) {
-                    TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, counts: counts)
+                    TVLibrarySidebar(categories: store.seriesCategories, selectedID: $selectedCategoryID, favoritesOnly: $favoritesOnly, continueOnly: $continueOnly, counts: counts)
                         .frame(width: TV.Layout.sidebarWidth)
                         .padding(.leading, -8)
                     seriesGrid
@@ -754,10 +778,14 @@ struct SeriesView: View {
             visibleLimit = 120
             refreshFiltered()
         }
+        .onChange(of: continueOnly) { _, _ in
+            visibleLimit = 120
+            refreshFiltered()
+        }
     }
 
     @ViewBuilder private var seriesContinueRow: some View {
-        if searchText.isEmpty, selectedCategoryID == nil, !favoritesOnly, !continueItems.isEmpty {
+        if searchText.isEmpty, selectedCategoryID == nil, !favoritesOnly, !continueOnly, !continueItems.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Weiterschauen").font(.title3.weight(.bold)).padding(.leading, 8)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -801,9 +829,10 @@ struct SeriesView: View {
                   let show = showByKey["\(ep.accountID)|\(ep.seriesID)"],
                   !result.contains(where: { $0.id == show.id }) else { continue }
             result.append(show); fractions[show.id] = entry.progress.fraction
-            if result.count == 12 { break }
+            if result.count == 40 { break }
         }
-        continueItems = result
+        continueItems = Array(result.prefix(12))
+        continueIDs = Set(result.map(\.id))
         continueFractions = fractions
     }
 
@@ -838,6 +867,7 @@ struct SeriesView: View {
     }
 
     private var selectedCategoryName: String {
+        if continueOnly { return "Weiterschauen" }
         if favoritesOnly { return "Lieblingsserien" }
         return store.seriesCategories.first(where: { $0.id == selectedCategoryID })?.name ?? "Serien"
     }
@@ -854,12 +884,15 @@ struct SeriesView: View {
         filterTask?.cancel()
         let rowsInput = store.visibleSeries
         let favorites = favoritesOnly
+        let onlyContinue = continueOnly
+        let continueSet = continueIDs
         let categoryIDs = store.categoryIDs(for: selectedCategoryID)
         let query = searchText.normalizedSearchText
         filterTask = Task { @MainActor in
             let worker = Task.detached(priority: .userInitiated) {
                 var rows = rowsInput
                 if favorites { rows = rows.filter(\.favorite) }
+                if onlyContinue { rows = rows.filter { continueSet.contains($0.id) } }
                 if let categoryIDs { rows = rows.filter { categoryIDs.contains($0.categoryID) } }
                 if !query.isEmpty {
                     rows = Perf.measure("Suche") { SearchMatch.filter(rows, query: query) { [NameIndex.key($0.name), NameIndex.key($0.rawName)] } }
