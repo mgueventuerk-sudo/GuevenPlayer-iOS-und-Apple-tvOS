@@ -910,6 +910,7 @@ final class PlaybackManager: NSObject, ObservableObject {
             return
         }
         StreamPlan.externalEngines = (store?.settings.externalEngine ?? .auto).order
+        StreamPlan.preferredEngine = ((item.isLive ? store?.settings.liveEngine : store?.settings.vodEngine) ?? .avplayer).externalKind.flatMap { $0.isAvailable ? $0 : nil }
         transports = source.url.isFileURL ? [.direct(source.url)] : StreamPlan.candidates(for: source.url, isLive: item.isLive)
         // Host hat die HLS-Variante schon abgelehnt (z. B. 401): direkt zur Umpackung, spart die Wartezeit.
         if transports.count > 1, case .direct(let first) = transports[0], first.pathExtension.lowercased() == "m3u8",

@@ -58,8 +58,23 @@ enum StreamPlan {
     /// Letzter Ausweg bei Live-TS: die zweite Engine (VLC/KSPlayer), falls im Build vorhanden.
     private static func engineFallback(_ url: URL) -> [StreamTransport] { external(url) }
 
-    /// Reihenfolge der Versuche. Leer = Container nicht abspielbar.
+    /// Gewählte Zusatz-Engine für Live bzw. Film/Serie (Einstellung „Live-Player“ / „Film/Serien-Player“); nil = AVPlayer zuerst. Der Aufrufer setzt nur Engines, die im Build enthalten sind (StreamPlan bleibt ohne Engine-Dateien übersetzbar, siehe Tools/LogicCheck).
+    nonisolated(unsafe) static var preferredEngine: ExternalEngineKind? = nil
+
+    /// Reihenfolge der Versuche. Leer = Container nicht abspielbar. Eine gewählte Engine kommt zuerst, der übliche Weg bleibt als Rückfall.
     static func candidates(for url: URL, isLive: Bool) -> [StreamTransport] {
+        let base = defaultCandidates(for: url, isLive: isLive)
+        guard let kind = preferredEngine else { return base }
+        let first: StreamTransport
+        switch kind {
+        case .vlc: first = .vlc(url)
+        case .ksplayer: first = .ksplayer(url)
+        case .mpv: first = .mpv(url)
+        }
+        return [first] + base.filter { $0 != first }
+    }
+
+    private static func defaultCandidates(for url: URL, isLive: Bool) -> [StreamTransport] {
         let ext = url.pathExtension.lowercased()
         if nativeContainers.contains(ext) { return [.direct(url)] + engineFallback(url) }  // Codec, den AVPlayer ablehnt → VLC/KSPlayer
         if unsupportedContainers.contains(ext) { return external(url) }
