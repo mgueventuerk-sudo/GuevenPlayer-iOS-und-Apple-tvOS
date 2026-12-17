@@ -40,6 +40,13 @@ private final class MPVWakeBox: @unchecked Sendable {
     }
 }
 
+/// C-Rückruf von libmpv, läuft auf dem mpv-Kernthread. Bewusst eine freie Funktion: Ein Closure innerhalb der
+/// @MainActor-Klasse erbt die Hauptthread-Isolation und bricht hier mit SIGTRAP ab (dispatch_assert_queue).
+private func mpvWakeup(_ raw: UnsafeMutableRawPointer?) {
+    guard let raw else { return }
+    Unmanaged<MPVWakeBox>.fromOpaque(raw).takeUnretainedValue().fire()
+}
+
 /// mpv (libmpv + FFmpeg über MPVKit, Metal/MoltenVK) als Zusatz-Engine: spielt MPEG-TS, MKV & Co. ohne Umpackung.
 @MainActor
 final class MPVEngine: NSObject, ExternalPlayerEngine {
@@ -94,10 +101,7 @@ final class MPVEngine: NSObject, ExternalPlayerEngine {
         mpv_observe_property(ctx, 0, "paused-for-cache", MPV_FORMAT_FLAG)
         mpv_observe_property(ctx, 0, "time-pos", MPV_FORMAT_DOUBLE)
         mpv_observe_property(ctx, 0, "duration", MPV_FORMAT_DOUBLE)
-        mpv_set_wakeup_callback(ctx, { raw in
-            guard let raw else { return }
-            Unmanaged<MPVWakeBox>.fromOpaque(raw).takeUnretainedValue().fire()
-        }, Unmanaged.passRetained(box).toOpaque())
+        mpv_set_wakeup_callback(ctx, mpvWakeup, Unmanaged.passRetained(box).toOpaque())
         onEvent(.buffering(true))
         run(["loadfile", url.absoluteString, "replace"])
     }

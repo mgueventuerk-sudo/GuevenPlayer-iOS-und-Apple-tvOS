@@ -15,6 +15,7 @@ rule "Keine leeren catch-Blöcke"               'catch *\{ *\}'
 rule "Timer.scheduledTimer nur mit [weak self]" 'scheduledTimer' '\[weak self\]'
 rule "Keine Passwörter im Log"                 'AppLog\.shared\.[a-z]+\(.*(password|passwort|apiKey)[A-Za-z]*\)' 'Passwort fehlt'
 rule "Kein Force-Cast as!"                     ' as! '
+rule "C-Rückrufe von libmpv als freie Funktion (Closure erbt @MainActor → SIGTRAP)" 'mpv_set_wakeup_callback\([^,]+, *\{'
 # Demo-/Mock-Daten dürfen nur hinter dem Startargument -demoData hängen.
 for sym in seedDemoData seedLargeDemoData seedStressDemoData seedMockStreams; do
   calls=$(grep -rn --include=*.swift "$sym(" Sources | grep -v "func $sym")
