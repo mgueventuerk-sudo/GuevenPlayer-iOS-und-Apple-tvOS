@@ -372,8 +372,27 @@ struct ReminderItem: Identifiable, Codable, Hashable, Sendable {
 enum PlayerEngineChoice: String, Codable, CaseIterable, Identifiable, Sendable {
     case avplayer
     case system
+    case vlc
+    case mpv
     var id: String { rawValue }
-    var label: String { self == .avplayer ? "AVPlayer (integriert)" : "System-Player" }
+    var label: String {
+        switch self {
+        case .avplayer: "AVPlayer (integriert)"
+        case .system: "System-Player"
+        case .vlc: "VLC"
+        case .mpv: "mpv"
+        }
+    }
+    /// Zusatz-Engine, die zuerst versucht wird; nil = AVPlayer-Weg.
+    nonisolated var externalKind: ExternalEngineKind? {
+        switch self {
+        case .vlc: .vlc
+        case .mpv: .mpv
+        case .avplayer, .system: nil
+        }
+    }
+    /// Nur Engines anbieten, die in dieser App enthalten sind (VLC/mpv fehlen z. B. im Test-Build).
+    static var selectable: [PlayerEngineChoice] { allCases.filter { $0.externalKind?.isAvailable ?? true } }
 }
 
 enum BufferProfile: String, Codable, CaseIterable, Identifiable, Sendable {

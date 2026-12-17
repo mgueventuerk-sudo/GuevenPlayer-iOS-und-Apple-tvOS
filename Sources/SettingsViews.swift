@@ -188,10 +188,10 @@ Section("Zugänge") {
             case .playback:
 Section("Wiedergabe") {
                 Picker("Live-Player", selection: $store.settings.liveEngine) {
-                    ForEach(PlayerEngineChoice.allCases) { Text($0.label).tag($0) }
+                    ForEach(PlayerEngineChoice.selectable) { Text($0.label).tag($0) }
                 }
                 Picker("Film/Serien-Player", selection: $store.settings.vodEngine) {
-                    ForEach(PlayerEngineChoice.allCases) { Text($0.label).tag($0) }
+                    ForEach(PlayerEngineChoice.selectable) { Text($0.label).tag($0) }
                 }
                 Picker("Puffer", selection: $store.settings.bufferProfile) {
                     ForEach(BufferProfile.allCases) { Text($0.label).tag($0) }

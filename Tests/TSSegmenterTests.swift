@@ -119,3 +119,37 @@ final class StreamPlanTests: XCTestCase {
         XCTAssertEqual(StreamPlan.candidates(for: u, isLive: true).first, .repackaged(u))
     }
 }
+
+final class PreferredEngineTests: XCTestCase {
+    private let hls = URL(string: "https://example.com/live/a.m3u8")!
+
+    func testNoPreferenceKeepsDefaultOrder() {
+        StreamPlan.preferredEngine = nil
+        XCTAssertEqual(StreamPlan.candidates(for: hls, isLive: true).first, .direct(hls))
+    }
+
+    func testUnavailableEngineIsIgnored() {
+        // Im Test-Build sind VLC/mpv nur Stubs: nicht verfügbar → Reihenfolge unverändert.
+        defer { StreamPlan.preferredEngine = nil }
+        StreamPlan.preferredEngine = .vlc
+        let expected = VLCEngine.isAvailable ? StreamTransport.vlc(hls) : .direct(hls)
+        XCTAssertEqual(StreamPlan.candidates(for: hls, isLive: true).first, expected)
+    }
+
+    func testChoiceMapsToEngineKind() {
+        XCTAssertNil(PlayerEngineChoice.avplayer.externalKind)
+        XCTAssertNil(PlayerEngineChoice.system.externalKind)
+        XCTAssertEqual(PlayerEngineChoice.vlc.externalKind, .vlc)
+        XCTAssertEqual(PlayerEngineChoice.mpv.externalKind, .mpv)
+    }
+
+    func testSelectableAlwaysContainsBuiltInPlayers() {
+        XCTAssertTrue(PlayerEngineChoice.selectable.contains(.avplayer))
+        XCTAssertTrue(PlayerEngineChoice.selectable.contains(.system))
+    }
+
+    func testOldSettingsValuesStillDecode() throws {
+        let value = try JSONDecoder().decode(PlayerEngineChoice.self, from: Data("\"system\"".utf8))
+        XCTAssertEqual(value, .system)
+    }
+}
