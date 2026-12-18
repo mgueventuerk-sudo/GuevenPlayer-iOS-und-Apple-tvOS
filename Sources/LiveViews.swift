@@ -125,7 +125,6 @@ struct LiveView: View {
         #endif
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
-        .listStatusBar(shown: filteredChannels.count, total: store.visibleChannels.count)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 HStack {

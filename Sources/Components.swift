@@ -1425,64 +1425,6 @@ extension View {
 }
 
 
-extension View {
-    /// Statusleiste „X Einträge“ als feste Zeile über der Liste (tvOS): nichts scrollt mehr darunter durch.
-    @ViewBuilder func listStatusBar(shown: Int, total: Int) -> some View {
-        #if os(tvOS)
-        VStack(spacing: 12) {
-            ListStatusBar(shown: shown, total: total)
-            self
-        }
-        #else
-        safeAreaInset(edge: .top) { ListStatusBar(shown: shown, total: total) }
-        #endif
-    }
-}
-
-/// „X von Y“ über Listen + sichtbarer Hinweis auf ausgeblendete Länder (kein versteckter Filter).
-struct ListStatusBar: View {
-    @EnvironmentObject private var store: AppStore
-    let shown: Int
-    let total: Int
-    @State private var showCountries = false
-
-    private var staleDays: Int? {
-        guard let updated = store.activeAccount?.lastUpdated else { return nil }
-        return Calendar.current.dateComponents([.day], from: updated, to: Date()).day
-    }
-
-    var body: some View {
-        let hidden = store.settings.hiddenCountries.count
-        HStack(spacing: 18) {
-            Text(shown == total ? (total == 1 ? "1 Eintrag" : "\(total.formatted()) Einträge") : "\(shown.formatted()) in dieser Gruppe · \(total.formatted()) gesamt")
-                .font(.tvSmall.weight(.semibold))
-                .foregroundStyle(Color.dimText)
-            Text("Sortiert A–Z")
-                .font(.tvSmall)
-                .foregroundStyle(Color.dimText)
-            if let days = staleDays, days >= 7 {
-                Button("Stand vor \(days) Tagen · Aktualisieren") { Task { await store.refreshActiveAccount() } }
-                    .font(.tvSmall)
-            }
-            if hidden > 0 {
-                Button("\(hidden) \(hidden == 1 ? "Land" : "Länder") ausgeblendet · Ändern") { showCountries = true }
-                    .font(.tvSmall)
-                    .foregroundStyle(Color.dimText)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 6)
-        #if os(tvOS)
-        // Das Raster scrollt unter dieser Leiste durch: ohne Fläche liegen Titel, Zähler und Sterne über dem Text.
-        .glassSurface(in: Capsule())
-        .padding(.horizontal, 24)
-        #endif
-        .accessibilityElement(children: .contain)
-        .appSheet(isPresented: $showCountries) { NavigationStack { CountryFilterView() } }
-    }
-}
-
 /// Leere Liste: unterscheidet Laden, Ladefehler und „leer / nichts gefunden“ – nie eine Sackgasse.
 struct ListEmptyView: View {
     @EnvironmentObject private var store: AppStore

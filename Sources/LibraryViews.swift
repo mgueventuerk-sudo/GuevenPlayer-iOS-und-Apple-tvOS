@@ -145,7 +145,6 @@ struct MoviesView: View {
         #endif
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
-        .listStatusBar(shown: filtered.count, total: store.visibleMovies.count)
         .overlay {
             if filtered.isEmpty && !filterDone { ScrollView { SkeletonPosterGrid() } }
             else if filtered.isEmpty { ListEmptyView(icon: "film", title: "Keine Filme", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
@@ -761,7 +760,6 @@ struct SeriesView: View {
         #endif
         .navigationTitle(selectedCategoryName)
         .tvHideNavigationBar()
-        .listStatusBar(shown: filtered.count, total: store.visibleSeries.count)
         .overlay {
             if filtered.isEmpty && !filterDone { ScrollView { SkeletonPosterGrid() } }
             else if filtered.isEmpty { ListEmptyView(icon: "tv.inset.filled", title: "Keine Serien", message: store.settings.hiddenCountries.isEmpty ? "Aktualisiere den Zugang oder wähle eine andere Kategorie." : "Ausgeblendete Länder können Inhalte verbergen.", actionTitle: store.emptyListAction?.title, action: store.emptyListAction?.run) }
