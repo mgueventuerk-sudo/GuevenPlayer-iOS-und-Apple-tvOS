@@ -924,6 +924,21 @@ final class PlaybackManager: NSObject, ObservableObject {
             errorMessage = "Das Format \(ext) kann der Apple TV nicht abspielen (nur HLS, MP4, MOV). Bitte eine andere Quelle oder Variante wählen."
             return
         }
+        // DRM: reservierte Pseudo-Header aus der Playlist auswerten (nie ins Netz); ClearKey nur über mpv.
+        var drmHeaders = source.headers
+        for (key, value) in item.headers { drmHeaders[key] = value }
+        switch DRMProps.extract(from: &drmHeaders) {
+        case .unsupported(let what)?:
+            errorMessage = DRMProps.unsupportedMessage(what)
+            return
+        case .clearKey?:
+            guard ExternalEngineKind.mpv.isAvailable else {
+                errorMessage = "Dieser Sender nutzt ClearKey-Verschlüsselung; dafür ist der mpv-Player nötig (nicht im Build)."
+                return
+            }
+            transports = [.mpv(source.url)]
+        case nil: break
+        }
         launchHeaders = source.headers
         launch(item, headers: source.headers, generation: playbackGeneration)
     }
@@ -938,6 +953,8 @@ final class PlaybackManager: NSObject, ObservableObject {
             let url: URL
             var headers = sourceHeaders
             for (key, value) in item.headers { headers[key] = value }
+            let drm = DRMProps.extract(from: &headers)
+            if case .clearKey(let hex)? = drm { headers[DRMProps.clearKeyHeader] = hex }
             switch transport {
             case .vlc(let u), .ksplayer(let u), .mpv(let u):
                 guard let self, self.playbackGeneration == generation else { return }

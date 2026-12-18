@@ -564,8 +564,9 @@ enum GzipDecoder {
     static func decompressFileIfNeeded(_ inputURL: URL, maxOutputSize: Int = 256 * 1024 * 1024) throws -> URL {
         guard let input = try? FileHandle(forReadingFrom: inputURL) else { throw AppError.decoding("GZip-Datei konnte nicht gelesen werden") }
         defer { try? input.close() }
-        let magic = try input.read(upToCount: 2) ?? Data()
-        guard magic.count == 2, magic[0] == 0x1f, magic[1] == 0x8b else { return inputURL }
+        let magic = try input.read(upToCount: XZDecoder.magic.count) ?? Data()
+        if XZDecoder.isXZ(magic) { return try XZDecoder.decompressFile(inputURL, maxOutputSize: maxOutputSize) }
+        guard magic.count >= 2, magic[0] == 0x1f, magic[1] == 0x8b else { return inputURL }
         try input.seek(toOffset: 0)
 
         let outputURL = inputURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".xmltv")

@@ -38,7 +38,7 @@ enum ExternalEngineKind: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 enum StreamPlan {
-    static let unsupportedContainers: Set<String> = ["mkv", "avi", "wmv", "flv", "webm", "divx", "mpg", "mpeg", "rmvb"]
+    static let unsupportedContainers: Set<String> = ["mkv", "avi", "wmv", "flv", "webm", "divx", "mpg", "mpeg", "rmvb", "mpd"]
     static let nativeContainers: Set<String> = ["m3u8", "mp4", "m4v", "mov", "m4a", "mp3", "aac"]
 
     /// Von der App beim Start gesetzt (Einstellung + Verfügbarkeit, Reihenfolge = Versuche); in Tests standardmäßig leer.

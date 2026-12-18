@@ -47,6 +47,8 @@ struct M3ULineParser {
             for (key, value) in M3UParser.httpJSON(String(line.dropFirst("#EXTHTTP:".count))) {
                 M3UParser.putHeader(&pendingHeaders, key, value)
             }
+        } else if lower.hasPrefix("#kodiprop:") {
+            DRMProps.apply(kodiProp: String(line.dropFirst("#KODIPROP:".count)), to: &pendingHeaders)
         } else if lower.hasPrefix("#extgrp:") {
             pendingGroup = String(line.dropFirst("#EXTGRP:".count)).trimmingCharacters(in: .whitespaces)
         } else if line.hasPrefix("#") {

@@ -82,6 +82,15 @@ final class TSSegmenterTests: XCTestCase {
 }
 
 final class StreamPlanTests: XCTestCase {
+    func testDashManifestGoesToExternalEnginesOnly() {
+        StreamPlan.externalEngines = [.vlc, .mpv]
+        defer { StreamPlan.externalEngines = [] }
+        let mpd = URL(string: "http://h/live/stream/manifest.mpd")!
+        XCTAssertEqual(StreamPlan.candidates(for: mpd, isLive: true), [.vlc(mpd), .mpv(mpd)])
+        StreamPlan.externalEngines = []
+        XCTAssertTrue(StreamPlan.candidates(for: mpd, isLive: true).isEmpty)
+    }
+
     func testExternalEnginesFollowOrderForMkvAndLiveFallback() {
         StreamPlan.externalEngines = [.vlc, .ksplayer]
         defer { StreamPlan.externalEngines = [] }
