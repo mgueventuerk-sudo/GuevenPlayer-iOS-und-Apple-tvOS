@@ -76,6 +76,9 @@ final class MPVEngine: NSObject, ExternalPlayerEngine {
             switch key.lowercased() {
             case "user-agent": option(ctx, "user-agent", value)
             case "referer": option(ctx, "referrer", value)
+            case DRMProps.clearKeyHeader.lowercased():
+                // DASH-Demuxer: cenc_decryption_key, MP4: decryption_key (ffmpeg-Optionen, über mpv durchgereicht).
+                option(ctx, "demuxer-lavf-o", "cenc_decryption_key=\(value),decryption_key=\(value)")
             default: extra.append("\(key): \(value)")
             }
         }
