@@ -3,7 +3,7 @@ import XCTest
 
 final class DRMAndXZTests: XCTestCase {
     private let kid = "0123456789abcdef0123456789abcdef"
-    private let key = "fedcba9876543210fedcba9876543210"
+    private let clearValue = "fedcba9876543210fedcba9876543210"
 
     private func entries(_ text: String) throws -> [M3uEntry] {
         var out: [M3uEntry] = []
@@ -12,11 +12,11 @@ final class DRMAndXZTests: XCTestCase {
     }
 
     func testKodiPropClearKeyIsParsedIntoPseudoHeaders() throws {
-        let m3u = "#EXTM3U\n#EXTINF:-1,Sender\n#KODIPROP:inputstream.adaptive.license_type=clearkey\n#KODIPROP:inputstream.adaptive.license_key=\(kid):\(key)\nhttp://h/a.mpd\n"
+        let m3u = "#EXTM3U\n#EXTINF:-1,Sender\n#KODIPROP:inputstream.adaptive.license_type=clearkey\n#KODIPROP:inputstream.adaptive.license_key=\(kid):\(clearValue)\nhttp://h/a.mpd\n"
         let e = try entries(m3u)
         XCTAssertEqual(e.count, 1)
         var headers = e[0].headers
-        XCTAssertEqual(DRMProps.extract(from: &headers), .clearKey(hex: "\(kid):\(key)"))
+        XCTAssertEqual(DRMProps.extract(from: &headers), .clearKey(hex: "\(kid):\(clearValue)"))
         XCTAssertTrue(headers.isEmpty, "Pseudo-Header dürfen nie ins Netz")
     }
 
@@ -40,7 +40,7 @@ final class DRMAndXZTests: XCTestCase {
     func testClearKeyHexRejectsBadInput() {
         XCTAssertNil(DRMProps.clearKeyHex("https://license.example/key"))
         XCTAssertNil(DRMProps.clearKeyHex("abc:def"))
-        XCTAssertNil(DRMProps.clearKeyHex("\(kid):\(key):extra"))
+        XCTAssertNil(DRMProps.clearKeyHex("\(kid):\(clearValue):extra"))
         XCTAssertNil(DRMProps.clearKeyHex(""))
         XCTAssertNil(DRMProps.clearKeyHex("{\"keys\":[]}"))
         XCTAssertNil(DRMProps.clearKeyHex("{kaputt"))
@@ -60,7 +60,7 @@ final class DRMAndXZTests: XCTestCase {
     }
 
     func testClearKeyUppercaseHexIsNormalized() {
-        XCTAssertEqual(DRMProps.clearKeyHex("\(kid.uppercased()):\(key.uppercased())"), "\(kid):\(key)")
+        XCTAssertEqual(DRMProps.clearKeyHex("\(kid.uppercased()):\(clearValue.uppercased())"), "\(kid):\(clearValue)")
     }
 
     func testXZFileDecompressesToXMLTV() throws {
