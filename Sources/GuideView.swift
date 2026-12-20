@@ -103,7 +103,7 @@ struct GuideView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let f = focusedInfo {
                     Text(f.program.title).font(.title3.weight(.bold)).lineLimit(1)
-                    Text("\(f.channel.name) · \(f.program.start.formatted(date: .omitted, time: .shortened))–\(f.program.end.formatted(date: .omitted, time: .shortened))")
+                    Text("\(f.channel.name) · \(f.program.start.formatted(date: .omitted, time: .shortened))–\(f.program.end.formatted(date: .omitted, time: .shortened))").tabularNumbers()
                         .font(.callout).foregroundStyle(Color.dimText).lineLimit(1)
                     if let d = f.program.description, !d.isEmpty {
                         Text(d).font(.tvSmall).foregroundStyle(Color.dimText).lineLimit(2)
@@ -168,7 +168,7 @@ struct GuideView: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: channelWidth + 12, height: 26)
             ForEach(0..<Int(windowHours * 2), id: \.self) { slot in
-                Text(windowStart.addingTimeInterval(Double(slot) * 1800).formatted(date: .omitted, time: .shortened))
+                Text(windowStart.addingTimeInterval(Double(slot) * 1800).formatted(date: .omitted, time: .shortened)).tabularNumbers()
                     .font(.tvSmall.weight(.semibold))
                     .foregroundStyle(Color.dimText)
                     .frame(width: hourWidth / 2, alignment: .leading)
@@ -221,7 +221,7 @@ struct GuideView: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(program.title).font(.callout.weight(.semibold)).lineLimit(1)
-                Text("\(program.start.formatted(date: .omitted, time: .shortened))–\(program.end.formatted(date: .omitted, time: .shortened))")
+                Text("\(program.start.formatted(date: .omitted, time: .shortened))–\(program.end.formatted(date: .omitted, time: .shortened))").tabularNumbers()
                     .font(.tvTiny).opacity(0.9)
             }
             .foregroundStyle(program.isLive ? Color.white : Color.primary)

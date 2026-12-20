@@ -711,12 +711,15 @@ struct PinGate: View {
 
 struct ProgressBar: View {
     @Environment(\.accentPalette) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let fraction: Double
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(.primary.opacity(0.14))
+                // 4 pt hoher Balken: Breite weich nachgeführt (Skalieren würde die runden Enden verzerren).
                 Capsule().fill(accent.gradient).frame(width: proxy.size.width * min(max(fraction, 0), 1))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.5), value: fraction)
             }
         }
         .frame(height: 4)

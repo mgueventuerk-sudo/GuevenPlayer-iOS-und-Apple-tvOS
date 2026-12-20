@@ -55,3 +55,15 @@ extension View {
     /// Gestaffeltes Erscheinen (35 ms je Element, höchstens die ersten 6).
     func staggeredReveal(index: Int) -> some View { modifier(StaggerReveal(index: index)) }
 }
+
+extension View {
+    /// Quelle eines Zoom-Übergangs (Karte → Detailseite), ab tvOS/iOS 18; davor normaler Wechsel.
+    @ViewBuilder func zoomSource<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View {
+        if #available(tvOS 18.0, iOS 18.0, *) { matchedTransitionSource(id: id, in: namespace) } else { self }
+    }
+
+    /// Ziel des Zoom-Übergangs: die Detailseite wächst aus der angetippten Karte.
+    @ViewBuilder func zoomDestination<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View {
+        if #available(tvOS 18.0, iOS 18.0, *) { navigationTransition(.zoom(sourceID: id, in: namespace)) } else { self }
+    }
+}

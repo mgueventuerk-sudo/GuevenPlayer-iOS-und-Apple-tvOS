@@ -463,7 +463,7 @@ struct PlayerView: View {
             }
             Spacer(minLength: 12)
             TimelineView(.everyMinute) { context in
-                Text(context.date.formatted(date: .omitted, time: .shortened)).font(controlClockFont)
+                Text(context.date.formatted(date: .omitted, time: .shortened)).font(controlClockFont).tabularNumbers()
             }
         }
         .foregroundStyle(.white)
@@ -520,10 +520,10 @@ struct PlayerView: View {
                 if let current {
                     Text(current.title).font(controlEpgTitleFont).lineLimit(1)
                     HStack(spacing: 16) {
-                        Text(current.start.formatted(date: .omitted, time: .shortened))
+                        Text(current.start.formatted(date: .omitted, time: .shortened)).tabularNumbers()
                         ProgressBar(fraction: now.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1))
                             .frame(height: 6)
-                        Text(current.end.formatted(date: .omitted, time: .shortened))
+                        Text(current.end.formatted(date: .omitted, time: .shortened)).tabularNumbers()
                     }
                     .font(controlBodyFont.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.9))
@@ -546,14 +546,14 @@ struct PlayerView: View {
                     Text(subtitle).font(controlEpgTitleFont).lineLimit(1)
                 }
                 HStack(spacing: 16) {
-                    Text(manager.position.clockText)
+                    Text(manager.position.clockText).tabularNumbers()
                     #if os(tvOS)
                     ProgressBar(fraction: min(max(manager.position / max(manager.duration, 1), 0), 1)).frame(height: 6)
                     #else
                     Slider(value: Binding(get: { manager.position }, set: { manager.seek(to: $0) }), in: 0...max(manager.duration, 1))
                         .tint(.white)
                     #endif
-                    Text(manager.duration.clockText)
+                    Text(manager.duration.clockText).tabularNumbers()
                 }
                 .font(controlBodyFont.monospacedDigit())
                 .foregroundStyle(.white.opacity(0.9))
