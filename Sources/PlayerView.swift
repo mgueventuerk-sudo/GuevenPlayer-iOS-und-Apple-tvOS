@@ -454,10 +454,7 @@ struct PlayerView: View {
                 .minimumScaleFactor(0.5)
             if let badge = manager.nativeQualityBadge { BadgeRow(badges: [badge]) }
             if manager.currentItem?.isLive == true {
-                HStack(spacing: 8) {
-                    Circle().fill(Color(red: 1, green: 0.23, blue: 0.31)).frame(width: 16, height: 16)
-                    Text("LIVE").font(controlActionFont.weight(.bold))
-                }
+                LiveBadge(font: controlActionFont.weight(.bold), dotSize: 16)
             }
             if let end = manager.sleepTimerEnd {
                 Label(end.formatted(date: .omitted, time: .shortened), systemImage: "moon.fill")

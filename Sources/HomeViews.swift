@@ -452,6 +452,7 @@ struct ChannelCard: View {
                 LinearGradient(colors: [Brand.panelLight.opacity(0.82), Brand.panel], startPoint: .topLeading, endPoint: .bottomTrailing),
                 in: RoundedRectangle(cornerRadius: PlatformLayout.isTV ? 24 : 16, style: .continuous)
             )
+            .specularEdge(in: RoundedRectangle(cornerRadius: PlatformLayout.isTV ? 24 : 16, style: .continuous), intensity: 0.6)
         }
         .buttonStyle(GuevenCardButtonStyle())
         .contextMenu {
