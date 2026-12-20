@@ -308,31 +308,55 @@ extension View {
 
 
 struct GuevenCardButtonStyle: ButtonStyle {
-    #if os(tvOS)
-    @Environment(\.isFocused) private var isFocused
-    #endif
-
     func makeBody(configuration: Configuration) -> some View {
         #if os(tvOS)
-        configuration.label
-            // Rahmen und Schatten VOR dem Skalieren: sonst bleibt der Rahmen in der unskalierten Größe, der Inhalt ragt heraus.
-            // Der Rahmen sitzt 10 pt außerhalb des Inhalts (Innenabstand und gleich großer negativer Außenabstand), damit Text
-            // und Plakat nicht an der Linie kleben; die Layoutgröße der Karte bleibt unverändert.
-            .padding(10)
-            .overlay {
-                RoundedRectangle(cornerRadius: Studio.radius + 6, style: .continuous)
-                    .stroke(Color.white, lineWidth: isFocused ? 4 : 0)
-            }
-            .padding(-10)
-            .shadow(color: Brand.violet.opacity(isFocused ? 0.55 : 0), radius: isFocused ? 34 : 0, y: 10)
-            .scaleEffect((isFocused ? TV.Focus.cardScale : 1.0) * (configuration.isPressed ? 0.97 : 1.0))
-            .animation(.spring(response: 0.36, dampingFraction: 0.74), value: isFocused)
+        CardFocusBody(content: configuration.label, isPressed: configuration.isPressed)
         #else
         configuration.label
             .opacity(configuration.isPressed ? 0.78 : 1)
         #endif
     }
 }
+
+#if os(tvOS)
+/// Fokus-Darstellung der Karten: nur Transform (Scale), Schatten und Lichtkante, kein Layout. Presse = sichtbare Kompression.
+private struct CardFocusBody<Content: View>: View {
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.visualQuality) private var quality
+    @Environment(\.accentPalette) private var accent
+    let content: Content
+    let isPressed: Bool
+    /// Gedrückte Richtungstaste: Feder entfällt, damit die Navigation nie träge wirkt.
+    @State private var fast = false
+
+    private var animation: Animation? {
+        fast && !reduceMotion ? .easeOut(duration: 0.08) : Motion.resolve(.snappy, quality: quality, reduceMotion: reduceMotion)
+    }
+
+    var body: some View {
+        let ring = RoundedRectangle(cornerRadius: Studio.radius + 6, style: .continuous)
+        content
+            // Rahmen und Schatten VOR dem Skalieren: sonst bleibt der Rahmen in der unskalierten Größe, der Inhalt ragt heraus.
+            // Der Rahmen sitzt 10 pt außerhalb des Inhalts (Innenabstand und gleich großer negativer Außenabstand), damit Text
+            // und Plakat nicht an der Linie kleben; die Layoutgröße der Karte bleibt unverändert.
+            .padding(10)
+            .overlay {
+                ring.stroke(Color.white, lineWidth: isFocused ? 4 : 0)
+            }
+            .overlay {
+                ring.strokeBorder(Cinema.edgeGradient(), lineWidth: 1).opacity(isFocused ? 1 : 0)
+            }
+            .padding(-10)
+            .shadow(color: accent.primary.opacity(isFocused && quality.allowsAmbientGlow ? 0.45 : 0), radius: isFocused ? 34 : 0, y: 10)
+            .cinemaShadow(lifted: isFocused, tint: Brand.violet)
+            .scaleEffect((isFocused ? TV.Focus.cardScale : 1.0) * (isPressed ? 0.96 : 1.0))
+            .animation(animation, value: isFocused)
+            .animation(Motion.resolve(.snappy, quality: quality, reduceMotion: reduceMotion), value: isPressed)
+            .onChange(of: isFocused) { _, _ in fast = FocusPace.noteFocusChange() }
+    }
+}
+#endif
 
 struct CompatibleStepper: View {
     let title: String
@@ -407,6 +431,8 @@ struct PosterImage: View {
     var title: String? = nil
 
     @State private var loadedImage: UIImage?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.visualQuality) private var quality
 
     var body: some View {
         // Größe kommt allein von der Zelle (Color.clear + Seitenverhältnis); das Bild füllt nur per Overlay.
@@ -415,16 +441,17 @@ struct PosterImage: View {
             .aspectRatio(aspect, contentMode: .fit)
             .overlay {
                 if let loadedImage {
-                    Image(uiImage: loadedImage).resizable().scaledToFill()
+                    Image(uiImage: loadedImage).resizable().scaledToFill().transition(.opacity)
                 } else {
                     placeholder
                 }
             }
             .task(id: urlString) {
-                loadedImage = await ImageCache.shared.image(for: urlString, maxPixelSize: maxPixelSize)
+                let image = await ImageCache.shared.image(for: urlString, maxPixelSize: maxPixelSize)
+                withAnimation(Motion.resolve(.gentle, quality: quality, reduceMotion: reduceMotion)) { loadedImage = image }
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+            .specularEdge(in: RoundedRectangle(cornerRadius: corner, style: .continuous), intensity: 0.6)
     }
 
     private var placeholder: some View {
@@ -684,12 +711,15 @@ struct PinGate: View {
 
 struct ProgressBar: View {
     @Environment(\.accentPalette) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let fraction: Double
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(.primary.opacity(0.14))
+                // 4 pt hoher Balken: Breite weich nachgeführt (Skalieren würde die runden Enden verzerren).
                 Capsule().fill(accent.gradient).frame(width: proxy.size.width * min(max(fraction, 0), 1))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.5), value: fraction)
             }
         }
         .frame(height: 4)
@@ -1516,44 +1546,76 @@ struct RatingRing: View {
 extension View {
     /// Schwebende Bedienfläche über Video: Liquid Glass ab tvOS/iOS 26, davor das bisherige dunkle Panel.
     /// Nur für die Navigationsebene (Player-Leiste, Schnellwahl, Banner), nie für Inhalte wie Poster oder Listen.
-    @ViewBuilder
     func liquidGlass(cornerRadius: CGFloat = Studio.radius) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        #if compiler(>=6.2)
-        if #available(tvOS 26.0, iOS 26.0, *) {
-            self
-                .background(Color.black.opacity(0.28), in: shape)  // Kontrast für weißen Text über hellem Bild
-                .glassEffect(.regular, in: shape)
-        } else {
-            self.background(Color.black.opacity(0.78), in: shape)
-        }
-        #else
-        self.background(Color.black.opacity(0.78), in: shape)
-        #endif
+        modifier(LiquidGlassModifier(cornerRadius: cornerRadius))
     }
 }
 
+private struct LiquidGlassModifier: ViewModifier {
+    @Environment(\.visualQuality) private var quality
+    let cornerRadius: CGFloat
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if !quality.allowsRealtimeBlur {
+            // Leistung: feste, leicht transparente Fläche statt Echtzeit-Blur (schont GPU neben dem Video).
+            content
+                .background(Cinema.Surface.overlay.opacity(0.94), in: shape)
+                .specularEdge(in: shape, intensity: 0.7)
+        } else {
+            #if compiler(>=6.2)
+            if #available(tvOS 26.0, iOS 26.0, *) {
+                content
+                    .background(Color.black.opacity(0.28), in: shape)  // Kontrast für weißen Text über hellem Bild
+                    .glassEffect(.regular, in: shape)
+                    .specularEdge(in: shape, intensity: 0.5)
+            } else {
+                content.background(Color.black.opacity(0.78), in: shape).specularEdge(in: shape, intensity: 0.5)
+            }
+            #else
+            content.background(Color.black.opacity(0.78), in: shape).specularEdge(in: shape, intensity: 0.5)
+            #endif
+        }
+    }
+}
 
 extension View {
     /// Schwebende Glasfläche (tvOS/iOS 26) für Bedienelemente. `solid` = volle weiße Fläche (Fokus, Hauptaktion) statt Glas.
     /// `dim` dunkelt die Fläche ab, damit weiße Schrift über hellen Postern lesbar bleibt; `lift` hellt sie leicht auf (gewählt).
     /// Davor: bisheriges Material mit Fläche.
-    @ViewBuilder
     func glassSurface<S: Shape>(in shape: S, solid: Bool = false, dim: Double = 0.32, lift: Double = 0) -> some View {
+        modifier(GlassSurfaceModifier(shape: shape, solid: solid, dim: dim, lift: lift))
+    }
+}
+
+private struct GlassSurfaceModifier<S: Shape>: ViewModifier {
+    @Environment(\.visualQuality) private var quality
+    let shape: S
+    let solid: Bool
+    let dim: Double
+    let lift: Double
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
         if solid {
-            self.background(Color.white, in: shape)
+            content.background(Color.white, in: shape)
+        } else if !quality.allowsRealtimeBlur {
+            content
+                .background(Cinema.Surface.overlay.opacity(0.92), in: shape)
+                .background(Color.white.opacity(lift), in: shape)
         } else {
             #if compiler(>=6.2)
             if #available(tvOS 26.0, iOS 26.0, *) {
-                self
+                content
                     .background(Color.black.opacity(dim), in: shape)
                     .background(Color.white.opacity(lift), in: shape)
                     .glassEffect(.regular, in: shape)
             } else {
-                self.background(.ultraThinMaterial, in: shape).background(Color.white.opacity(lift > 0 ? 0.24 : 0.10), in: shape)
+                content.background(.ultraThinMaterial, in: shape).background(Color.white.opacity(lift > 0 ? 0.24 : 0.10), in: shape)
             }
             #else
-            self.background(.ultraThinMaterial, in: shape).background(Color.white.opacity(lift > 0 ? 0.24 : 0.10), in: shape)
+            content.background(.ultraThinMaterial, in: shape).background(Color.white.opacity(lift > 0 ? 0.24 : 0.10), in: shape)
             #endif
         }
     }
@@ -1602,18 +1664,30 @@ struct AZJumpBar: View {
 #endif
 
 
-/// Pulsierende graue Fläche als Platzhalter, solange Inhalte laden (ohne Bewegung bei „Bewegung reduzieren“).
+/// Platzhalter beim Laden: ruhige Fläche mit weichem Lichtband (nur Transform). Ohne Bewegung bei „Bewegung reduzieren“ und in „Leistung“.
 struct SkeletonBlock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.visualQuality) private var quality
     var cornerRadius: CGFloat = 14
-    @State private var bright = false
+    @State private var phase: CGFloat = -1
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color.white.opacity(bright ? 0.12 : 0.06))
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(Color.white.opacity(0.07))
+            .overlay {
+                if quality.allowsShimmer && !reduceMotion {
+                    GeometryReader { proxy in
+                        LinearGradient(colors: [.clear, Color.white.opacity(0.10), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: proxy.size.width * 0.6)
+                            .offset(x: phase * proxy.size.width)
+                    }
+                    .clipShape(shape)
+                }
+            }
             .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bright = true }
+                guard quality.allowsShimmer, !reduceMotion else { return }
+                withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { phase = 1.4 }
             }
             .accessibilityHidden(true)
     }

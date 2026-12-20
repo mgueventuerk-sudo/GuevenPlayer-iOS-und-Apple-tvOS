@@ -206,7 +206,7 @@ struct PlayerPanelRowStyle: ButtonStyle {
         configuration.label
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(focused ? 0.28 : 0)))
             .scaleEffect(focused ? 1.02 : 1)
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .motion(.snappy, value: focused)
     }
 }
 

@@ -196,6 +196,7 @@ struct RootView: View {
                 .id(store.settings.hideGuide ? "tabs-without-guide" : "tabs-with-guide")
                 .largeTextIfEnabled(store.settings.largeText)
                 .environment(\.guevenReduceEffects, store.settings.reducedEffects)
+                .environment(\.visualQuality, VisualQuality.effective(chosen: store.settings.visualQuality, reducedEffects: store.settings.reducedEffects, reduceMotion: reduceMotion))
                 .onChange(of: store.lastError) { _, message in
                     guard let message else { return }
                     store.lastError = nil
@@ -260,7 +261,7 @@ struct RootView: View {
                 .id(selection)
                 .transition(.opacity)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selection)
+        .motion(.snappy, value: selection)
         .focusScope(tabFocusScope)
         #else
         TabView(selection: $selection) { content() }

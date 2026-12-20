@@ -496,6 +496,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var appLock: Bool = false
     var largeText: Bool = false
     var reducedEffects: Bool = false
+    var visualQuality: VisualQuality = .balanced
     var preloadImages: Bool = true
     var preloadStorage: PreloadStorage = .memory
     var smartGroups: Bool = true
@@ -526,7 +527,7 @@ struct AppSettings: Codable, Hashable, Sendable {
     var sportWrongChannels: [String: [String]] = [:]
 
     private enum CodingKeys: String, CodingKey {
-        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, episodeAlternates, combinedAutoSwitch, combinedByAccount, combinedExcluded, combinedOrder, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
+        case hideGuide, automaticOptimization, liveEngine, vodEngine, introSkipMode, introSkipSeconds, autoPlayNext, nextEpisodeTriggerSeconds, bufferProfile, liveCushionSeconds, startWithLastChannel, activePlaylistID, lastChannelID, lastChannelCategoryID, parentalPinHash, tmdbAPIKey, tmdbEnabled, themeMode, accent, playbackSupervisor, standbyPreload, externalEngine, groupSort, sportLeagues, onlineExtras, sportGuide, noHistory, appLock, largeText, reducedEffects, visualQuality, preloadImages, preloadStorage, smartGroups, mobileQuality, recentSearches, hiddenCountries, trailerInstanceURL, dropHiddenCountriesOnImport, showAllAccounts, episodeAlternates, combinedAutoSwitch, combinedByAccount, combinedExcluded, combinedOrder, channelsAlphabetical, workingStreamURLs, trackSelections, httpWarningAccepted, sportManualChannels, sportWrongChannels
     }
 
     init() {}
@@ -563,6 +564,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         appLock = try container.decodeIfPresent(Bool.self, forKey: .appLock) ?? false
         largeText = try container.decodeIfPresent(Bool.self, forKey: .largeText) ?? false
         reducedEffects = try container.decodeIfPresent(Bool.self, forKey: .reducedEffects) ?? false
+        visualQuality = (try? container.decodeIfPresent(VisualQuality.self, forKey: .visualQuality)) ?? .balanced
         preloadImages = try container.decodeIfPresent(Bool.self, forKey: .preloadImages) ?? true
         preloadStorage = try container.decodeIfPresent(PreloadStorage.self, forKey: .preloadStorage) ?? .memory
         smartGroups = try container.decodeIfPresent(Bool.self, forKey: .smartGroups) ?? true
@@ -621,6 +623,7 @@ struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(appLock, forKey: .appLock)
         try container.encode(largeText, forKey: .largeText)
         try container.encode(reducedEffects, forKey: .reducedEffects)
+        try container.encode(visualQuality, forKey: .visualQuality)
         try container.encode(preloadImages, forKey: .preloadImages)
         try container.encode(preloadStorage, forKey: .preloadStorage)
         try container.encode(smartGroups, forKey: .smartGroups)

@@ -18,6 +18,7 @@ struct MoviesView: View {
     @State private var continueFractions: [String: Double] = [:]
     @State private var jumpTarget: String?
     @FocusState private var focusedID: String?
+    @Namespace private var zoomNS
     @State private var lastOpenedID: String?
     @State private var visibleLimit = 120
     @State private var filteredState: [Movie] = []
@@ -91,6 +92,7 @@ struct MoviesView: View {
                     #if os(tvOS)
                     Button { lastOpenedID = movie.id; selectedMovie = movie } label: { MovieCard(movie: movie) }
                         .buttonStyle(GuevenCardButtonStyle())
+                        .zoomSource(id: movie.id, in: zoomNS)
                         .contentShape(Rectangle())
                         .focused($focusedID, equals: movie.id)
                         .id(movie.id)
@@ -138,7 +140,7 @@ struct MoviesView: View {
                 focusedID = id
             }
         }
-        .navigationDestination(item: $selectedMovie) { movie in MovieDetailView(movie: movie).detailBack() }
+        .navigationDestination(item: $selectedMovie) { movie in MovieDetailView(movie: movie).detailBack().zoomDestination(id: movie.id, in: zoomNS) }
         #endif
         #if !os(tvOS)
         .searchable(text: $searchText, prompt: "Filme suchen")
@@ -636,6 +638,7 @@ struct SeriesView: View {
     @State private var continueFractions: [String: Double] = [:]
     @State private var jumpTarget: String?
     @FocusState private var focusedID: String?
+    @Namespace private var zoomNS
     @State private var lastOpenedID: String?
     @State private var visibleLimit = 120
     @State private var filteredState: [Series] = []
@@ -706,6 +709,7 @@ struct SeriesView: View {
                     #if os(tvOS)
                     Button { lastOpenedID = show.id; selectedSeries = show } label: { SeriesCard(series: show) }
                         .buttonStyle(GuevenCardButtonStyle())
+                        .zoomSource(id: show.id, in: zoomNS)
                         .contentShape(Rectangle())
                         .focused($focusedID, equals: show.id)
                         .id(show.id)
@@ -753,7 +757,7 @@ struct SeriesView: View {
                 focusedID = id
             }
         }
-        .navigationDestination(item: $selectedSeries) { series in SeriesDetailView(series: series).detailBack() }
+        .navigationDestination(item: $selectedSeries) { series in SeriesDetailView(series: series).detailBack().zoomDestination(id: series.id, in: zoomNS) }
         #endif
         #if !os(tvOS)
         .searchable(text: $searchText, prompt: "Serien suchen")
