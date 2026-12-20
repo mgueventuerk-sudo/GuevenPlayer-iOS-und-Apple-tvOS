@@ -277,6 +277,9 @@ Section("Oberfläche") {
                     ForEach(AccentChoice.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Große Schrift", isOn: $store.settings.largeText)
+                Picker("Darstellungsqualität", selection: $store.settings.visualQuality) {
+                    ForEach(VisualQuality.allCases) { Text($0.label).tag($0) }
+                }
                 Toggle("Effekte reduzieren", isOn: $store.settings.reducedEffects)
                 Toggle("TV-Guide ausblenden", isOn: $store.settings.hideGuide)
                 Toggle("Bilder vorladen", isOn: $store.settings.preloadImages)
