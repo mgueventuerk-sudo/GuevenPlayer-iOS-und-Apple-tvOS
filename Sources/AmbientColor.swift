@@ -28,7 +28,7 @@ enum AmbientColorExtractor {
             let mx = max(r, g, b), mn = min(r, g, b)
             let sat = mx - mn
             guard mx > 0.18 else { continue }   // fast Schwarz trägt keine Farbe
-            let weight = sat * sat + 0.001
+            let weight = sat * sat
             sr += r * weight; sg += g * weight; sb += b * weight; total += weight
         }
         guard total > 0.05 else { return nil }
