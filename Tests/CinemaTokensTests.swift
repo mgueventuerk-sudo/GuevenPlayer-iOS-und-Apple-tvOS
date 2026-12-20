@@ -64,3 +64,36 @@ final class CinemaTokensTests: XCTestCase {
         XCTAssertGreaterThan(Cinema.shadows(lifted: true)[1].radius, Cinema.shadows(lifted: false)[1].radius)
     }
 }
+
+final class AmbientColorTests: XCTestCase {
+    private func solid(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+            UIColor(red: r, green: g, blue: b, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+    }
+
+    func testRedImageGivesRedDominant() throws {
+        let c = try XCTUnwrap(AmbientColorExtractor.dominant(of: solid(0.8, 0.1, 0.1)))
+        XCTAssertGreaterThan(c.r, 0.7)
+        XCTAssertLessThan(c.g, 0.3)
+    }
+
+    func testGrayImageGivesNoColor() {
+        XCTAssertNil(AmbientColorExtractor.dominant(of: solid(0.5, 0.5, 0.5)))
+    }
+
+    func testBlackImageGivesNoColor() {
+        XCTAssertNil(AmbientColorExtractor.dominant(of: solid(0.02, 0.02, 0.02)))
+    }
+
+    func testResultIsNormalizedAndBounded() throws {
+        let c = try XCTUnwrap(AmbientColorExtractor.dominant(of: solid(0.2, 0.3, 0.9)))
+        XCTAssertLessThanOrEqual(max(c.r, c.g, c.b), 1.0)
+        XCTAssertEqual(max(c.r, c.g, c.b), 0.85, accuracy: 0.02)
+    }
+
+    func testImageWithoutCGImageGivesNil() {
+        XCTAssertNil(AmbientColorExtractor.dominant(of: UIImage()))
+    }
+}

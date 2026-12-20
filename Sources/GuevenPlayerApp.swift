@@ -261,7 +261,7 @@ struct RootView: View {
                 .id(selection)
                 .transition(.opacity)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selection)
+        .motion(.snappy, value: selection)
         .focusScope(tabFocusScope)
         #else
         TabView(selection: $selection) { content() }

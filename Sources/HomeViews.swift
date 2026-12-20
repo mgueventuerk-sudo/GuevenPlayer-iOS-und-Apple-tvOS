@@ -29,14 +29,17 @@ struct HomeView: View {
                 if !store.visibleChannels.isEmpty {
                     SectionHeader(title: "Jetzt live")
                     channelsRow(liveNow.isEmpty ? Array(store.visibleChannels.prefix(18)) : liveNow)
+                        .staggeredReveal(index: 1)
                 }
                 if !tonight.isEmpty {
                     SectionHeader(title: "Heute Abend für dich")
                     tonightRow
+                        .staggeredReveal(index: 2)
                 }
                 if !store.continueWatching.isEmpty {
                     SectionHeader(title: "Weiterschauen")
                     continueRow
+                        .staggeredReveal(index: 3)
                 }
                 tmdbRow("Neueste Filme", "movie.newest")
                 tmdbRow("Top-bewertete Filme", "movie.topRated")
@@ -204,7 +207,10 @@ struct HomeView: View {
         }
         .frame(height: PlatformLayout.heroHeight + 80)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .specularEdge(in: RoundedRectangle(cornerRadius: 24, style: .continuous), intensity: 0.8)
+        .background { AmbientGlow(urlString: heroImage).padding(-90) }
         .padding(.horizontal, PlatformLayout.screenPadding)
+        .staggeredReveal(index: 0)
     }
 
     private var heroImage: String? {
