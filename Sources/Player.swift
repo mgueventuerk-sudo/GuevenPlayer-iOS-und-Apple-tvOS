@@ -847,7 +847,9 @@ final class PlaybackManager: NSObject, ObservableObject {
     }
 
     func hasActivePlayback(for item: PlaybackItem) -> Bool {
-        guard player != nil, let currentItem else { return false }
+        guard player != nil || vlcEngine != nil, let currentItem else { return false }   // Zusatz-Engines (VLC/mpv) haben keinen AVPlayer
+        // Live: Sender-ID genügt. Die Rangfolge der Quellen ändert sich, sobald die Vorschau einen Zugang belegt; eine andere URL darf nicht neu verbinden.
+        if item.isLive, currentItem.isLive { return currentItem.id == item.id }
         return currentItem.id == item.id && currentItem.streamURL == item.streamURL
     }
 
