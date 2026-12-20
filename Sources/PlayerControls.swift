@@ -170,7 +170,7 @@ struct PlayerActionButtonStyle: ButtonStyle {
             .padding(.vertical, 8)
             .background(Capsule().fill(.white.opacity(focused ? 0.28 : 0)))
             .scaleEffect(focused ? 1.08 : (configuration.isPressed ? 0.95 : 1))
-            .animation(.easeOut(duration: 0.15), value: focused)
+            .motion(.snappy, value: focused)
     }
 }
 
@@ -181,6 +181,6 @@ struct PlayerToolButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(focused ? 1.18 : (configuration.isPressed ? 0.94 : 1))
             .shadow(color: .white.opacity(focused ? 0.45 : 0), radius: 14)
-            .animation(.easeOut(duration: 0.15), value: focused)
+            .motion(.snappy, value: focused)
     }
 }

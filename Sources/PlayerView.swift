@@ -122,6 +122,8 @@ struct PlayerView: View {
                         .disabled(sidePanel != nil || showQuickZap)
                         .zIndex(10)
                         .allowsHitTesting(true)
+                        // Nur Opacity + Translation: das Videobild darunter bleibt unberührt.
+                        .transition(.opacity.combined(with: .offset(y: 28)))
                 } else {
                     #if !os(tvOS)
                     VStack {
@@ -228,6 +230,7 @@ struct PlayerView: View {
         .onDisappear { anchorTask?.cancel(); hideTask?.cancel(); zapTask?.cancel(); bannerHideTask?.cancel(); seekHUDTask?.cancel() }
         .onChange(of: manager.errorMessage == nil) { _, cleared in if cleared { showProblemDialog = false } }
         .animation(.easeInOut(duration: 0.25), value: manager.errorMessage == nil)
+        .motion(.smooth, value: controlsVisible)
         // Live: Fehler blockiert nicht (Hoch/Runter zappt weiter); der Dialog erscheint erst mit OK. Film/Serie: sofort.
         .alert("Wiedergabeproblem", isPresented: Binding(get: { manager.errorMessage != nil && (manager.currentItem?.isLive != true || showProblemDialog) },
                                                          set: { if !$0 { manager.errorMessage = nil; showProblemDialog = false } })) {
